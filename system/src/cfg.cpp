@@ -1,10 +1,11 @@
 #include "cfg.hpp"
 #include "tee_stream.hpp"
 #include <algorithm>
+#include <filesystem>
 
 namespace mx {
 void ConfigFile::loadFile(const std::string &f) {
-  std::ifstream in(f);
+  std::ifstream in{std::filesystem::path(std::u8string(f.begin(), f.end()))};
   if (!in.is_open()) {
     mx::system_err << "MasterX System: Could not open configuration file: " << f
                    << "\n";

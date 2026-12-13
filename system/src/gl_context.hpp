@@ -11,7 +11,7 @@
 // SDL_Render*/SDL_Texture/SDL_Renderer call sites to this implementation,
 // so the rest of the codebase keeps the SDL_Renderer-shaped API.
 
-#include "SDL.h"
+#include "sdl_compat.hpp"
 
 namespace mx {
 

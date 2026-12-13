@@ -4,7 +4,12 @@
 namespace mx {
 
 void mxApp::resize(int w, int h) {
-  SDL_SetWindowSize(win, w, h);
+  int currentWidth = 0, currentHeight = 0;
+  SDL_GetWindowSize(win, &currentWidth, &currentHeight);
+  if (w != currentWidth || h != currentHeight)
+    SDL_SetWindowSize(win, w, h);
+  if (w == width && h == height)
+    return;
   width = w;
   height = h;
   if (ren)
@@ -37,11 +42,22 @@ bool mxApp::init(const std::string &name, int w, int h) {
   mx::system_out << "MasterX System v" << version << " Loading .... \n";
   mx::system_out << "(C) 2026 LostSideDead Software\n";
 
-  // Pure-GL backend: create an SDL window with SDL_WINDOW_OPENGL,
-  // then build our own GL context via mx::GLContext.
+#ifdef _WIN32
+  // Use desktop OpenGL with support for the renderer's legacy GLSL syntax.
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#endif
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#ifdef MASTERX_SDL3
+  win = SDL_CreateWindow(name.c_str(), w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+#else
   win = SDL_CreateWindow(
       name.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
       SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+#endif
   if (win == nullptr) {
     mx::system_err << "SDL_CreateWindow Error: " << SDL_GetError() << std::endl;
     SDL_Quit();
@@ -51,6 +67,8 @@ bool mxApp::init(const std::string &name, int w, int h) {
   ren = new mx::GLContext();
   if (!ren->init(win)) {
     mx::system_err << "GLContext init failed\n";
+    delete ren;
+    ren = nullptr;
     SDL_DestroyWindow(win);
     SDL_Quit();
     return false;
@@ -115,6 +133,9 @@ void mxApp::release() {
 void mxApp::shutdown() { active = false; }
 
 void mxApp::set_fullscreen(SDL_Window *window, bool fullscreen) {
+#ifdef MASTERX_SDL3
+  SDL_SetWindowFullscreen(window, fullscreen);
+#else
   if (fullscreen) {
 #ifdef __EMSCRIPTEN__
     // Browser fullscreen works more reliably as desktop fullscreen.
@@ -125,12 +146,13 @@ void mxApp::set_fullscreen(SDL_Window *window, bool fullscreen) {
   } else {
     SDL_SetWindowFullscreen(window, 0);
   }
+#endif
   full = fullscreen;
 }
 
 void mxApp::font_printText(TTF_Font *font, int x, int y,
                            const std::string &text, const SDL_Color col) {
-  SDL_Surface *surf = TTF_RenderText_Blended(font, text.c_str(), col);
+  SDL_Surface *surf = mx::blendedText(font, text.c_str(), col);
   if (!surf) {
     mx::system_err << "MasterX: System Font Render failed...\n";
     mx::system_err.flush();
@@ -150,7 +172,7 @@ void mxApp::font_printText(TTF_Font *font, int x, int y,
 }
 void mxApp::font_printText_Solid(TTF_Font *font, int x, int y,
                                  const std::string &text, const SDL_Color col) {
-  SDL_Surface *surf = TTF_RenderText_Solid(font, text.c_str(), col);
+  SDL_Surface *surf = mx::solidText(font, text.c_str(), col);
   if (!surf) {
     mx::system_err << "MasterX: System Font Render failed...\n";
     mx::system_err.flush();

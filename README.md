@@ -15,9 +15,9 @@ MXVM is meant as a replacement for the old ETL (Easy Toy Language) it contains a
 
 The Dependencies are:
 
-SDL2/OpenGL ES2
+SDL3/OpenGL ES2
 
-SDL2_ttf
+SDL3_ttf
 
 libpng
 
@@ -25,7 +25,7 @@ zlib
 
 on Arch install required dependencies:
 
-sudo pacman -S base-devel make cmake git gdb sdl2 sdl2_ttf zlib libpng libglvnd
+sudo pacman -S base-devel make cmake git gdb sdl3 sdl3_ttf zlib libpng libglvnd
 
 or run
 
@@ -34,6 +34,73 @@ or run
 ./compile-arch.sh
 
 ```
+
+## Windows build
+
+Build the MasterX desktop program from an x64 Visual Studio Developer
+PowerShell with the C++ desktop workload, CMake 3.21 or newer, Ninja, and vcpkg.
+The program requires a graphics driver with desktop OpenGL 3.0 support. The
+Windows terminal links the MXParser and MXLex static libraries into MasterX
+and runs a separate interpreter in each tab. Use an x64 Release installation
+of MXParser and MXLex built with the same MSVC toolchain. MXParser must provide
+`Interpreter::set_console_io` and `Interpreter::register_variadic_function`.
+By default CMake looks
+for the sibling `MXParser/build_release/install` directory.
+
+From the repository root, set the two installation paths and run:
+
+```powershell
+$vcpkgRoot = "C:\vcpkg"
+$mxparserRoot = "C:\acmx\MXParser\build_release\install"
+& "$vcpkgRoot\vcpkg.exe" install sdl3:x64-windows sdl3-ttf:x64-windows libpng:x64-windows libffi:x64-windows
+cmake -S system -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DMASTERX_MXPARSER_ROOT=$mxparserRoot"
+cmake --build build --config Release
+cmake --install build --config Release --prefix build/sdl3-release
+```
+
+Launch `build\sdl3-release\MasterX.exe`. Keep the DLLs, `assets`, and `modules` folder
+beside the executable when moving the app. Another PC may need the x64
+Microsoft Visual C++ Redistributable. Pass `--terminal` to skip the intro or
+`--path <directory>` to use a different assets folder or its parent.
+
+Native builds use SDL3 by default. The existing WebAssembly and Flatpak
+recipes use SDL2 for compatibility with their toolchains. Desktop builds can
+select that backend with `-DMASTERX_USE_SDL2=ON`.
+
+Enter `:help` for REPL commands, `1 + 2` to evaluate an expression, or
+`printf("%d\n", 10);` to write to the terminal. After a multiline definition,
+press Enter on a blank line to submit it. MasterX terminal commands use a
+colon, for example `:edit filename` and `:clear`.
+
+In the Windows REPL, enter `using cstd;` or `using mxvk;` to import a module
+for the current tab. To use another module, place `name.dll` (or `ls-name.dll`),
+`name.ls-h`, and any dependent DLLs in the `modules` folder beside
+`MasterX.exe`, then enter `using name;`. Use `:import "library" "declarations"`
+when working with explicit paths.
+
+The Windows REPL loads `cstd` at startup. Programs can read from the terminal
+with `scanf`, `fgets`, `getchar`, `getc`, `fgetc`, `fscanf`, or `fread` on `stdin`.
+Type an input line and press Enter. Press Ctrl+D on an empty line to send EOF,
+or Ctrl+C to interrupt the running code.
+
+Use `cstd_shell("dir");` to run a command through Windows Command Prompt and
+see its output in mXTerm. Assign the result to an `int` to capture the exit
+status. Each tab shows its working directory in the prompt. A standalone
+command such as `cstd_shell("cd ..");` changes that tab's directory. Later
+shell commands start there, with their standard input closed.
+
+Use `run("script.c");` to execute an ls-c source file. Relative script paths use
+the tab's working directory. The script inherits the tab's modules and
+terminal input and output. Its variables stay local to that run. A script
+with `main` returns its exit status, and a file of statements returns zero
+on success.
+
+`run("script.c", "--path", "C:/data");` passes the filename as `argv[0]`
+and the extra strings as `argv[1]` and `argv[2]`. Use
+`int main(int argc, char **argv)` to read them in a C program.
+
+To launch the MXParser Tetris example from the embedded Windows REPL, switch
+to its directory, enter `using graphics;`, then enter `run("tetris.c");`.
 
 ## Flatpak Build
 

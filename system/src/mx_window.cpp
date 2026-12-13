@@ -81,8 +81,8 @@ Window::Window(mxApp &app)
       originalWidth(0), originalHeight(0), isRestoring(false),
       restoreTargetX(0), restoreTargetY(0), restoreTargetW(0),
       restoreTargetH(0), orig_x(0), orig_y(0), icon(nullptr),
-      minimizeHovered(SDL_FALSE), closeHovered(SDL_FALSE),
-      maximizeHovered(SDL_FALSE), menu(app, this) {
+      minimizeHovered(false), closeHovered(false),
+      maximizeHovered(false), menu(app, this) {
   minimizeButton = {0, 0, 0, 0};
   closeButton = {0, 0, 0, 0};
   maximizeButton = {0, 0, 0, 0};
@@ -140,9 +140,9 @@ void Window::draw(mxApp &app) {
         abs(w - minTargetW) < 1 && abs(h - minTargetH) < 1) {
       isMinimizing = false;
       minimized = true;
-      minimizeHovered = SDL_FALSE;
-      maximizeHovered = SDL_FALSE;
-      closeHovered = SDL_FALSE;
+      minimizeHovered = false;
+      maximizeHovered = false;
+      closeHovered = false;
     }
   }
 
@@ -168,9 +168,9 @@ void Window::draw(mxApp &app) {
     if (restoreFrame >= restoreTotalFrames) {
       isRestoring = false;
       minimized = false;
-      minimizeHovered = SDL_FALSE;
-      maximizeHovered = SDL_FALSE;
-      closeHovered = SDL_FALSE;
+      minimizeHovered = false;
+      maximizeHovered = false;
+      closeHovered = false;
 
       for (auto &c : children) {
         c->setWindowPos(x, y);
@@ -353,7 +353,7 @@ void Window::drawMenubar(mxApp &app) {
 
   SDL_SetRenderDrawColor(app.ren, 64, 64, 64, 255);
   SDL_Surface *surface =
-      TTF_RenderText_Blended(app.font, title.c_str(), {255, 255, 255});
+      mx::blendedText(app.font, title.c_str(), {255, 255, 255});
   SDL_Texture *texture = SDL_CreateTextureFromSurface(app.ren, surface);
   int textW = 0, textH = 0;
   SDL_QueryTexture(texture, nullptr, nullptr, &textW, &textH);
@@ -380,9 +380,9 @@ void Window::show(bool b) {
     minimized = false;
     isMinimizing = false;
     isRestoring = false;
-    minimizeHovered = SDL_FALSE;
-    maximizeHovered = SDL_FALSE;
-    closeHovered = SDL_FALSE;
+    minimizeHovered = false;
+    maximizeHovered = false;
+    closeHovered = false;
     for (auto &c : children) {
       c->setShow(true);
       c->setWindowPos(x, y);
@@ -514,13 +514,10 @@ bool Window::event(mxApp &app, SDL_Event &e) {
 
   static Uint32 lastClickTime = 0;
   if (e.type == SDL_MOUSEMOTION) {
-    SDL_Point mousePoint = {e.motion.x, e.motion.y};
+    SDL_Point mousePoint = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
     minimizeHovered = SDL_PointInRect(&mousePoint, &minimizeButton);
     closeHovered = SDL_PointInRect(&mousePoint, &closeButton);
-    maximizeHovered =
-        (canResize() && SDL_PointInRect(&mousePoint, &maximizeButton))
-            ? SDL_TRUE
-            : SDL_FALSE;
+    maximizeHovered = canResize() && SDL_PointInRect(&mousePoint, &maximizeButton);
     if (resizing_) {
       int dx = e.motion.x - resizeMouseX_;
       int dy = e.motion.y - resizeMouseY_;
@@ -628,7 +625,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
   }
 
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    SDL_Point mousePoint = {e.button.x, e.button.y};
+    SDL_Point mousePoint = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
     SDL_Rect titleBarRect = {x, y, w, kTitleBarHeight};
     const bool inTitleBar = SDL_PointInRect(&mousePoint, &titleBarRect);
     const bool inMinButton = SDL_PointInRect(&mousePoint, &minimizeButton);
@@ -680,12 +677,12 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         minimize(true);
         if (systemBar)
           systemBar->addMinimizedWindow(this);
-        minimizeHovered = SDL_FALSE;
+        minimizeHovered = false;
       } else {
         systemBar->restoreWindow(this);
         if (systemBar)
           systemBar->restoreWindow(this);
-        minimizeHovered = SDL_FALSE;
+        minimizeHovered = false;
       }
     }
 
@@ -708,7 +705,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
 
     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
       Uint32 currentTime = SDL_GetTicks();
-      SDL_Point mousePoint = {e.button.x, e.button.y};
+      SDL_Point mousePoint = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
       SDL_Rect titleBarRect = {x, y, w, kTitleBarHeight};
       if (SDL_PointInRect(&mousePoint, &titleBarRect)) {
         if (currentTime - lastClickTime < 500) {
@@ -725,12 +722,10 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     return false;
   }
 
-  if (e.type == SDL_WINDOWEVENT) {
-    if (e.window.event == SDL_WINDOWEVENT_LEAVE) {
-      minimizeHovered = SDL_FALSE;
-      closeHovered = SDL_FALSE;
-      maximizeHovered = SDL_FALSE;
-    }
+  if (mx::mouseLeftWindow(e)) {
+    minimizeHovered = false;
+    closeHovered = false;
+    maximizeHovered = false;
   }
 
   for (auto it = children.rbegin(); it != children.rend(); ++it) {
@@ -853,7 +848,7 @@ void Window::setCanResize(bool r) {
   if (!can_resize) {
     resizing_ = false;
     resizeEdges_ = 0;
-    maximizeHovered = SDL_FALSE;
+    maximizeHovered = false;
   }
 }
 

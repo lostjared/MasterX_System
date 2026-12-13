@@ -147,7 +147,7 @@ void SystemBar::drawMinimizedMenu(mxApp &app, int button_x, int button_y,
     if (menuHover == true && hoverIndex == static_cast<int>(i))
       TTF_SetFontStyle(font, TTF_STYLE_UNDERLINE);
     SDL_Surface *textSurface =
-        TTF_RenderText_Blended(font, win->title.c_str(), white);
+        mx::blendedText(font, win->title.c_str(), white);
     TTF_SetFontStyle(font, TTF_STYLE_NORMAL);
     SDL_Texture *textTexture =
         SDL_CreateTextureFromSurface(app.ren, textSurface);
@@ -217,7 +217,7 @@ void SystemBar::drawDimensions(mxApp &app) {
                                   ? SDL_Color{255, 255, 255, 255}
                                   : SDL_Color{0, 0, 0, 255};
         SDL_Surface *textSurface =
-            TTF_RenderText_Blended(font, name.c_str(), textColor);
+            mx::blendedText(font, name.c_str(), textColor);
         if (textSurface == nullptr) {
           continue;
         }
@@ -305,7 +305,7 @@ void SystemBar::drawDimensions(mxApp &app) {
           SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
 
           SDL_Color black = {0, 0, 0, 255};
-          SDL_Surface *xSurface = TTF_RenderText_Blended(font, "X", black);
+          SDL_Surface *xSurface = mx::blendedText(font, "X", black);
           if (xSurface != nullptr) {
             SDL_Texture *xTexture =
                 SDL_CreateTextureFromSurface(app.ren, xSurface);
@@ -531,7 +531,7 @@ void SystemBar::draw(mxApp &app) {
   drawBevelFrame(app.ren, startButton);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
 
-  SDL_Surface *textSurface = TTF_RenderText_Blended(font, "Launch", textColor);
+  SDL_Surface *textSurface = mx::blendedText(font, "Launch", textColor);
   SDL_Texture *textTexture = SDL_CreateTextureFromSurface(app.ren, textSurface);
 
   int textWidth = textSurface->w;
@@ -562,7 +562,7 @@ bool SystemBar::empty() const { return activeDimensionsStack.empty(); }
 bool SystemBar::event(mxApp &app, SDL_Event &e) {
 
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    SDL_Point p = {e.button.x, e.button.y};
+    SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
     if (SDL_PointInRect(&p, &arrowRectLeft)) {
       if (bar_offset > 0) {
         bar_offset--;
@@ -832,8 +832,7 @@ bool SystemBar::event(mxApp &app, SDL_Event &e) {
       }
       cursor_handled = true;
     }
-  } else if (e.type == SDL_WINDOWEVENT &&
-             e.window.event == SDL_WINDOWEVENT_LEAVE) {
+  } else if (mx::mouseLeftWindow(e)) {
     isHovering = false;
     menuHover = false;
     return true;
@@ -1091,7 +1090,7 @@ void MenuBar::draw(mxApp &app) {
                 menuWidth - 20, itemHeight};
 
     int mouseX, mouseY;
-    SDL_GetMouseState(&mouseX, &mouseY);
+    mx::getMousePosition(&mouseX, &mouseY);
     SDL_Point cursor_pos = {mouseX, mouseY};
     bool isHovering = SDL_PointInRect(&cursor_pos, &itemRect);
 
@@ -1109,7 +1108,7 @@ void MenuBar::draw(mxApp &app) {
 
     SDL_Color textColor = isHovering ? red : black;
     SDL_Surface *textSurface =
-        TTF_RenderText_Blended(font, items[i], textColor);
+        mx::blendedText(font, items[i], textColor);
     SDL_Texture *textTexture =
         SDL_CreateTextureFromSurface(app.ren, textSurface);
     int textWidth = textSurface->w;
@@ -1175,12 +1174,9 @@ int MenuBar::itemClicked(mxApp &app, int x, int y) {
 
 bool MenuBar::event(mxApp &app, SDL_Event &e) {
 
-  if (e.type == SDL_WINDOWEVENT) {
-    if (e.window.event == SDL_WINDOWEVENT_LEAVE) {
-      this->animating = false;
-      this->menuOpen = true;
-      return false;
-    }
+  if (mx::mouseLeftWindow(e)) {
+    this->animating = false;
+    this->menuOpen = true;
   }
 
   return false;

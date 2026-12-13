@@ -19,14 +19,18 @@ protected:
     if (c == EOF) {
       return !EOF;
     } else {
-      if (buf1->sputc(c) == EOF || buf2->sputc(c) == EOF) {
+      const auto first = buf1->sputc(c);
+      const auto second = buf2->sputc(c);
+      if (first == EOF && second == EOF) {
         return EOF;
       }
       return c;
     }
   }
   virtual int sync() override {
-    if (buf1->pubsync() == 0 && buf2->pubsync() == 0) {
+    const int first = buf1->pubsync();
+    const int second = buf2->pubsync();
+    if (first == 0 || second == 0) {
       return 0;
     }
     return -1;

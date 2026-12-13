@@ -307,14 +307,14 @@ void TerminalTabs::drawTabBar(mxApp &app) {
       SDL_Color col = isActive ? SDL_Color{255, 255, 255, 255}
                                : SDL_Color{210, 210, 210, 255};
       int tw = 0, th = 0;
-      TTF_SizeText(fnt, label.c_str(), &tw, &th);
+      mx::textSize(fnt, label.c_str(), &tw, &th);
       int textMax = tab.w - kTabCloseSize - kTabPad * 3;
       if (textMax < 10)
         textMax = 10;
       std::string shown = label;
       while (tw > textMax && shown.size() > 1) {
         shown.pop_back();
-        TTF_SizeText(fnt, (shown + "…").c_str(), &tw, &th);
+        mx::textSize(fnt, (shown + "…").c_str(), &tw, &th);
       }
       if (shown != label)
         shown += "…";
@@ -393,14 +393,18 @@ void TerminalTabs::draw(mxApp &app) {
   if (!isVisible())
     return;
 
-  // Auto-close tabs whose bash session has exited (e.g. the user
+  if (tabs_.empty())
+    newTab(app);
+
+  // Auto-close tabs whose shell session has exited (e.g. the user
   // typed `exit`). When the LAST remaining tab's shell dies we
   // hide the terminal window (i.e. close the program) instead of
   // quitting MasterX itself.
   for (size_t i = 0; i < tabs_.size(); /* manual */) {
     if (!tabs_[i]->sessionAlive()) {
       if (tabs_.size() == 1) {
-        // Last shell exited — close just this window.
+        tabs_.clear();
+        active_ = 0;
         show(false);
         return;
       }
@@ -515,7 +519,7 @@ bool TerminalTabs::event(mxApp &app, SDL_Event &e) {
   // the cursor is over the tab bar.
   if (e.type == SDL_MOUSEWHEEL && arrowsVisible_) {
     int mxp = 0, myp = 0;
-    SDL_GetMouseState(&mxp, &myp);
+    mx::getMousePosition(&mxp, &myp);
     SDL_Rect bar = tabBarRect();
     if (mxp >= bar.x && mxp < bar.x + bar.w && myp >= bar.y &&
         myp < bar.y + bar.h) {

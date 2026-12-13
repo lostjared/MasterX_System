@@ -47,9 +47,9 @@ void Splash::draw(mxApp &app) {
   float progress = (elapsed % 5000) / 5000.0f;
 
   SDL_Color textColor = {0xBD, 0, 0, 255};
-  SDL_Surface *textSurface = TTF_RenderText_Blended(font, "MasterX", textColor);
+  SDL_Surface *textSurface = mx::blendedText(font, "MasterX", textColor);
   if (!textSurface) {
-    mx::system_err << "MasterX: Error rendering text: " << TTF_GetError()
+    mx::system_err << "MasterX: Error rendering text: " << SDL_GetError()
                    << "\n";
     return;
   }
@@ -100,7 +100,7 @@ void Splash::draw(mxApp &app) {
 }
 
 bool Splash::event(mxApp &app, SDL_Event &e) {
-  if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_SPACE) {
+  if (e.type == SDL_KEYDOWN && mx::eventKey(e) == SDLK_SPACE) {
     setScreen(ID_DIM);
     return true;
   }

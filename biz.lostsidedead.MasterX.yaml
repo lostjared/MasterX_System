@@ -29,6 +29,7 @@ modules:
     subdir: system
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DMASTERX_USE_SDL2=ON
       - -DCMAKE_INSTALL_PREFIX=/app
     sources:
       # Build from the local checkout. Replace with a git source for

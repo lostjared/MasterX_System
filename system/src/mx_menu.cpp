@@ -81,7 +81,7 @@ void Menu::draw(mxApp &app) {
     }
     SDL_Color hcol =
         hovered ? SDL_Color{0, 0, 255, 255} : SDL_Color{0, 0, 0, 255};
-    SDL_Surface *headerSurface = TTF_RenderText_Blended(
+    SDL_Surface *headerSurface = mx::blendedText(
         app.font, header.window_menu ? win->title.c_str() : header.text.c_str(),
         hcol);
     SDL_Texture *headerTexture =
@@ -114,7 +114,7 @@ void Menu::draw(mxApp &app) {
         }
 
         SDL_Surface *itemSurface =
-            TTF_RenderText_Blended(app.font, item.text.c_str(), col);
+            mx::blendedText(app.font, item.text.c_str(), col);
         SDL_Texture *itemTexture =
             SDL_CreateTextureFromSurface(app.ren, itemSurface);
         SDL_QueryTexture(itemTexture, NULL, NULL, &item.item_rect.w,
@@ -152,7 +152,7 @@ bool Menu::event(mxApp &app, SDL_Event &e) {
 
   if (menu_active) {
     if (e.type == SDL_MOUSEMOTION) {
-      SDL_Point p = {e.motion.x, e.motion.y};
+      SDL_Point p = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
       bool over_menu = false;
       for (auto &header : menu) {
         if (SDL_PointInRect(&p, &header.text_rect)) {
@@ -181,7 +181,7 @@ bool Menu::event(mxApp &app, SDL_Event &e) {
     }
 
     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-      SDL_Point p = {e.button.x, e.button.y};
+      SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
       bool clicked_outside = true;
       for (auto &header : menu) {
         if (header.visible && header.is_messagebox == false) {
@@ -209,7 +209,7 @@ bool Menu::event(mxApp &app, SDL_Event &e) {
   }
 
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    SDL_Point p = {e.button.x, e.button.y};
+    SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
     for (auto &header : menu) {
       if (SDL_PointInRect(&p, &header.text_rect)) {
         menu_active = true;
@@ -223,7 +223,7 @@ bool Menu::event(mxApp &app, SDL_Event &e) {
   }
 
   if (e.type == SDL_MOUSEMOTION) {
-    SDL_Point p = {e.motion.x, e.motion.y};
+    SDL_Point p = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
     bool over_header_or_item = false;
     for (auto &header : menu) {
       bool over_header = SDL_PointInRect(&p, &header.text_rect);

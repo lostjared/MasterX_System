@@ -105,7 +105,7 @@ public:
   SDL_Texture *icon = nullptr;
   std::vector<std::unique_ptr<Control>> children;
   SDL_Rect minimizeButton, closeButton, maximizeButton;
-  SDL_bool minimizeHovered, closeHovered, maximizeHovered;
+  bool minimizeHovered, closeHovered, maximizeHovered;
   std::string title = "Window";
   Menu menu;
 };

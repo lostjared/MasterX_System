@@ -80,7 +80,7 @@ void AsteroidsWindow::draw(mxApp &app) {
     updateAsteroids();
     updateBullets();
     checkShipCollision();
-    const Uint8 *state = SDL_GetKeyboardState(NULL);
+    const auto *state = SDL_GetKeyboardState(NULL);
     if (state[SDL_SCANCODE_LEFT]) {
       ship.angle -= 5;
     }

@@ -5,9 +5,7 @@
 #include "mx_window.hpp"
 #include "window.hpp"
 #include <memory>
-#ifdef _WIN32
-#include <windows.h>
-#elif !defined(FOR_WASM)
+#if !defined(_WIN32) && !defined(FOR_WASM)
 #include <signal.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -30,8 +28,18 @@
 #include <regex>
 #include <thread>
 #include <unordered_map>
+#ifdef _WIN32
+#include <deque>
+#include <filesystem>
+#include <string_view>
+#include <unordered_set>
+#endif
 
 namespace mx {
+
+#ifdef _WIN32
+class Interpreter;
+#endif
 
 // Per-character visual style for ANSI-aware rendering.
 struct CharStyle {
@@ -114,8 +122,12 @@ public:
 
 private:
   bool embedded_ = false;
+#ifdef _WIN32
+  std::string prompt = "ls-c> ";
+#else
   std::string prompt = "$ ";
-#if !defined(FOR_WASM) && !defined(WIN32)
+#endif
+#if !defined(FOR_WASM) && !defined(_WIN32)
   int master_fd, slave_fd;
   bool cursorVisible = true;
   int is_echo_enabled();
@@ -201,8 +213,10 @@ private:
   bool render_text = true;
   void requestCurrentDirectory();
   std::string new_output;
+#if !defined(_WIN32) && !defined(FOR_WASM)
   std::string new_data;
-  std::atomic<bool> newData;
+  std::atomic<bool> newData{false};
+#endif
 
   // ANSI/VT100 stream state for shell output rendering.
   std::vector<std::string> ansiLines;
@@ -299,12 +313,36 @@ private:
   std::string continuationPrompt = ".. ";
 #endif
 #ifdef _WIN32
-  HANDLE hChildStdinRd, hChildStdinWr;
-  HANDLE hChildStdoutRd, hChildStdoutWr;
-  PROCESS_INFORMATION procInfo;
-  HANDLE bashThread;
-  static DWORD WINAPI bashReaderThread(LPVOID param);
-  std::mutex outputMutex;
+  std::unique_ptr<Interpreter> interpreter;
+  std::filesystem::path lsCWorkingDirectory;
+  bool lsCDirectoryChanged = false;
+  std::string pendingSource;
+  std::unordered_set<std::string> importedModuleNames;
+  std::vector<std::pair<std::string, std::string>> importedModules;
+  std::thread evaluationThread;
+  std::optional<std::string> evaluationSource;
+  std::atomic<bool> evaluationRunning{false};
+  std::atomic<bool> evaluationInterrupted{false};
+  std::deque<unsigned char> consoleInput;
+  std::string consoleOutput;
+  bool consoleEof = false;
+  void configureLsCInterpreter(Interpreter &session);
+  void updateLsCPrompt();
+  int runLsCShell(const std::string &command);
+  int lsCInlineInputColumn() const;
+  int lsCInputRows() const;
+  void drawLsCInput(mxApp &app, int x, int y, int lineHeight, int initialColumn);
+  void importLsCModulePaths(std::pair<std::string, std::string> paths);
+  int runLsCScript(const std::vector<std::string> &arguments);
+  void resetLsCInterpreter();
+  void submitLsCLine(const std::string &line);
+  void startLsCEvaluation(std::string source);
+  void runLsCEvaluations();
+  int readLsCInput();
+  void submitLsCInput();
+  void appendLsCOutput(std::string_view output);
+  void drainLsCOutput();
+  void interruptLsCEvaluation();
 #elif !defined(FOR_WASM)
   pid_t bashPID = 0;
   int pipe_in[2] = {0};

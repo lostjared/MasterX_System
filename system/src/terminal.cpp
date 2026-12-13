@@ -10,6 +10,17 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#ifdef _WIN32
+#include "windows_shell.hpp"
+#include <MXLex/scanner.hpp>
+#include <MXParser/interpreter.hpp>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <string_view>
+#include <utility>
+#include <windows.h>
+#endif
 #ifdef FOR_WASM
 #include "apps/cmd/cmd_shell.h"
 #include "ast.hpp"
@@ -163,13 +174,7 @@ void Terminal::screenResize(int w, int h) {
 void Terminal::writeToPty(const std::string &data) {
   if (data.empty())
     return;
-#ifdef _WIN32
-  if (hChildStdinWr != INVALID_HANDLE_VALUE) {
-    DWORD written = 0;
-    WriteFile(hChildStdinWr, data.c_str(), static_cast<DWORD>(data.size()),
-              &written, NULL);
-  }
-#elif !defined(FOR_WASM)
+#if !defined(_WIN32) && !defined(FOR_WASM)
   if (master_fd >= 0) {
     ssize_t r = ::write(master_fd, data.c_str(), data.size());
     (void)r;
@@ -178,13 +183,19 @@ void Terminal::writeToPty(const std::string &data) {
 }
 
 void Terminal::updatePtySize() {
-#if !defined(_WIN32) && !defined(FOR_WASM)
-  if (master_fd < 0 || !font)
+#ifndef FOR_WASM
+  if (!font)
     return;
+#ifndef _WIN32
+  if (master_fd < 0)
+    return;
+#endif
   SDL_Rect viewport = textViewportRect();
-  int cellH = TTF_FontHeight(font);
+  if (viewport.w <= 0 || viewport.h <= 0)
+    return;
+  int cellH = mx::fontHeight(font);
   int cellW = 0;
-  TTF_SizeText(font, "M", &cellW, nullptr);
+  mx::textSize(font, "M", &cellW, nullptr);
   if (cellW <= 0)
     cellW = 8;
   if (cellH <= 0)
@@ -207,6 +218,7 @@ void Terminal::updatePtySize() {
     return;
   lastReportedRows = termRows;
   lastReportedCols = termCols;
+#ifndef _WIN32
   struct winsize ws{};
   ws.ws_row = static_cast<unsigned short>(termRows);
   ws.ws_col = static_cast<unsigned short>(termCols);
@@ -220,6 +232,7 @@ void Terminal::updatePtySize() {
   pid_t fg_pgid = tcgetpgrp(master_fd);
   if (fg_pgid > 0)
     killpg(fg_pgid, SIGWINCH);
+#endif
   if (altScreen) {
     // Resize alternate-screen grid to match new dimensions.
     if (static_cast<int>(ansiLines.size()) < termRows) {
@@ -404,8 +417,8 @@ bool Terminal::handleRawKeyEvent(mxApp &app, SDL_Event &e) {
     return true;
   }
   if (e.type == SDL_KEYDOWN) {
-    const Uint16 mod = e.key.keysym.mod;
-    const SDL_Keycode sym = e.key.keysym.sym;
+    const Uint16 mod = mx::eventKeyModifiers(e);
+    const SDL_Keycode sym = mx::eventKey(e);
     // Let SDL_TEXTINPUT deliver printable characters for non-Ctrl/Alt
     // keypresses so we don't double-send them here.
     const bool printableKey = (sym >= SDLK_SPACE && sym <= SDLK_z) ||
@@ -454,33 +467,10 @@ Terminal::Terminal(mxApp &app) : Window(app) {
   Window::getRect(rc);
   scroll();
 #ifdef _WIN32
-  SECURITY_ATTRIBUTES saAttr = {sizeof(SECURITY_ATTRIBUTES), NULL, TRUE};
-  if (!CreatePipe(&hChildStdoutRd, &hChildStdoutWr, &saAttr, 0)) {
-    print("Stdout pipe creation failed");
-    return;
-  }
-  if (!CreatePipe(&hChildStdinRd, &hChildStdinWr, &saAttr, 0)) {
-    print("Stdin pipe creation failed");
-    return;
-  }
-  STARTUPINFOA siStartInfo = {sizeof(STARTUPINFO)};
-  siStartInfo.hStdError = hChildStdoutWr;
-  siStartInfo.hStdOutput = hChildStdoutWr;
-  siStartInfo.hStdInput = hChildStdinRd;
-  siStartInfo.dwFlags |= STARTF_USESTDHANDLES;
-
-  std::string command = "wsl.exe bash";
-
-  if (!CreateProcessA(NULL, (LPSTR)command.data(), NULL, NULL, TRUE, 0, NULL,
-                      NULL, &siStartInfo, &procInfo)) {
-    print("Process creation failed");
-    return;
-  }
-
-  CloseHandle(hChildStdinRd);
-  CloseHandle(hChildStdoutWr);
-  bashThread = CreateThread(NULL, 0, bashReaderThread, this, 0, NULL);
-
+  lsCWorkingDirectory = std::filesystem::current_path();
+  updateLsCPrompt();
+  applyAnsiData("ls-c REPL. Enter :help for commands.\r\n");
+  resetLsCInterpreter();
 #elif !defined(FOR_WASM)
   if (openpty(&master_fd, &slave_fd, NULL, NULL, NULL) == -1) {
     perror("Failed to create PTY");
@@ -638,29 +628,6 @@ void Terminal::pasteFromClipboard() {
       SDL_free(clipboardText);
       return;
     }
-#elif defined(_WIN32)
-    // Windows: send to child stdin if a PTY-style pipe exists.
-    if (hChildStdinWr != INVALID_HANDLE_VALUE && !waitingForInput) {
-      std::string normalized;
-      normalized.reserve(pasteText.size());
-      for (size_t i = 0; i < pasteText.size(); ++i) {
-        char c = pasteText[i];
-        if (c == '\r') {
-          normalized.push_back('\r');
-          normalized.push_back('\n');
-          if (i + 1 < pasteText.size() && pasteText[i + 1] == '\n')
-            ++i;
-        } else if (c == '\n') {
-          normalized.push_back('\r');
-          normalized.push_back('\n');
-        } else {
-          normalized.push_back(c);
-        }
-      }
-      writeToPty(normalized);
-      SDL_free(clipboardText);
-      return;
-    }
 #endif
     // Cooked / built-in input() mode fallback: edit local buffer.
     for (char c : pasteText) {
@@ -765,11 +732,11 @@ bool Terminal::pointToCell(int px, int py, int &row, int &col) const {
     return false;
   if (py < viewport.y || py >= viewport.y + viewport.h)
     return false;
-  int lineH = TTF_FontHeight(const_cast<TTF_Font *>(font));
+  int lineH = mx::fontHeight(const_cast<TTF_Font *>(font));
   if (lineH <= 0)
     lineH = 16;
   int cellW = 0;
-  TTF_SizeText(const_cast<TTF_Font *>(font), "M", &cellW, nullptr);
+  mx::textSize(const_cast<TTF_Font *>(font), "M", &cellW, nullptr);
   if (cellW <= 0)
     cellW = 8;
   int relY = py - viewport.y;
@@ -843,7 +810,7 @@ Terminal::buildSelectableInputLines(int maxWidth) const {
   auto appendWrappedLine = [&](const std::string &prefix,
                                const std::string &text) {
     int prefixWidth = 0;
-    TTF_SizeText(const_cast<TTF_Font *>(font), prefix.c_str(), &prefixWidth,
+    mx::textSize(const_cast<TTF_Font *>(font), prefix.c_str(), &prefixWidth,
                  nullptr);
 
     if (text.empty()) {
@@ -863,7 +830,7 @@ Terminal::buildSelectableInputLines(int maxWidth) const {
 
       while (pos < text.size()) {
         std::string testChunk = chunk + text[pos];
-        TTF_SizeText(const_cast<TTF_Font *>(font), testChunk.c_str(),
+        mx::textSize(const_cast<TTF_Font *>(font), testChunk.c_str(),
                      &currentWidth, nullptr);
         if (currentWidth > lineWidth) {
           if (chunk.empty()) {
@@ -1110,9 +1077,6 @@ void Terminal::sendCommand(const std::string &cmd) {
     }
     bytes += wrote;
   }
-#elif defined(_WIN32)
-  DWORD written;
-  WriteFile(hChildStdinWr, cmd.c_str(), cmd.length(), &written, NULL);
 #endif
 }
 
@@ -1404,6 +1368,15 @@ void Terminal::syncAnsiToOutput() {
     if (i + 1 < outputLines.size())
       oss << '\n';
   }
+#ifdef _WIN32
+  // The Windows prompt is drawn separately. Use the fresh cursor row
+  // for that prompt instead of also drawing it as blank scrollback.
+  if (!altScreen && !outputLines.empty() && outputLines.back().empty() &&
+      ansiCursorRow == static_cast<int>(outputLines.size()) - 1) {
+    outputLines.pop_back();
+    outputLineColors.pop_back();
+  }
+#endif
   orig_text = oss.str();
   if (orig_text.length() > 4096)
     orig_text = orig_text.substr(orig_text.size() - 4096);
@@ -2089,12 +2062,10 @@ std::string Terminal::parseTerminalData(const std::string &input) {
 
 Terminal::~Terminal() {
   active = false;
-#ifdef _WIN32
-  TerminateProcess(procInfo.hProcess, 0);
-  CloseHandle(procInfo.hProcess);
-  CloseHandle(procInfo.hThread);
-  CloseHandle(hChildStdinWr);
-  CloseHandle(hChildStdoutRd);
+#if defined(_WIN32)
+  interruptLsCEvaluation();
+  if (evaluationThread.joinable())
+    evaluationThread.join();
 #elif !defined(FOR_WASM)
   // Politely ask bash to exit. We write directly (rather than via
   // sendCommand) so a stalled write can't block the destructor and
@@ -2164,7 +2135,7 @@ SDL_Texture *Terminal::getCachedRunTexture(mxApp &app, const std::string &text,
   if (it != runCache_.end())
     return it->second;
   TTF_SetFontStyle(font, ttfStyle);
-  SDL_Surface *surface = TTF_RenderUTF8_Blended(font, text.c_str(), fg);
+  SDL_Surface *surface = mx::blendedText(font, text.c_str(), fg);
   TTF_SetFontStyle(font, TTF_STYLE_NORMAL);
   if (!surface)
     return nullptr;
@@ -2189,6 +2160,10 @@ SDL_Texture *Terminal::getCachedRunTexture(mxApp &app, const std::string &text,
 void Terminal::draw(mxApp &app) {
   if (!isVisible())
     return;
+
+#ifdef _WIN32
+  drainLsCOutput();
+#endif
 
 #ifdef FOR_WASM
   g_activeTerminal = this;
@@ -2220,7 +2195,7 @@ void Terminal::draw(mxApp &app) {
     return;
   }
 
-#ifndef FOR_WASM
+#if !defined(_WIN32) && !defined(FOR_WASM)
   if (newData == true) {
     std::lock_guard<std::mutex> lock(outputMutex);
     std::string temp = new_data;
@@ -2240,8 +2215,6 @@ void Terminal::draw(mxApp &app) {
   if (!altScreen && !outputLines.empty()) {
     prompt = outputLines.back();
   }
-#elif defined(_WIN32)
-  prompt = "$ ";
 #endif
   SDL_Rect outer;
   Window::getRect(outer);
@@ -2289,24 +2262,28 @@ void Terminal::draw(mxApp &app) {
   // Clip text rendering to the exact viewport used for PTY sizing.
   SDL_RenderSetClipRect(app.ren, &viewport);
 
-  int lineHeight = TTF_FontHeight(font);
-  int maxWidth = viewport.w;
+  int lineHeight = mx::fontHeight(font);
   int y = viewport.y;
 
+#ifdef _WIN32
+  int reservedInputRows = lsCInputRows();
+#else
+  int maxWidth = viewport.w;
   int promptWidth = 0;
-  TTF_SizeText(font, prompt.c_str(), &promptWidth, nullptr);
+  mx::textSize(font, prompt.c_str(), &promptWidth, nullptr);
   int requiredInputLines = calculateWrappedLinesForText(
       inputText, maxWidth - promptWidth, promptWidth);
   if (requiredInputLines < 1) {
     requiredInputLines = 1;
   }
-  int reservedInputRows = requiredInputLines + 1;
+  int reservedInputRows = requiredInputLines;
 #if defined(__linux__) || defined(__APPLE__)
   if (!waitingForInput) {
     // In PTY mode bash/readline owns the prompt and input line; reserving
     // cooked-mode input rows leaves a visible blank gap at the bottom.
     reservedInputRows = 0;
   }
+#endif
 #endif
 
   // In alt-screen (vim/nano/...) we draw the program-owned grid only,
@@ -2323,7 +2300,7 @@ void Terminal::draw(mxApp &app) {
     }
     // Cursor: place at ansiCursorRow/Col using a fixed cell width.
     int cellW = 0;
-    TTF_SizeText(font, "M", &cellW, nullptr);
+    mx::textSize(font, "M", &cellW, nullptr);
     if (cellW <= 0)
       cellW = 8;
     int cur_y = viewport.y + ansiCursorRow * lineHeight;
@@ -2337,26 +2314,24 @@ void Terminal::draw(mxApp &app) {
     return;
   }
 
-  const int drawStopRows = reservedInputRows > 0 ? reservedInputRows : 1;
-  for (int i = scrollOffset; i < static_cast<int>(outputLines.size()); ++i) {
+  const int drawStopRows = reservedInputRows + 1;
+  int outputRow = scrollOffset;
+  for (; outputRow < static_cast<int>(outputLines.size()); ++outputRow) {
     if (y + lineHeight * drawStopRows > viewport.y + viewport.h) {
       break;
     }
-    renderOutputLine(app, i, viewport.x, y);
+    renderOutputLine(app, outputRow, viewport.x, y);
     y += lineHeight;
   }
 
   // Selection overlay (drawn after text so highlighting blends on top).
   {
     int cellW = 0;
-    TTF_SizeText(font, "M", &cellW, nullptr);
+    mx::textSize(font, "M", &cellW, nullptr);
     if (cellW <= 0)
       cellW = 8;
     drawSelection(app, viewport, lineHeight, cellW);
   }
-
-  int cx = viewport.x;
-  int cy = y;
 
 #if defined(__linux__) || defined(__APPLE__)
   // PTY-driven session: bash already echoes typed characters and
@@ -2366,7 +2341,7 @@ void Terminal::draw(mxApp &app) {
   // produced the doubled prompt the user used to see.
   if (!waitingForInput) {
     int cellW = 0;
-    TTF_SizeText(font, "M", &cellW, nullptr);
+    mx::textSize(font, "M", &cellW, nullptr);
     if (cellW <= 0)
       cellW = 8;
     // ansiCursorRow is an absolute row in outputLines; translate
@@ -2376,20 +2351,22 @@ void Terminal::draw(mxApp &app) {
     int cur_y = viewport.y + curRow * lineHeight;
     int cur_x = viewport.x + curCol * cellW;
     // Only draw the cursor if its row is within the actually
-    // rendered output range (cy is the y just past the last line
+    // rendered output range (y is the position past the last line
     // we drew). Otherwise scrolling away from the prompt would
     // draw a stray cursor in the reserved input area.
-    if (cur_y >= viewport.y && cur_y + lineHeight <= cy)
+    if (cur_y >= viewport.y && cur_y + lineHeight <= y)
       drawCursor(app, cur_x, cur_y, cursorBlinkOn());
   }
 #endif
 
 #ifdef FOR_WASM
+  int cx = viewport.x;
+  int cy = y;
   if (waitingForInput && !orig_text.empty() && orig_text.back() != '\n') {
     int lastLineY = y - lineHeight;
     int lastLineWidth = 0;
     if (!outputLines.empty()) {
-      TTF_SizeText(font, outputLines.back().c_str(), &lastLineWidth, nullptr);
+      mx::textSize(font, outputLines.back().c_str(), &lastLineWidth, nullptr);
     }
     int inputStartX = viewport.x + lastLineWidth;
 
@@ -2400,7 +2377,7 @@ void Terminal::draw(mxApp &app) {
     int inputWidth = 0;
     if (!inputText.empty()) {
       std::string textBeforeCursor = inputText.substr(0, cursorPosition);
-      TTF_SizeText(font, textBeforeCursor.c_str(), &inputWidth, nullptr);
+      mx::textSize(font, textBeforeCursor.c_str(), &inputWidth, nullptr);
     }
 
     drawCursor(app, inputStartX + inputWidth, lastLineY, cursorBlinkOn());
@@ -2409,21 +2386,23 @@ void Terminal::draw(mxApp &app) {
     renderTextWrapped(app, displayPrompt, inputText, cx, cy, maxWidth);
   }
 #elif defined(_WIN32)
-  // Windows path still uses cooked-mode line editing locally.
-  std::string displayPrompt = waitingForInput ? "" : prompt;
-  renderTextWrapped(app, displayPrompt, inputText, cx, cy, maxWidth);
-#else
-  // Linux / macOS: PTY raw mode -- nothing to draw here; bash owns
-  // the input line. The block above placed the cursor.
-  (void)cx;
-  (void)cy;
+  const int inlineColumn = lsCInlineInputColumn();
+  if (inlineColumn > 0 && y > viewport.y &&
+      outputRow == static_cast<int>(outputLines.size()))
+    drawLsCInput(app, viewport.x, y - lineHeight, lineHeight, inlineColumn);
+  else if (inlineColumn == 0 && (waitingForInput || !evaluationRunning))
+    drawLsCInput(app, viewport.x, y, lineHeight, 0);
 #endif
 
   int totalLines = static_cast<int>(outputLines.size());
 
+#ifdef _WIN32
+  totalLines += reservedInputRows;
+#else
   int totalWrappedLines = calculateWrappedLinesForText(
       inputText, maxWidth - promptWidth, promptWidth);
   totalLines += totalWrappedLines;
+#endif
 
   // Recompute the visible-line capacity from the current content rect
   // so a window resize (especially a horizontal-only one that doesn't
@@ -2485,7 +2464,7 @@ void Terminal::draw(mxApp &app) {
 void Terminal::renderText(mxApp &app, const std::string &text, int x, int y) {
   if (!text.empty()) {
     SDL_Surface *surface =
-        TTF_RenderUTF8_Blended(font, text.c_str(), text_color);
+        mx::blendedText(font, text.c_str(), text_color);
     if (surface == nullptr) {
       mx::system_err << "MasterX System Error: Render Text failed.\n";
       mx::system_err.flush();
@@ -2520,12 +2499,12 @@ void Terminal::renderOutputLine(mxApp &app, int lineIndex, int x, int y) {
   }
 
   const auto &styles = outputLineColors[lineIndex];
-  const int lineH = TTF_FontHeight(font);
+  const int lineH = mx::fontHeight(font);
   // Use a fixed cell width so column alignment is preserved even
   // when style runs (e.g. bold/colored directory names from `ls`)
   // mix with regular text on the same line.
   int cellW = 0;
-  TTF_SizeText(font, "M", &cellW, nullptr);
+  mx::textSize(font, "M", &cellW, nullptr);
   if (cellW <= 0)
     cellW = 8;
   bool lineHasUtf8 = false;
@@ -2619,7 +2598,7 @@ void Terminal::drawCursor(mxApp &app, int x, int y, bool showCursor) {
 #else
   if (showCursor) {
 #endif
-    int textHeight = TTF_FontHeight(font);
+    int textHeight = mx::fontHeight(font);
     SDL_SetRenderDrawColor(app.ren, text_color.r, text_color.g, text_color.b,
                            255);
     SDL_RenderDrawLine(app.ren, x, y, x, y + textHeight);
@@ -2646,7 +2625,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
   int margin = 5;
   int availableWidth = maxWidth - margin * 2;
   x = rc.x + margin;
-  int lineHeight = TTF_FontHeight(font);
+  int lineHeight = mx::fontHeight(font);
 
 #ifdef FOR_WASM
   if (inputText.find('\n') != std::string::npos) {
@@ -2658,7 +2637,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
                                     const std::string &lineText,
                                     int lineStartIndex) {
       int prompt_w = 0;
-      TTF_SizeText(font, linePrompt.c_str(), &prompt_w, nullptr);
+      mx::textSize(font, linePrompt.c_str(), &prompt_w, nullptr);
       renderText(app, linePrompt, x, y);
 
       int localCursorPos = -1;
@@ -2685,7 +2664,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
         while (i < remainingText.length()) {
           std::string testLine = lineToRender + remainingText[i];
-          TTF_SizeText(font, testLine.c_str(), &currentWidth, nullptr);
+          mx::textSize(font, testLine.c_str(), &currentWidth, nullptr);
 
           if (currentWidth > lineWidth) {
             if (!lineToRender.empty()) {
@@ -2752,7 +2731,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 #endif
 
   int prompt_w = 0;
-  TTF_SizeText(font, prompt.c_str(), &prompt_w, nullptr);
+  mx::textSize(font, prompt.c_str(), &prompt_w, nullptr);
 #if defined(__linux__) || defined(__APPLE__)
   y -= lineHeight;
 #endif
@@ -2774,7 +2753,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
     while (i < remainingPrompt.length()) {
       std::string testLine = promptLineToRender + remainingPrompt[i];
-      TTF_SizeText(font, testLine.c_str(), &promptCurrentWidth, nullptr);
+      mx::textSize(font, testLine.c_str(), &promptCurrentWidth, nullptr);
 
       if (promptCurrentWidth > promptLineWidth) {
         if (!promptLineToRender.empty()) {
@@ -2808,9 +2787,6 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
   }
 
   bool firstLine = true;
-#ifdef _WIN32
-  TTF_SizeText(font, "$ ", &prompt_w, nullptr);
-#endif
 
   int sx = x, sy = y;
 
@@ -2825,7 +2801,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
     while (i < remainingText.length()) {
       std::string testLine = lineToRender + remainingText[i];
-      TTF_SizeText(font, testLine.c_str(), &currentWidth, nullptr);
+      mx::textSize(font, testLine.c_str(), &currentWidth, nullptr);
 
       if (currentWidth > lineWidth) {
         if (!lineToRender.empty()) {
@@ -2892,14 +2868,16 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   // Terminal-style copy / paste shortcuts. Use Ctrl+Shift+C/V so a
   // bare Ctrl+C still reaches the foreground process via the PTY.
   if (e.type == SDL_KEYDOWN) {
-    const Uint16 mod = e.key.keysym.mod;
-    const SDL_Keycode sym = e.key.keysym.sym;
+    const Uint16 mod = mx::eventKeyModifiers(e);
+    const SDL_Keycode sym = mx::eventKey(e);
     const bool noModifiers =
         (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_SHIFT)) == 0;
     if (sym == SDLK_F8 && noModifiers) {
       return cycleWallpaper(app);
     }
     const bool ctrlShift = (mod & KMOD_CTRL) && (mod & KMOD_SHIFT);
+    const bool shiftInsert = sym == SDLK_INSERT && (mod & KMOD_SHIFT) &&
+                             !(mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI));
     // ctrlWithoutAltGui allows SHIFT intentionally (Ctrl+Shift+= and Ctrl+- for
     // zoom)
     const bool ctrlWithoutAltGui =
@@ -2908,7 +2886,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       copyToClipboard();
       return true;
     }
-    if (ctrlShift && sym == SDLK_v) {
+    if ((ctrlShift && sym == SDLK_v) || shiftInsert) {
       pasteFromClipboard();
       return true;
     }
@@ -2943,6 +2921,33 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   }
 #endif
 
+#ifdef _WIN32
+  if (evaluationRunning && e.type == SDL_KEYDOWN &&
+      (mx::eventKeyModifiers(e) & KMOD_CTRL)) {
+    const auto key = mx::eventKey(e);
+    if (key == SDLK_c) {
+      interruptLsCEvaluation();
+      drainLsCOutput();
+      inputText.clear();
+      cursorPosition = 0;
+      applyAnsiData("^C\r\n");
+      return true;
+    }
+    if ((key == SDLK_d || key == SDLK_z) && waitingForInput && inputText.empty()) {
+      {
+        std::lock_guard<std::mutex> lock(inputMutex);
+        consoleEof = true;
+        waitingForInput = false;
+      }
+      inputCondition.notify_one();
+      return true;
+    }
+  }
+  if (evaluationRunning && !waitingForInput &&
+      (e.type == SDL_TEXTINPUT || e.type == SDL_KEYDOWN))
+    return true;
+#endif
+
   if (e.type == SDL_TEXTINPUT) {
     inputText.insert(cursorPosition, e.text.text);
     cursorPosition += strlen(e.text.text);
@@ -2953,10 +2958,10 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
   if (e.type == SDL_KEYDOWN) {
     resetCursorBlink();
-    switch (e.key.keysym.sym) {
+    switch (mx::eventKey(e)) {
     case SDLK_d: {
-      SDL_Keycode keycode = e.key.keysym.sym;
-      Uint16 mod = e.key.keysym.mod;
+      SDL_Keycode keycode = mx::eventKey(e);
+      Uint16 mod = mx::eventKeyModifiers(e);
       bool altPressed = (mod & KMOD_ALT) != 0;
 
       if (altPressed && (keycode == SDLK_d)) {
@@ -2972,7 +2977,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       }
     } break;
     case SDLK_c:
-      if (e.key.keysym.mod & KMOD_CTRL) {
+      if (mx::eventKeyModifiers(e) & KMOD_CTRL) {
 #ifdef FOR_WASM
         cancelWasmLoop();
         if (isMultiLineInput) {
@@ -3007,13 +3012,13 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       }
       break;
     case SDLK_v:
-      if (e.key.keysym.mod & KMOD_CTRL) {
+      if (mx::eventKeyModifiers(e) & KMOD_CTRL) {
         pasteFromClipboard();
         return true;
       }
       break;
     case SDLK_INSERT:
-      if (e.key.keysym.mod & KMOD_CTRL) {
+      if (mx::eventKeyModifiers(e) & KMOD_CTRL) {
         pasteFromClipboard();
         return true;
       }
@@ -3053,6 +3058,10 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       break;
 
     case SDLK_UP:
+#ifdef _WIN32
+      if (waitingForInput)
+        break;
+#endif
 #ifdef FOR_WASM
       if (!stored_commands.empty()) {
         if (!cyclingThroughHistory) {
@@ -3085,6 +3094,10 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       break;
 
     case SDLK_DOWN:
+#ifdef _WIN32
+      if (waitingForInput)
+        break;
+#endif
 #ifdef FOR_WASM
       if (!stored_commands.empty()) {
         if (store_offset < static_cast<int>(stored_commands.size() - 1)) {
@@ -3111,8 +3124,12 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       }
 #endif
       break;
+    case SDLK_KP_ENTER:
     case SDLK_RETURN:
       if (waitingForInput) {
+#ifdef _WIN32
+        submitLsCInput();
+#else
         print(inputText + "\n");
         inputResult = inputText;
         inputText.clear();
@@ -3123,6 +3140,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
         inputCondition.notify_one();
 #endif
         scroll();
+#endif
         break;
       }
 #ifdef FOR_WASM
@@ -3196,6 +3214,14 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
         scroll();
       }
 #else
+#ifdef _WIN32
+      processCommand(app, std::exchange(inputText, {}));
+      store_offset = static_cast<int>(stored_commands.size());
+      cyclingThroughHistory = false;
+      cursorPosition = 0;
+      resetCursorBlink();
+      scroll();
+#else
       if (!inputText.empty()) {
         processCommand(app, inputText);
         store_offset = stored_commands.size();
@@ -3204,6 +3230,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
         resetCursorBlink();
         scroll();
       }
+#endif
 #endif
       break;
     default:
@@ -3273,19 +3300,23 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     // Use the same maxScroll the draw and wheel paths use so the
     // bar's drag range matches what the wheel/draw can reach.
     int outputCount = static_cast<int>(outputLines.size());
+#ifdef _WIN32
+    int reservedInputRows = lsCInputRows();
+#else
     int promptW = 0;
     if (font)
-      TTF_SizeText(font, prompt.c_str(), &promptW, nullptr);
+      mx::textSize(font, prompt.c_str(), &promptW, nullptr);
     int maxWidth = rc.w - 10;
     int reqInput =
         calculateWrappedLinesForText(inputText, maxWidth - promptW, promptW);
     if (reqInput < 1)
       reqInput = 1;
-    int reservedInputRows = reqInput + 1;
+    int reservedInputRows = reqInput;
 #if defined(__linux__) || defined(__APPLE__)
     if (!waitingForInput) {
       reservedInputRows = 0;
     }
+#endif
 #endif
     int visibleOutputRows = maxVisibleLines - reservedInputRows;
     if (visibleOutputRows < 1)
@@ -3319,21 +3350,25 @@ void Terminal::handleScrolling(int direction) {
   // wrapped) input echo, so the user can scroll until the last
   // output line sits at the bottom of that area.
   int outputCount = static_cast<int>(outputLines.size());
+#ifdef _WIN32
+  int reservedInputRows = lsCInputRows();
+#else
   SDL_Rect rc;
   Window::getRect(rc);
   int promptW = 0;
   if (font)
-    TTF_SizeText(font, prompt.c_str(), &promptW, nullptr);
+    mx::textSize(font, prompt.c_str(), &promptW, nullptr);
   int maxWidth = rc.w - 10;
   int reqInput =
       calculateWrappedLinesForText(inputText, maxWidth - promptW, promptW);
   if (reqInput < 1)
     reqInput = 1;
-  int reservedInputRows = reqInput + 1;
+  int reservedInputRows = reqInput;
 #if defined(__linux__) || defined(__APPLE__)
   if (!waitingForInput) {
     reservedInputRows = 0;
   }
+#endif
 #endif
   int visibleOutputRows = maxVisibleLines - reservedInputRows;
   if (visibleOutputRows < 1)
@@ -3345,8 +3380,18 @@ void Terminal::handleScrolling(int direction) {
 }
 
 void Terminal::processCommand(mxApp &app, std::string command) {
-  if (command.empty())
+#ifdef _WIN32
+  if (evaluationRunning)
     return;
+  drainLsCOutput();
+  evaluationInterrupted = false;
+#endif
+  if (command.empty()) {
+#ifdef _WIN32
+    submitLsCLine(command);
+#endif
+    return;
+  }
 #ifdef FOR_WASM
   bool clear = false;
 #endif
@@ -3359,11 +3404,19 @@ void Terminal::processCommand(mxApp &app, std::string command) {
   echo_enabled = true;
 #elif defined(_WIN32)
   stored_commands.push_back(command);
-  store_offset = stored_commands.size() - 1;
 #endif
 
 #if defined(_WIN32)
-  print("\n$ " + command + "\n");
+  if (ansiCursorCol > 0)
+    applyAnsiData("\r\n");
+  applyAnsiData(prompt + command + "\r\n");
+  if (command.front() != ':') {
+    submitLsCLine(command);
+    return;
+  }
+  const std::string prefix = ":";
+#else
+  const std::string prefix;
 #endif
   std::vector<std::string> words;
   words = splitText(command);
@@ -3371,7 +3424,7 @@ void Terminal::processCommand(mxApp &app, std::string command) {
   if (words.size() == 0)
     return;
 
-  if (words[0] == "edit") {
+  if (words[0] == prefix + "edit") {
     std::string fname;
     if (words.size() >= 2)
       fname = words[1];
@@ -3379,33 +3432,36 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     launchEditor(fname);
     return;
   }
-  if (command == "matrix") {
+  if (command == prefix + "matrix") {
     dim->setMatrix(app, dim->matrix_tex, !dim->getMatrix());
     print(command + "\nNeo..\n");
     command.clear();
-  } else if (words.size() == 2 && words[0] == "setfull" && words[1] == "true") {
+  } else if (words.size() == 2 && words[0] == prefix + "setfull" &&
+             words[1] == "true") {
     app.set_fullscreen(app.win, true);
     print(command + "\nMasterX System: full screen is true\n");
     command.clear();
-  } else if (words.size() == 2 && words[0] == "setfull" &&
+  } else if (words.size() == 2 && words[0] == prefix + "setfull" &&
              words[1] == "false") {
     app.set_fullscreen(app.win, false);
     print(command + "\nMasterX System: full screen is false\n");
     command.clear();
-  } else if (words.size() == 4 && words[0] == "setcolor") {
+  } else if (words.size() == 4 && words[0] == prefix + "setcolor") {
     text_color.r = atoi(words[1].c_str());
     text_color.g = atoi(words[2].c_str());
     text_color.b = atoi(words[3].c_str());
     text_color.a = 255;
     print(command + "\nMasterX System: - set text color\n");
     command.clear();
-  } else if (words.size() == 1 && words[0] == "about") {
+  } else if (words.size() == 1 && words[0] == prefix + "about") {
     print(command + "\nMasterX System written by Jared Bruni\n(C) 2026 "
                     "LostSideDead Software.\nhttps://lostsidedead.biz\n");
     command.clear();
-  } else if (words.size() == 1 && words[0] == "clear") {
+  } else if (words.size() == 1 && words[0] == prefix + "clear") {
     orig_text = "";
+#ifndef _WIN32
     sendCommand("\n");
+#endif
     print("");
     scroll();
 #ifdef FOR_WASM
@@ -3419,19 +3475,8 @@ void Terminal::processCommand(mxApp &app, std::string command) {
   }
 
 #ifdef _WIN32
-  std::string cmd = command + "\n";
-
-  DWORD written;
-  if (hChildStdinWr == INVALID_HANDLE_VALUE) {
-    mx::system_err << "MasterX System: Invalid handle for stdin.\n";
-  }
-
-  mx::system_out << "MasterX: commad [ " << command << " ]\n";
-
-  WriteFile(hChildStdinWr, cmd.c_str(), cmd.length(), &written, NULL);
-  if (written == 0) {
-    mx::system_err << "MasterX System: Error wrote zero bytes..\n";
-  }
+  if (!command.empty())
+    submitLsCLine(command);
 #elif !defined(FOR_WASM)
   std::string cmd = command + "\n";
   if (command != "clear")
@@ -3515,7 +3560,7 @@ void Terminal::print(const std::string &s) {
       CharStyle defStyle{text_color, {0, 0, 0, 0}, false, false};
       for (size_t i = 0; i < line.length(); ++i) {
         currentLine += line[i];
-        TTF_SizeText(font, currentLine.c_str(), &w, &h);
+        mx::textSize(font, currentLine.c_str(), &w, &h);
         if (w > maxWidth) {
           size_t lastSpace = currentLine.find_last_of(' ');
           if (lastSpace != std::string::npos) {
@@ -3560,6 +3605,12 @@ void Terminal::print(const std::string &s) {
   ansiBold = false;
   ansiUnderline = false;
   ansiInitialized = true;
+#ifdef _WIN32
+  if (orig_text.empty()) {
+    outputLines.clear();
+    outputLineColors.clear();
+  }
+#endif
   scroll();
 }
 
@@ -3572,7 +3623,7 @@ int Terminal::calculateWrappedLinesForText(const std::string &text,
 #ifdef FOR_WASM
   if (text.find('\n') != std::string::npos) {
     int contPromptWidth = 0;
-    TTF_SizeText(font, continuationPrompt.c_str(), &contPromptWidth, nullptr);
+    mx::textSize(font, continuationPrompt.c_str(), &contPromptWidth, nullptr);
 
     auto countSegment = [&](const std::string &segmentText,
                             int segmentPromptWidth) {
@@ -3587,14 +3638,14 @@ int Terminal::calculateWrappedLinesForText(const std::string &text,
 
       for (size_t i = 0; i < segmentText.length(); ++i) {
         lineToRender += segmentText[i];
-        TTF_SizeText(font, lineToRender.c_str(), &currentWidth, nullptr);
+        mx::textSize(font, lineToRender.c_str(), &currentWidth, nullptr);
         int currentMaxWidth =
             isFirstLine ? maxWidth - segmentPromptWidth : maxWidth;
         if (currentWidth > currentMaxWidth) {
           lineCount++;
           lineToRender.clear();
           lineToRender += segmentText[i];
-          TTF_SizeText(font, lineToRender.c_str(), &currentWidth, nullptr);
+          mx::textSize(font, lineToRender.c_str(), &currentWidth, nullptr);
           isFirstLine = false;
         }
       }
@@ -3632,13 +3683,13 @@ int Terminal::calculateWrappedLinesForText(const std::string &text,
   bool isFirstLine = true;
   for (size_t i = 0; i < text.length(); ++i) {
     lineToRender += text[i];
-    TTF_SizeText(font, lineToRender.c_str(), &currentWidth, nullptr);
+    mx::textSize(font, lineToRender.c_str(), &currentWidth, nullptr);
     int currentMaxWidth = isFirstLine ? maxWidth - promptWidth : maxWidth;
     if (currentWidth > currentMaxWidth) {
       lineCount++;
       lineToRender.clear();
       lineToRender += text[i];
-      TTF_SizeText(font, lineToRender.c_str(), &currentWidth, nullptr);
+      mx::textSize(font, lineToRender.c_str(), &currentWidth, nullptr);
       isFirstLine = false;
     }
   }
@@ -3656,7 +3707,7 @@ int Terminal::calculateTotalWrappedLines() {
 
   for (const std::string &line : outputLines) {
     int w, h;
-    TTF_SizeText(font, line.c_str(), &w, &h);
+    mx::textSize(font, line.c_str(), &w, &h);
 
     if (w <= maxWidth) {
       totalWrappedLines++;
@@ -3672,6 +3723,9 @@ int Terminal::calculateTotalWrappedLines() {
 
 int Terminal::total_Lines() {
   int totalLines = static_cast<int>(outputLines.size());
+#ifdef _WIN32
+  return totalLines + lsCInputRows();
+#else
 #if defined(__linux__) || defined(__APPLE__)
   if (!waitingForInput) {
     return totalLines;
@@ -3680,19 +3734,18 @@ int Terminal::total_Lines() {
   SDL_Rect rc;
   Window::getRect(rc);
 
-  std::string prompt;
-  prompt = "$ ";
   int promptWidth;
-  TTF_SizeText(font, prompt.c_str(), &promptWidth, nullptr);
+  mx::textSize(font, prompt.c_str(), &promptWidth, nullptr);
   int total = calculateWrappedLinesForText(inputText, rc.w - 20, promptWidth);
   total += totalLines;
   return total;
+#endif
 }
 
 void Terminal::scroll() {
   int totalLines = total_Lines();
   SDL_Rect viewport = textViewportRect();
-  int lineHeight = TTF_FontHeight(font);
+  int lineHeight = mx::fontHeight(font);
   if (lineHeight <= 0)
     lineHeight = 16;
   maxVisibleLines = viewport.h / lineHeight;
@@ -3729,12 +3782,7 @@ void Terminal::stateChanged(bool min, bool max, bool closed) {
 
 bool Terminal::sessionAlive() const {
 #ifdef _WIN32
-  if (procInfo.hProcess == NULL)
-    return false;
-  DWORD code = 0;
-  if (!GetExitCodeProcess(procInfo.hProcess, &code))
-    return false;
-  return code == STILL_ACTIVE;
+  return interpreter != nullptr;
 #elif !defined(FOR_WASM)
   if (bashPID <= 0)
     return false;
@@ -3748,30 +3796,432 @@ bool Terminal::sessionAlive() const {
 }
 
 #ifdef _WIN32
-DWORD WINAPI Terminal::bashReaderThread(LPVOID param) {
-  Terminal *terminal = static_cast<Terminal *>(param);
-  char buffer[1024];
-  DWORD bytesRead;
-  while (terminal->active) {
-    while (ReadFile(terminal->hChildStdoutRd, buffer, sizeof(buffer) - 1,
-                    &bytesRead, NULL) &&
-           bytesRead > 0) {
-      buffer[bytesRead] = '\0';
-      std::lock_guard<std::mutex> lock(terminal->outputMutex);
-      terminal->new_data += buffer;
-      terminal->newData = true;
+namespace {
+
+bool hasOpenLsCDelimiter(const std::string &source) {
+  std::istringstream input(source);
+  Scanner scanner(input);
+  std::vector<char> closers;
+  try {
+    for (const auto &token : scanner.lex()) {
+      if (token.get_type() != TOKEN_TYPE::OPERATOR || token.get_token().size() != 1)
+        continue;
+      char symbol = token.get_token()[0];
+      switch (symbol) {
+      case '(':
+        closers.push_back(')');
+        break;
+      case '[':
+        closers.push_back(']');
+        break;
+      case '{':
+        closers.push_back('}');
+        break;
+      case ')':
+      case ']':
+      case '}':
+        if (closers.empty() || closers.back() != symbol)
+          return false;
+        closers.pop_back();
+        break;
+      }
     }
-    if (bytesRead == 0 || GetLastError() != ERROR_MORE_DATA) {
+  } catch (const ScannerError &error) {
+    return std::string_view(error.what()).starts_with("Unterminated comment");
+  }
+  return !closers.empty();
+}
+
+void importLsCModule(Interpreter &interpreter, const std::string &module,
+                     const std::string &declarations) {
+  auto path = std::filesystem::path(std::u8string(module.begin(), module.end()));
+  if (!std::filesystem::is_regular_file(path)) {
+    interpreter.import_module(module, declarations);
+    return;
+  }
+
+  path = std::filesystem::absolute(path);
+  // Resolve DLL dependencies beside the selected module before MXParser
+  // acquires its own reference via LoadLibraryW.
+  HMODULE library = LoadLibraryExW(path.c_str(), nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!library)
+    throw std::runtime_error("Could not load module " + module +
+                             " (Windows error " + std::to_string(GetLastError()) + ")");
+  const std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>
+      loadedModule(library, FreeLibrary);
+  auto absolutePath = path.u8string();
+  interpreter.import_module(std::string(absolutePath.begin(), absolutePath.end()),
+                            declarations);
+}
+
+std::pair<std::string, std::string> findLsCModule(const std::string &name) {
+  const auto basePath = mx::executableDirectory();
+  if (basePath.empty())
+    throw std::runtime_error("Could not locate the MasterX modules directory");
+  const auto directory =
+      std::filesystem::path(std::u8string(basePath.begin(), basePath.end())) / "modules";
+  const auto header = directory / (name + ".ls-h");
+  auto library = directory / (name + ".dll");
+  if (!std::filesystem::is_regular_file(library))
+    library = directory / ("ls-" + name + ".dll");
+  if (!std::filesystem::is_regular_file(library) ||
+      !std::filesystem::is_regular_file(header)) {
+    throw std::runtime_error("Module '" + name + "' needs a DLL and " + name +
+                             ".ls-h in the MasterX modules folder");
+  }
+
+  const auto libraryPath = library.u8string();
+  const auto headerPath = header.u8string();
+  return {std::string(libraryPath.begin(), libraryPath.end()),
+          std::string(headerPath.begin(), headerPath.end())};
+}
+
+bool definesLsCMain(const std::string &source) {
+  std::istringstream input(source);
+  Scanner scanner(input);
+  auto tokens = scanner.lex();
+  int braces = 0;
+  for (auto it = tokens.begin(); it != tokens.end(); ++it) {
+    const auto &token = *it;
+    if (token.get_char_type() == CHAR_TYPE::CHAR_LBRACE)
+      ++braces;
+    else if (token.get_char_type() == CHAR_TYPE::CHAR_RBRACE)
+      --braces;
+    if (braces != 0 || token.get_type() != TOKEN_TYPE::IDENTIFIER ||
+        token.get_token() != "main")
+      continue;
+
+    if (++it == tokens.end())
       break;
+    if ((*it).get_char_type() != CHAR_TYPE::CHAR_LPAREN)
+      continue;
+    int parens = 1;
+    while (parens != 0 && ++it != tokens.end()) {
+      if ((*it).get_char_type() == CHAR_TYPE::CHAR_LPAREN)
+        ++parens;
+      else if ((*it).get_char_type() == CHAR_TYPE::CHAR_RPAREN)
+        --parens;
     }
-    Sleep(10);
+    if (it == tokens.end() || ++it == tokens.end())
+      break;
+    if ((*it).get_char_type() == CHAR_TYPE::CHAR_LBRACE)
+      return true;
   }
-  if (!terminal->isEmbedded()) {
-    SDL_Event quit_event;
-    quit_event.type = SDL_QUIT;
-    SDL_PushEvent(&quit_event);
-  }
+  return false;
+}
+
+} // namespace
+
+void Terminal::configureLsCInterpreter(Interpreter &session) {
+  session.set_console_io([this] { return readLsCInput(); },
+                         [this](std::string_view text) { appendLsCOutput(text); });
+  session.set_interrupt_handler([this] { return evaluationInterrupted.load(); });
+  session.register_function("cstd_shell", NativeCallback([this](const auto &args) {
+    return ExecutionValue{static_cast<int64_t>(runLsCShell(args.at(0).string()))};
+  }));
+  session.submit("int cstd_shell(const char *command);");
+}
+
+void Terminal::updateLsCPrompt() {
+  std::lock_guard<std::mutex> lock(inputMutex);
+  const auto directory = lsCWorkingDirectory.u8string();
+  prompt = "ls-c " + std::string(directory.begin(), directory.end()) + " $> ";
+  lsCDirectoryChanged = false;
+}
+
+int Terminal::lsCInlineInputColumn() const {
+  if (waitingForInput && !outputLines.empty() &&
+      ansiCursorRow == static_cast<int>(outputLines.size()) - 1)
+    return ansiCursorCol;
   return 0;
+}
+
+int Terminal::lsCInputRows() const {
+  const int inlineColumn = lsCInlineInputColumn();
+  const int prefix = waitingForInput ? inlineColumn : utf8_cell_count(prompt);
+  return (prefix + utf8_cell_count(inputText)) / termCols + (inlineColumn == 0);
+}
+
+void Terminal::drawLsCInput(mxApp &app, int x, int y, int lineHeight,
+                            int initialColumn) {
+  const std::string prefix = waitingForInput ? "" : prompt;
+  const std::string text = prefix + inputText;
+  const int cells = utf8_cell_count(text);
+  int cellWidth = 0;
+  mx::textSize(font, "M", &cellWidth, nullptr);
+  y += (initialColumn / termCols) * lineHeight;
+  initialColumn %= termCols;
+
+  for (int offset = 0, column = initialColumn, row = 0; offset < cells;
+       column = 0, ++row) {
+    const int end = std::min(cells, offset + termCols - column);
+    const auto beginByte = utf8_cell_to_byte(text, offset);
+    const auto endByte = utf8_cell_to_byte(text, end);
+    renderText(app, text.substr(beginByte, endByte - beginByte),
+               x + column * cellWidth, y + row * lineHeight);
+    offset = end;
+  }
+  const int cursor = initialColumn + utf8_cell_count(prefix) +
+                     utf8_cell_count(inputText.substr(0, cursorPosition));
+  drawCursor(app, x + (cursor % termCols) * cellWidth,
+             y + (cursor / termCols) * lineHeight, cursorBlinkOn());
+}
+
+int Terminal::runLsCShell(const std::string &command) {
+  auto directory = lsCWorkingDirectory;
+  const int status = runWindowsShell(command, directory, evaluationInterrupted,
+      [this](std::string_view output) { appendLsCOutput(output); });
+  std::lock_guard<std::mutex> lock(inputMutex);
+  if (directory != lsCWorkingDirectory) {
+    lsCWorkingDirectory = std::move(directory);
+    lsCDirectoryChanged = true;
+  }
+  return status;
+}
+
+void Terminal::importLsCModulePaths(std::pair<std::string, std::string> paths) {
+  importLsCModule(*interpreter, paths.first, paths.second);
+  importedModules.push_back(std::move(paths));
+}
+
+int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
+  const auto &filename = arguments.front();
+  const auto path = lsCWorkingDirectory /
+      std::filesystem::path(std::u8string(filename.begin(), filename.end()));
+  std::ifstream input(path, std::ios::binary);
+  if (!input)
+    throw std::runtime_error("Could not open script: " + filename);
+  std::string source{std::istreambuf_iterator<char>(input), {}};
+  if (input.bad())
+    throw std::runtime_error("Could not read script: " + filename);
+  if (source.starts_with("\xef\xbb\xbf"))
+    source.erase(0, 3);
+
+  // A script can have a long-lived graphics loop. The tab can interrupt
+  // it through the interpreter callback without a fixed instruction cap.
+  ExecutionLimits limits;
+  limits.instructions = 0;
+  Interpreter script(limits);
+  configureLsCInterpreter(script);
+  for (const auto &[library, declarations] : importedModules)
+    importLsCModule(script, library, declarations);
+  if (importedModuleNames.contains("cstd"))
+    script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+
+  if (!definesLsCMain(source))
+    source = "int main(int argc, char **argv) {\n{\n" + source + "\n}\nreturn 0;\n}";
+  script.submit(source);
+  auto result = script.call_main(arguments);
+  if (const auto *status = std::get_if<int64_t>(&result))
+    return static_cast<int>(*status);
+  if (std::holds_alternative<std::monostate>(result))
+    return 0;
+  throw std::runtime_error("Script main must return int or void: " + filename);
+}
+
+void Terminal::resetLsCInterpreter() {
+  evaluationInterrupted = false;
+  consoleInput.clear();
+  consoleEof = false;
+  importedModuleNames.clear();
+  importedModules.clear();
+  pendingSource.clear();
+  interpreter = std::make_unique<Interpreter>();
+  configureLsCInterpreter(*interpreter);
+  interpreter->register_variadic_function("run", NativeCallback([this](const auto &args) {
+    std::vector<std::string> arguments;
+    arguments.reserve(args.size());
+    for (const auto &argument : args) {
+      if (argument.type()->unqualified().kind != TypeKind::Pointer)
+        throw std::runtime_error("run expects a filename followed by string arguments");
+      arguments.push_back(argument.string());
+    }
+    return ExecutionValue{static_cast<int64_t>(runLsCScript(arguments))};
+  }));
+  interpreter->submit("int run(const char *filename);");
+  try {
+    importLsCModulePaths(findLsCModule("cstd"));
+    importedModuleNames.insert("cstd");
+    interpreter->submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+  } catch (const std::exception &error) {
+    applyAnsiData(std::string("Could not load standard I/O: ") + error.what() + "\r\n");
+  }
+}
+
+void Terminal::startLsCEvaluation(std::string source) {
+  if (!evaluationThread.joinable())
+    evaluationThread = std::thread(&Terminal::runLsCEvaluations, this);
+  {
+    std::lock_guard<std::mutex> lock(inputMutex);
+    evaluationInterrupted = false;
+    evaluationRunning = true;
+    evaluationSource = std::move(source);
+  }
+  inputCondition.notify_one();
+}
+
+void Terminal::runLsCEvaluations() {
+  for (;;) {
+    std::unique_lock<std::mutex> lock(inputMutex);
+    inputCondition.wait(lock, [this] {
+      return evaluationSource.has_value() || !active;
+    });
+    if (!active)
+      return;
+    auto source = std::move(*evaluationSource);
+    evaluationSource.reset();
+    lock.unlock();
+
+    try {
+      if (auto value = interpreter->submit(source))
+        appendLsCOutput(*value + '\n');
+    } catch (const std::exception &error) {
+      if (!evaluationInterrupted)
+        appendLsCOutput(std::string("Error: ") + error.what() + '\n');
+    }
+    evaluationRunning = false;
+  }
+}
+
+int Terminal::readLsCInput() {
+  std::unique_lock<std::mutex> lock(inputMutex);
+  if (consoleInput.empty() && !consoleEof && !evaluationInterrupted) {
+    waitingForInput = true;
+    inputCondition.wait(lock, [this] {
+      return !consoleInput.empty() || consoleEof || evaluationInterrupted;
+    });
+    waitingForInput = false;
+  }
+  if (evaluationInterrupted)
+    return -2;
+  if (consoleInput.empty())
+    return EOF;
+  int byte = consoleInput.front();
+  consoleInput.pop_front();
+  return byte;
+}
+
+void Terminal::submitLsCInput() {
+  auto line = std::exchange(inputText, {});
+  cursorPosition = 0;
+  resetCursorBlink();
+  drainLsCOutput();
+  applyAnsiData(line + "\r\n");
+  {
+    std::lock_guard<std::mutex> lock(inputMutex);
+    consoleInput.insert(consoleInput.end(), line.begin(), line.end());
+    consoleInput.push_back('\n');
+    waitingForInput = false;
+  }
+  inputCondition.notify_one();
+}
+
+void Terminal::appendLsCOutput(std::string_view output) {
+  std::lock_guard<std::mutex> lock(inputMutex);
+  consoleOutput.append(output);
+}
+
+void Terminal::drainLsCOutput() {
+  std::string output;
+  bool directoryChanged = false;
+  {
+    std::lock_guard<std::mutex> lock(inputMutex);
+    output.swap(consoleOutput);
+    directoryChanged = lsCDirectoryChanged;
+  }
+  if (directoryChanged)
+    updateLsCPrompt();
+  if (!output.empty())
+    applyAnsiData(output);
+  else if (directoryChanged)
+    scroll();
+}
+
+void Terminal::interruptLsCEvaluation() {
+  {
+    std::lock_guard<std::mutex> lock(inputMutex);
+    evaluationInterrupted = true;
+    consoleInput.clear();
+    waitingForInput = false;
+  }
+  inputCondition.notify_one();
+}
+
+void Terminal::submitLsCLine(const std::string &line) {
+  if (!interpreter)
+    return;
+
+  std::string_view command(line);
+  const auto first = command.find_first_not_of(" \t\r\n");
+  if (first == std::string_view::npos)
+    command = {};
+  else
+    command = command.substr(first, command.find_last_not_of(" \t\r\n") - first + 1);
+
+  if (command == ":quit" || command == ":exit" || command == "exit()" ||
+      command == "quit()") {
+    interpreter.reset();
+    return;
+  }
+  if (command == ":help") {
+    applyAnsiData(":quit / exit()  close the REPL\r\n"
+                  ":reset          start a fresh session\r\n"
+                  ":cancel         discard incomplete input\r\n"
+                  "using name;     import a module by name\r\n"
+                  ":import \"library\" \"declarations\"\r\n"
+                  "cstd_shell(\"command\");   run a Windows shell command\r\n"
+                  "run(\"script.c\", \"arg\");    run an ls-c script with optional string arguments\r\n"
+                  "Press Enter on a blank line to submit multiline input.\r\n");
+    return;
+  }
+
+  std::ostringstream output;
+  try {
+    static const std::regex usingStatement(
+        R"(^using[ \t]+([A-Za-z_][A-Za-z_0-9]*)[ \t]*;$)");
+    std::match_results<std::string_view::const_iterator> moduleName;
+    if (command == ":reset" || command == ":cancel") {
+      if (command == ":reset") {
+        resetLsCInterpreter();
+        output << "Session reset.\n";
+      }
+      pendingSource.clear();
+      updateLsCPrompt();
+    } else if (command == ":import" || command.starts_with(":import ") ||
+               command.starts_with(":import\t")) {
+      std::istringstream arguments{std::string(command.substr(7))};
+      std::string module, declarations, extra;
+      if (!(arguments >> std::quoted(module, '"', '\0') >>
+            std::quoted(declarations, '"', '\0')) || (arguments >> extra))
+        throw std::runtime_error("Usage: :import \"library\" \"declarations\"");
+      importLsCModulePaths({std::move(module), std::move(declarations)});
+    } else if (pendingSource.empty() && command.starts_with("using") &&
+               std::regex_match(command.begin(), command.end(), moduleName,
+                                usingStatement)) {
+      const std::string name = moduleName[1].str();
+      if (!importedModuleNames.contains(name)) {
+        importLsCModulePaths(findLsCModule(name));
+        importedModuleNames.insert(name);
+      }
+    } else {
+      const bool continuing = !pendingSource.empty();
+      if (command.empty() && !continuing)
+        return;
+      pendingSource += line + '\n';
+      if (hasOpenLsCDelimiter(pendingSource) || (continuing && !command.empty())) {
+        prompt = "... ";
+        return;
+      }
+      updateLsCPrompt();
+      startLsCEvaluation(std::exchange(pendingSource, {}));
+    }
+  } catch (const std::exception &error) {
+    output << "Error: " << error.what() << '\n';
+  }
+  auto text = output.str();
+  if (!text.empty())
+    applyAnsiData(text);
 }
 #elif !defined(FOR_WASM)
 int Terminal::bashReaderThread(void *ptr) {

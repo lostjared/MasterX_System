@@ -1,30 +1,90 @@
-cmake_minimum_required(VERSION 3.10)
-project(MasterX)
+cmake_minimum_required(VERSION 3.21...4.3)
+project(MasterX LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -Wall")
-find_package(SDL2 REQUIRED)
-find_package(SDL2_ttf REQUIRED)
-find_package(ZLIB REQUIRED)
+option(MASTERX_USE_SDL2 "Use SDL2 for older desktop runtimes" OFF)
+if(MASTERX_USE_SDL2)
+  find_package(SDL2 CONFIG REQUIRED)
+  find_package(SDL2_ttf CONFIG REQUIRED)
+else()
+  find_package(SDL3 CONFIG REQUIRED)
+  find_package(SDL3_ttf CONFIG REQUIRED)
+endif()
 find_package(PNG REQUIRED)
-find_package(OpenGL REQUIRED COMPONENTS GLES2)
-include_directories(${SDL2_INCLUDE_DIRS} ${SDL2_TTF_INCLUDE_DIRS} /usr/include /usr/include/SDL2 /usr/local/include /usr/local/include/SDL2 ${ZLIB_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS})
-link_directories(/usr/lib /usr/local/lib)
-add_executable(MasterX src/main.cpp src/window.cpp src/gl_context.cpp src/splash.cpp src/dimension.cpp src/terminal.cpp src/terminal_tabs.cpp src/mx_editor.cpp src/mx_controls.cpp src/mx_window.cpp src/mx_system_bar.cpp src/mx_event.cpp src/loadpng.cpp src/masterpiece.cpp src/cfg.cpp src/matrix.cpp src/mx_menu.cpp src/asteroid_window.cpp src/tetris_window.cpp src/messagebox.cpp src/pac_window.cpp src/pong_window.cpp) 
-target_link_libraries(MasterX ${SDL2_LIBRARIES} SDL2_ttf ${PNG_LIBRARIES} ${ZLIB_LIBRARIES} OpenGL::GLES2)
 
-# Install the executable to /usr/local/bin (default CMAKE_INSTALL_PREFIX).
-install(TARGETS MasterX
-	RUNTIME DESTINATION bin
+add_executable(MasterX
+  src/main.cpp src/window.cpp src/gl_context.cpp src/splash.cpp src/dimension.cpp
+  src/terminal.cpp src/terminal_tabs.cpp src/mx_editor.cpp src/mx_controls.cpp
+  src/mx_window.cpp src/mx_system_bar.cpp src/mx_event.cpp src/loadpng.cpp
+  src/masterpiece.cpp src/cfg.cpp src/matrix.cpp src/mx_menu.cpp
+  src/asteroid_window.cpp src/tetris_window.cpp src/messagebox.cpp
+  src/pac_window.cpp src/pong_window.cpp
 )
 
-# Install runtime assets to /usr/local/share/applications/MasterX/assets.
-install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/assets/
-	DESTINATION share/applications/MasterX/assets
-)
+if(MSVC)
+  target_compile_options(MasterX PRIVATE /W3 /utf-8)
+else()
+  target_compile_options(MasterX PRIVATE -Wall)
+endif()
 
-# Install desktop launcher.
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/MasterX_System.desktop
-	DESTINATION share/applications
-)
+if(WIN32)
+  find_package(OpenGL REQUIRED)
+  get_filename_component(sibling_mxparser
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/build_release/install" ABSOLUTE)
+  set(MASTERX_MXPARSER_ROOT "${sibling_mxparser}" CACHE PATH
+    "Installed MXParser and MXLex static libraries")
+  list(PREPEND CMAKE_PREFIX_PATH "${MASTERX_MXPARSER_ROOT}")
+  find_package(MXParser CONFIG REQUIRED)
+  set_target_properties(MasterX PROPERTIES WIN32_EXECUTABLE TRUE)
+  target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
+  target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser)
+  target_sources(MasterX PRIVATE src/windows_shell.cpp)
+  file(GLOB mxparser_modules CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
+    "${MASTERX_MXPARSER_ROOT}/bin/*.dll"
+    "${MASTERX_MXPARSER_ROOT}/share/ls-c/*.ls-h"
+  )
+  if(NOT MASTERX_USE_SDL2)
+    list(FILTER mxparser_modules EXCLUDE REGEX "/SDL3(_ttf)?\\.dll$")
+  endif()
+  if(mxparser_modules)
+    add_custom_target(MasterXModules
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MasterX>/modules"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${mxparser_modules} "$<TARGET_FILE_DIR:MasterX>/modules"
+      VERBATIM
+    )
+    add_dependencies(MasterX MasterXModules)
+    install(FILES ${mxparser_modules} DESTINATION modules)
+  endif()
+  add_custom_command(TARGET MasterX POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:MasterX>/assets"
+    VERBATIM
+  )
+  install(TARGETS MasterX RUNTIME_DEPENDENCY_SET masterx_runtime RUNTIME DESTINATION .)
+  install(RUNTIME_DEPENDENCY_SET masterx_runtime
+    DIRECTORIES "$<TARGET_FILE_DIR:MasterX>"
+    PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
+    POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
+    RUNTIME DESTINATION .
+  )
+  install(DIRECTORY assets DESTINATION .)
+else()
+  find_package(OpenGL REQUIRED COMPONENTS GLES2)
+  target_link_libraries(MasterX PRIVATE OpenGL::GLES2)
+  install(TARGETS MasterX RUNTIME DESTINATION bin)
+  install(DIRECTORY assets DESTINATION share/applications/MasterX)
+  install(FILES MasterX_System.desktop DESTINATION share/applications)
+endif()
+
+target_link_libraries(MasterX PRIVATE PNG::PNG)
+if(MASTERX_USE_SDL2)
+  if(WIN32)
+    target_link_libraries(MasterX PRIVATE SDL2::SDL2main)
+  endif()
+  target_link_libraries(MasterX PRIVATE SDL2::SDL2 SDL2_ttf::SDL2_ttf)
+else()
+  target_compile_definitions(MasterX PRIVATE MASTERX_SDL3)
+  target_link_libraries(MasterX PRIVATE SDL3::SDL3 SDL3_ttf::SDL3_ttf)
+endif()

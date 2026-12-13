@@ -8,7 +8,10 @@
 
 */
 
-#include "SDL.h"
+#include "sdl_compat.hpp"
+#ifdef MASTERX_SDL3
+#include <SDL3/SDL_main.h>
+#endif
 #include "argz.hpp"
 #include "dimension.hpp"
 #include "loadpng.hpp"
@@ -18,6 +21,7 @@
 #include <iostream>
 #include <limits.h>
 #include <memory>
+#include <mutex>
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
@@ -58,6 +62,32 @@ std::vector<std::unique_ptr<mx::Screen>> *screens = nullptr;
 int cur_screen = 0;
 mx::mxApp *p_app = nullptr;
 
+#ifdef MASTERX_SDL3
+namespace {
+struct DesktopEvent {
+  SDL_Event event;
+  std::string text;
+};
+
+std::mutex desktopEventMutex;
+std::vector<DesktopEvent> desktopEvents;
+
+bool SDLCALL routeDesktopEvent(void *userdata, SDL_Event *event) {
+  auto *window = static_cast<SDL_Window *>(userdata);
+  if (event->type != SDL_EVENT_QUIT && SDL_GetWindowFromEvent(event) != window)
+    return true;
+
+  // Native script modules poll SDL's queue for their own windows.
+  // Keep MasterX's events out of that queue so either window can get input.
+  std::lock_guard<std::mutex> lock(desktopEventMutex);
+  desktopEvents.push_back(
+      {*event, event->type == SDL_EVENT_TEXT_INPUT && event->text.text
+                   ? event->text.text : ""});
+  return false;
+}
+}
+#endif
+
 #ifdef __EMSCRIPTEN__
 namespace {
 
@@ -72,9 +102,13 @@ void pushResizeEvent(mx::mxApp &app) {
     return;
 
   SDL_Event ev{};
-  ev.type = SDL_WINDOWEVENT;
   ev.window.windowID = SDL_GetWindowID(app.win);
+#ifdef MASTERX_SDL3
+  ev.type = SDL_EVENT_WINDOW_RESIZED;
+#else
+  ev.type = SDL_WINDOWEVENT;
   ev.window.event = SDL_WINDOWEVENT_SIZE_CHANGED;
+#endif
   ev.window.data1 = w;
   ev.window.data2 = h;
   SDL_PushEvent(&ev);
@@ -135,24 +169,43 @@ void draw_loading(mx::mxApp &app) {
   TTF_CloseFont(fnt);
 }
 
-void eventProc() {
-  static SDL_Event e;
-  while (SDL_PollEvent(&e)) {
-    if (e.type == SDL_QUIT) {
-      p_app->active = false;
+void handleEvent(SDL_Event &e) {
+#ifdef MASTERX_SDL3
+  if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+      e.window.windowID == SDL_GetWindowID(p_app->win))
+    p_app->active = false;
+#endif
+  if (e.type == SDL_QUIT)
+    p_app->active = false;
+  if (mx::windowResized(e)) {
+    int nw = e.window.data1;
+    int nh = e.window.data2;
+    if (nw > 0 && nh > 0 && p_app != nullptr) {
+      p_app->resize(nw, nh);
     }
-    if (e.type == SDL_WINDOWEVENT &&
-        (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-         e.window.event == SDL_WINDOWEVENT_RESIZED)) {
-      int nw = e.window.data1;
-      int nh = e.window.data2;
-      if (nw > 0 && nh > 0 && p_app != nullptr) {
-        p_app->resize(nw, nh);
-      }
-    }
-    if (screens != nullptr && p_app != nullptr)
-      (*screens)[cur_screen]->event(*p_app, e);
   }
+  if (screens != nullptr && p_app != nullptr)
+    (*screens)[cur_screen]->event(*p_app, e);
+}
+
+void eventProc() {
+#ifdef MASTERX_SDL3
+  SDL_PumpEvents();
+  std::vector<DesktopEvent> events;
+  {
+    std::lock_guard<std::mutex> lock(desktopEventMutex);
+    events.swap(desktopEvents);
+  }
+  for (auto &queued : events) {
+    if (queued.event.type == SDL_EVENT_TEXT_INPUT)
+      queued.event.text.text = queued.text.c_str();
+    handleEvent(queued.event);
+  }
+#else
+  SDL_Event e;
+  while (SDL_PollEvent(&e))
+    handleEvent(e);
+#endif
   draw(*p_app);
 }
 
@@ -166,8 +219,8 @@ void forceFrameRender() {
     // Process any pending events
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
-      if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_c &&
-          (e.key.keysym.mod & KMOD_CTRL)) {
+      if (e.type == SDL_KEYDOWN && mx::eventKey(e) == SDLK_c &&
+          (mx::eventKeyModifiers(e) & KMOD_CTRL)) {
         cancelWasmLoop();
       }
       (*screens)[cur_screen]->event(*p_app, e);
@@ -236,9 +289,14 @@ SDL_Texture *loadTexture(mx::mxApp &app, const std::string &name, int &w,
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-  if (key)
+  if (key) {
+#ifdef MASTERX_SDL3
+    SDL_SetSurfaceColorKey(surf, true, SDL_MapSurfaceRGB(surf, color.r, color.g, color.b));
+#else
     SDL_SetColorKey(surf, SDL_TRUE,
                     SDL_MapRGB(surf->format, color.r, color.g, color.b));
+#endif
+  }
   w = surf->w;
   h = surf->h;
   SDL_Texture *tex = SDL_CreateTextureFromSurface(app.ren, surf);
@@ -252,7 +310,10 @@ SDL_Texture *loadTexture(mx::mxApp &app, const std::string &name, int &w,
 
 void quit() {
   mx::system_out << "MasterX System: Exiting...\n";
-  SDL_ShowCursor(SDL_TRUE);
+#ifdef MASTERX_SDL3
+  SDL_SetEventFilter(nullptr, nullptr);
+#endif
+  mx::showCursor();
   TTF_Quit();
   SDL_Quit();
 }
@@ -315,10 +376,34 @@ int main(int argc, char **argv) {
   }
 
   if (path.length() > 0) {
+#ifdef _WIN32
+    auto hasConfig = [](const std::string &directory) {
+      auto *config = mx::openFile((directory + "/mx.cfg").c_str(), "rb");
+      if (!config)
+        return false;
+      mx::closeFile(config);
+      return true;
+    };
+    if (!hasConfig(path)) {
+      if (hasConfig(path + "/assets")) {
+        path += "/assets";
+      } else {
+        mx::system_err << "MasterX System: Could not find mx.cfg under " << path
+                       << ". Use the assets folder or omit --path to use the "
+                          "assets beside MasterX.exe.\n";
+        mx::system_err.flush();
+        return EXIT_FAILURE;
+      }
+    }
+#endif
     mx::system_out << "MasterX System: path set to: " << path << "\n";
     cur_path = path;
   } else {
-#ifndef FOR_WASM
+#if defined(_WIN32)
+    const auto base = mx::executableDirectory();
+    if (!base.empty())
+      cur_path = base + "assets";
+#elif !defined(FOR_WASM)
     argz.help(std::cout);
     std::cout.flush();
     exit(EXIT_FAILURE);
@@ -328,13 +413,21 @@ int main(int argc, char **argv) {
   mx::mxApp app;
   p_app = &app;
 
+#ifdef MASTERX_SDL3
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+#else
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+#endif
     mx::system_err << "SDL_Init Error: " << SDL_GetError() << std::endl;
     return 1;
   }
 
+#ifdef MASTERX_SDL3
+  if (!TTF_Init()) {
+#else
   if (TTF_Init() < 0) {
-    mx::system_err << "Error initializing SDL_ttf: " << TTF_GetError() << "\n";
+#endif
+    mx::system_err << "Error initializing SDL_ttf: " << SDL_GetError() << "\n";
     return 1;
   }
 
@@ -342,16 +435,26 @@ int main(int argc, char **argv) {
 
   // Show the OS cursor: the system uses real SDL cursors (arrow / hand /
   // resize) rather than a software-drawn cursor texture.
-  SDL_ShowCursor(SDL_TRUE);
+  mx::showCursor();
 
   std::vector<std::unique_ptr<mx::Screen>> screen_obj;
   screens = &screen_obj;
   if (!app.init("MasterX System", window_width, window_height)) {
+#ifdef _WIN32
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MasterX System",
+                             "Could not start the renderer. MasterX requires "
+                             "a graphics driver with OpenGL 3.0 support. "
+                             "See error.log.txt for details.", nullptr);
+#endif
     mx::system_err.flush();
     mx::system_out.flush();
-    exit(EXIT_FAILURE);
-    return 1;
+    return EXIT_FAILURE;
   }
+#ifdef MASTERX_SDL3
+  SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+  SDL_SetEventFilter(routeDesktopEvent, app.win);
+  SDL_StartTextInput(app.win);
+#endif
 
 #ifdef __EMSCRIPTEN__
   emscripten_set_fullscreenchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT,

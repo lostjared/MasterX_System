@@ -66,7 +66,7 @@ bool MasterPiece::event(mxApp &app, SDL_Event &e) {
     y1x = e.button.y - ir.y;
   } else if (cur_screen == 2 && e.type == SDL_MOUSEBUTTONUP &&
              e.button.button == SDL_BUTTON_LEFT) {
-    SDL_Point p = {e.button.x, e.button.y};
+    SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
     if (!SDL_PointInRect(&p, &ir)) {
       return false;
     }
@@ -107,7 +107,7 @@ bool MasterPiece::event(mxApp &app, SDL_Event &e) {
       startMeRect.y = (ir.h / 2) - (rectHeight / 2);
       startMeRect.w = rectWidth;
       startMeRect.h = rectHeight;
-      SDL_Point p = {e.motion.x - ir.x, e.motion.y - ir.y};
+      SDL_Point p = {static_cast<int>(e.motion.x - ir.x), static_cast<int>(e.motion.y - ir.y)};
       if (SDL_PointInRect(&p, &startMeRect)) {
         show_cursor = true;
       } else {
@@ -140,7 +140,7 @@ bool MasterPiece::event(mxApp &app, SDL_Event &e) {
           startMeRect.w = rectWidth;
           startMeRect.h = rectHeight;
 
-          SDL_Point p = {e.button.x - ir.x, e.button.y - ir.y};
+          SDL_Point p = {static_cast<int>(e.button.x - ir.x), static_cast<int>(e.button.y - ir.y)};
           if (SDL_PointInRect(&p, &startMeRect)) {
             newGame();
           }
@@ -151,7 +151,7 @@ bool MasterPiece::event(mxApp &app, SDL_Event &e) {
     }
   } break;
   case SDL_KEYDOWN:
-    switch (e.key.keysym.sym) {
+    switch (mx::eventKey(e)) {
     case SDLK_UP:
       switch (cur_screen) {
       case 2:

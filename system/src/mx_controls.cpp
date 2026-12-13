@@ -32,7 +32,7 @@ void Label::draw(mxApp &app) {
       TTF_SetFontStyle(font_, TTF_STYLE_UNDERLINE);
     }
 
-    SDL_Surface *surf = TTF_RenderText_Blended(font_, text_.c_str(), color_);
+    SDL_Surface *surf = mx::blendedText(font_, text_.c_str(), color_);
     if (surf == nullptr) {
       mx::system_err << "MasterX System: Error creating surface.\n";
       mx::system_err.flush();
@@ -56,13 +56,13 @@ void Label::draw(mxApp &app) {
 
   } else if (font_ != nullptr && multi_text.size() > 0 && multi_lined == true) {
     int off_y = 0;
-    int height = TTF_FontHeight(font_);
+    int height = mx::fontHeight(font_);
 
     for (int i = 0; i < static_cast<int>(multi_text.size()); ++i) {
       if (multi_text[i].length() == 0)
         continue;
       SDL_Surface *surf =
-          TTF_RenderText_Blended(font_, multi_text[i].c_str(), color_);
+          mx::blendedText(font_, multi_text[i].c_str(), color_);
       if (surf == nullptr) {
         mx::system_err << "MasterX System: Error creating surface.\n";
         mx::system_err.flush();
@@ -210,7 +210,7 @@ void Button::draw(mxApp &app) {
 
   if (app.font) {
     SDL_Surface *surface =
-        TTF_RenderText_Blended(app.font, text.c_str(), textColor);
+        mx::blendedText(app.font, text.c_str(), textColor);
     SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, surface);
 
     int text_width = surface->w;

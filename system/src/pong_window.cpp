@@ -95,7 +95,7 @@ void PongWindow::drawGame(mxApp &app) {
       resetGame();
     }
 
-    const Uint8 *state = SDL_GetKeyboardState(NULL);
+    const auto *state = SDL_GetKeyboardState(NULL);
     if (state[SDL_SCANCODE_UP] && playerPaddleY > 0) {
       playerPaddleY -= paddleSpeed;
     } else if (state[SDL_SCANCODE_DOWN] &&

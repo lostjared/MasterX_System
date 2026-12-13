@@ -1,5 +1,5 @@
 #include "dimension.hpp"
-#include "SDL_rect.h"
+
 #include "asteroid_window.hpp"
 #include "masterpiece.hpp"
 #include "matrix.hpp"
@@ -913,7 +913,7 @@ void Dimension::drawIconWithText(bool underline, SDL_Renderer *renderer,
     cursor_shown = true;
   }
 
-  SDL_Surface *textSurface = TTF_RenderText_Blended(
+  SDL_Surface *textSurface = mx::blendedText(
       font, name.c_str(), underline == false ? white : blue);
   SDL_Texture *textTexture =
       SDL_CreateTextureFromSurface(renderer, textSurface);
@@ -999,9 +999,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
     // we fall back to the arrow at the end of this function.
     cursor_handled = false;
   }
-  if (e.type == SDL_WINDOWEVENT &&
-      (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-       e.window.event == SDL_WINDOWEVENT_RESIZED)) {
+  if (mx::windowResized(e)) {
     int nw = e.window.data1;
     int nh = e.window.data2;
     for (auto &d : dimensions) {
@@ -1032,7 +1030,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
           mx::system_err.flush();
           exit(EXIT_FAILURE);
         }
-        SDL_Point p = {e.motion.x, e.motion.y};
+        SDL_Point p = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
         if (SDL_PointInRect(&p, &con->icon_rect)) {
           con->underline = true;
           hovering_icon = true;
@@ -1069,7 +1067,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
           mx::system_err.flush();
           exit(EXIT_FAILURE);
         }
-        SDL_Point p = {e.button.x, e.button.y};
+        SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
         if (SDL_PointInRect(&p, &con->icon_rect)) {
           system_bar->loadDimension(i);
         }

@@ -39,7 +39,7 @@ void MX_MessageBox::drawBox(mxApp &app) {
   SDL_Rect rc;
   Window::getDrawRect(rc);
   int textWidth = 0, textHeight = 0;
-  TTF_SizeText(app.font, text.c_str(), &textWidth, &textHeight);
+  mx::textSize(app.font, text.c_str(), &textWidth, &textHeight);
   int pos_x = rc.x + (rc.w / 2) - (textWidth / 2);
   int pos_y = rc.y + 50;
   app.printText(pos_x, pos_y, text, {0, 0, 0, 255});

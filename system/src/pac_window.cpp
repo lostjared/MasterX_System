@@ -198,7 +198,7 @@ void PacWindow::draw(mxApp &app) {
   else {
     SDL_RenderCopy(app.ren, game_over_tex, nullptr, nullptr);
     int w = 0, h = 0;
-    TTF_SizeText(game_over_font, "Game Over you Lose", &w, &h);
+    mx::textSize(game_over_font, "Game Over you Lose", &w, &h);
     app.font_printText_Solid(game_over_font, (875 / 2) - (w / 2),
                              (640 / 2) - (h / 2), "Game Over you Lose",
                              {255, 255, 255, 255});
@@ -415,7 +415,7 @@ void PacWindow::drawCircle(SDL_Renderer *renderer, int centerX, int centerY,
 
 bool PacWindow::event(mxApp &app, SDL_Event &e) {
   if (e.type == SDL_KEYDOWN) {
-    switch (e.key.keysym.sym) {
+    switch (mx::eventKey(e)) {
     case SDLK_UP:
       nextDirection = Direction::DIR_UP;
       break;

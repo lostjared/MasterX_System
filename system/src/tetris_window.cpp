@@ -164,7 +164,7 @@ void TetrisWindow::draw(mxApp &app) {
 
   if (isGameOver) {
     SDL_Surface *surface =
-        TTF_RenderText_Blended(app.font, "Game Over", {255, 0, 0});
+        mx::blendedText(app.font, "Game Over", {255, 0, 0});
     SDL_Texture *texture = SDL_CreateTextureFromSurface(app.ren, surface);
     int textW = 0, textH = 0;
     SDL_QueryTexture(texture, nullptr, nullptr, &textW, &textH);
@@ -218,7 +218,7 @@ void TetrisWindow::draw(mxApp &app) {
 
 bool TetrisWindow::event(mxApp &app, SDL_Event &e) {
   if (e.type == SDL_KEYDOWN && !isGameOver) {
-    switch (e.key.keysym.sym) {
+    switch (mx::eventKey(e)) {
     case SDLK_DOWN:
       movePieceDown();
       break;

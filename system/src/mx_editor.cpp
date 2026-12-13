@@ -200,7 +200,7 @@ void TextEditor::fillRect(mxApp &app, const SDL_Rect &r, Uint8 r8, Uint8 g8,
 void TextEditor::renderLine(mxApp &app, const std::string &text, int x, int y) {
   if (text.empty())
     return;
-  SDL_Surface *surf = TTF_RenderText_Blended(font, text.c_str(), color);
+  SDL_Surface *surf = mx::blendedText(font, text.c_str(), color);
   if (!surf)
     return;
   SDL_Texture *tex = SDL_CreateTextureFromSurface(app.ren, surf);
@@ -216,10 +216,10 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area) {
   // Background.
   fillRect(app, area, 0, 0, 0, 220);
 
-  lineH = TTF_FontHeight(font);
+  lineH = mx::fontHeight(font);
   if (lineH <= 0)
     lineH = 16;
-  TTF_SizeText(font, "M", &charW, nullptr);
+  mx::textSize(font, "M", &charW, nullptr);
   if (charW <= 0)
     charW = 8;
 
@@ -315,7 +315,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area) {
       break;
     }
     std::string before = label + promptInput.substr(0, promptCursor);
-    TTF_SizeText(font, before.c_str(), &promptWidth, nullptr);
+    mx::textSize(font, before.c_str(), &promptWidth, nullptr);
     int cx = area.x + margin + promptWidth;
     int cy = status.y + 2;
     Uint32 t = SDL_GetTicks();
@@ -360,8 +360,8 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
       return true;
     }
     if (e.type == SDL_KEYDOWN) {
-      SDL_Keycode k = e.key.keysym.sym;
-      if (k == SDLK_ESCAPE || (k == SDLK_c && (e.key.keysym.mod & KMOD_CTRL))) {
+      SDL_Keycode k = mx::eventKey(e);
+      if (k == SDLK_ESCAPE || (k == SDLK_c && (mx::eventKeyModifiers(e) & KMOD_CTRL))) {
         prompt = PromptMode::None;
         promptInput.clear();
         promptCursor = 0;
@@ -432,8 +432,8 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
     return true;
   }
   if (e.type == SDL_KEYDOWN) {
-    SDL_Keycode k = e.key.keysym.sym;
-    bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
+    SDL_Keycode k = mx::eventKey(e);
+    bool ctrl = (mx::eventKeyModifiers(e) & KMOD_CTRL) != 0;
 
     if (ctrl) {
       switch (k) {

@@ -61,7 +61,7 @@ void createMatrixRainTexture(SDL_Renderer *renderer, SDL_Texture *texture,
 
   int char_width = 0;
   int char_height = 0;
-  TTF_SizeUTF8(font, unicodeToUTF8(hiragana_range[0]).c_str(), &char_width,
+  mx::textSize(font, unicodeToUTF8(hiragana_range[0]).c_str(), &char_width,
                &char_height);
   int num_columns = screen_width / char_width;
   int num_rows = screen_height / char_height;
@@ -101,7 +101,7 @@ void createMatrixRainTexture(SDL_Renderer *renderer, SDL_Texture *texture,
       std::string random_char = unicodeToUTF8(random_char_code);
       SDL_Texture *char_texture = nullptr;
       if (char_textures.find(random_char) == char_textures.end()) {
-        SDL_Surface *surface = TTF_RenderUTF8_Blended(
+        SDL_Surface *surface = mx::blendedText(
             font, random_char.c_str(),
             trail_offset == 0 ? bright_green : dim_green);
         char_texture = SDL_CreateTextureFromSurface(renderer, surface);

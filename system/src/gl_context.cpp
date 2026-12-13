@@ -5,7 +5,11 @@
 #include <string>
 #include <vector>
 
-#ifdef FOR_WASM
+#if defined(_WIN32) && defined(MASTERX_SDL3)
+#include <SDL3/SDL_opengl.h>
+#elif defined(_WIN32)
+#include <SDL_opengl.h>
+#elif defined(FOR_WASM)
 #include <SDL_opengles2.h>
 #else
 #include <GLES2/gl2.h>
@@ -19,6 +23,60 @@ namespace mx {
 // GL_ES guard).
 // ---------------------------------------------------------------------
 namespace {
+
+#ifdef _WIN32
+// opengl32.dll exports OpenGL 1.1. Load newer entry points from the SDL context.
+#define MASTERX_GL_FUNCTIONS(X)                                                 \
+  X(PFNGLACTIVETEXTUREPROC, glActiveTexture)                                     \
+  X(PFNGLATTACHSHADERPROC, glAttachShader)                                       \
+  X(PFNGLBINDATTRIBLOCATIONPROC, glBindAttribLocation)                           \
+  X(PFNGLBINDBUFFERPROC, glBindBuffer)                                           \
+  X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)                                 \
+  X(PFNGLBUFFERDATAPROC, glBufferData)                                           \
+  X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus)                   \
+  X(PFNGLCOMPILESHADERPROC, glCompileShader)                                     \
+  X(PFNGLCREATEPROGRAMPROC, glCreateProgram)                                    \
+  X(PFNGLCREATESHADERPROC, glCreateShader)                                       \
+  X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers)                                     \
+  X(PFNGLDELETEFRAMEBUFFERSPROC, glDeleteFramebuffers)                           \
+  X(PFNGLDELETEPROGRAMPROC, glDeleteProgram)                                    \
+  X(PFNGLDELETESHADERPROC, glDeleteShader)                                       \
+  X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray)               \
+  X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray)                 \
+  X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D)                        \
+  X(PFNGLGENBUFFERSPROC, glGenBuffers)                                           \
+  X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers)                                 \
+  X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog)                              \
+  X(PFNGLGETPROGRAMIVPROC, glGetProgramiv)                                       \
+  X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog)                                \
+  X(PFNGLGETSHADERIVPROC, glGetShaderiv)                                         \
+  X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation)                           \
+  X(PFNGLLINKPROGRAMPROC, glLinkProgram)                                        \
+  X(PFNGLSHADERSOURCEPROC, glShaderSource)                                      \
+  X(PFNGLUNIFORM1FPROC, glUniform1f)                                            \
+  X(PFNGLUNIFORM1IPROC, glUniform1i)                                            \
+  X(PFNGLUNIFORM2FPROC, glUniform2f)                                            \
+  X(PFNGLUNIFORM4FPROC, glUniform4f)                                            \
+  X(PFNGLUSEPROGRAMPROC, glUseProgram)                                         \
+  X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer)
+
+#define DECLARE_GL_FUNCTION(type, name) type name = nullptr;
+MASTERX_GL_FUNCTIONS(DECLARE_GL_FUNCTION)
+#undef DECLARE_GL_FUNCTION
+
+bool loadGLFunctions() {
+#define LOAD_GL_FUNCTION(type, name)                                           \
+  name = reinterpret_cast<type>(SDL_GL_GetProcAddress(#name));                   \
+  if (!name) {                                                                 \
+    mx::system_err << "GLContext: missing OpenGL function " #name "\n";          \
+    return false;                                                              \
+  }
+  MASTERX_GL_FUNCTIONS(LOAD_GL_FUNCTION)
+#undef LOAD_GL_FUNCTION
+  return true;
+}
+#undef MASTERX_GL_FUNCTIONS
+#endif
 
 const char *kVS =
     "#ifdef GL_ES\n"
@@ -57,7 +115,12 @@ const char *kFSTex = "#ifdef GL_ES\n"
 
 unsigned int compile(unsigned int type, const char *src) {
   unsigned int sh = glCreateShader(type);
+#ifdef _WIN32
+  const char *sources[] = {"#version 130\n", src};
+  glShaderSource(sh, 2, sources, nullptr);
+#else
   glShaderSource(sh, 1, &src, nullptr);
+#endif
   glCompileShader(sh);
   GLint ok = 0;
   glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -102,21 +165,25 @@ GLContext::~GLContext() { shutdown(); }
 bool GLContext::init(SDL_Window *win) {
   win_ = win;
 
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-
   glctx_ = SDL_GL_CreateContext(win_);
   if (!glctx_) {
     mx::system_err << "SDL_GL_CreateContext failed: " << SDL_GetError() << "\n";
     return false;
   }
+#ifdef MASTERX_SDL3
+  if (!SDL_GL_MakeCurrent(win_, glctx_)) {
+#else
   if (SDL_GL_MakeCurrent(win_, glctx_) != 0) {
+#endif
     mx::system_err << "SDL_GL_MakeCurrent failed: " << SDL_GetError() << "\n";
     return false;
   }
   SDL_GL_SetSwapInterval(1);
+
+#ifdef _WIN32
+  if (!loadGLFunctions())
+    return false;
+#endif
 
   if (!buildShaders())
     return false;
@@ -451,8 +518,13 @@ Texture *GLContext::createFromSurface(SDL_Surface *surf) {
     return nullptr;
   SDL_Surface *converted = nullptr;
   SDL_Surface *use = surf;
-  if (surf->format->format != SDL_PIXELFORMAT_ABGR8888) {
-    converted = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_ABGR8888, 0);
+#ifdef MASTERX_SDL3
+  if (surf->format != SDL_PIXELFORMAT_RGBA32) {
+    converted = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
+#else
+  if (surf->format->format != SDL_PIXELFORMAT_RGBA32) {
+    converted = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_RGBA32, 0);
+#endif
     if (!converted)
       return nullptr;
     use = converted;

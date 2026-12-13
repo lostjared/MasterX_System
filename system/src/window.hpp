@@ -1,8 +1,8 @@
 #ifndef __WINDOW_H__
 #define __WINDOW_H__
 
-#include "SDL.h"
-#include "SDL_ttf.h"
+#include "sdl_compat.hpp"
+
 #include "gl_context.hpp"
 #include "mx_render_compat.hpp"
 
@@ -51,7 +51,7 @@ struct mxApp {
   std::string system_font;
   std::string term_font;
   std::string matrix_font;
-  TTF_Font *matrix_font_;
+  TTF_Font *matrix_font_ = nullptr;
   bool matrix_mode = false;
 };
 
