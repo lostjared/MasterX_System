@@ -145,7 +145,14 @@ Prompt. In ls-c code, use `cstd_shell("dir")` and assign its result to an
 `int` to capture the exit status. Each tab shows its working directory in
 the prompt. A standalone command such as `sh cd ..` changes that tab's
 directory. Later shell commands start there. Ordinary commands capture
-output with standard input closed.
+output with standard input closed. mXTerm displays ANSI foreground and
+background colors emitted by commands or ls-C scripts, including indexed
+colors and RGB values.
+
+Use `sh --color <command>` for Windows console programs that only use color
+when attached to a console. For example, `sh --color powershell -NoProfile
+-Command "Write-Host 'Color test' -ForegroundColor Magenta"` displays the
+message in magenta.
 
 Use `sh vim` or `sh edit` to open an installed editor inside mXTerm. Pass a
 filename to open or create it in the tab's working directory, for example

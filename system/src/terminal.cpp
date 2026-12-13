@@ -5,11 +5,14 @@
 #include "terminal_tabs.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdlib>
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <string_view>
 #include <thread>
+#include <utility>
 #ifdef _WIN32
 #include "windows_shell.hpp"
 #include <MXLex/scanner.hpp>
@@ -17,8 +20,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
-#include <string_view>
-#include <utility>
 #include <windows.h>
 #endif
 #ifdef FOR_WASM
@@ -1139,39 +1140,111 @@ std::string cleanTerminalOutput(const std::string &input) {
   return std::regex_replace(input, ps1LineRegex, "");
 }
 
-static SDL_Color ansiBasicColor(int code, const SDL_Color &fallback) {
-  static const SDL_Color normal[8] = {
+static SDL_Color ansiIndexedColor(int index) {
+  static constexpr SDL_Color palette[] = {
       {0, 0, 0, 255},      {205, 49, 49, 255},  {13, 188, 121, 255},
       {229, 229, 16, 255}, {36, 114, 200, 255}, {188, 63, 188, 255},
-      {17, 168, 205, 255}, {229, 229, 229, 255}};
-  static const SDL_Color bright[8] = {
-      {102, 102, 102, 255}, {241, 76, 76, 255},  {35, 209, 139, 255},
-      {245, 245, 67, 255},  {59, 142, 234, 255}, {214, 112, 214, 255},
-      {41, 184, 219, 255},  {255, 255, 255, 255}};
-
-  if (code >= 30 && code <= 37)
-    return normal[code - 30];
-  if (code >= 90 && code <= 97)
-    return bright[code - 90];
-  if (code == 39)
-    return fallback;
-  return fallback;
+      {17, 168, 205, 255}, {229, 229, 229, 255},
+      {102, 102, 102, 255}, {241, 76, 76, 255}, {35, 209, 139, 255},
+      {245, 245, 67, 255}, {59, 142, 234, 255}, {214, 112, 214, 255},
+      {41, 184, 219, 255}, {255, 255, 255, 255}};
+  if (index < 16)
+    return palette[index];
+  if (index >= 232) {
+    const auto gray = static_cast<Uint8>((index - 232) * 10 + 8);
+    return {gray, gray, gray, 255};
+  }
+  constexpr Uint8 levels[] = {0, 95, 135, 175, 215, 255};
+  const int offset = index - 16;
+  return {levels[offset / 36], levels[(offset / 6) % 6], levels[offset % 6], 255};
 }
 
-static SDL_Color ansiBasicBgColor(int code) {
-  static const SDL_Color normal[8] = {
-      {0, 0, 0, 255},      {205, 49, 49, 255},  {13, 188, 121, 255},
-      {229, 229, 16, 255}, {36, 114, 200, 255}, {188, 63, 188, 255},
-      {17, 168, 205, 255}, {229, 229, 229, 255}};
-  static const SDL_Color bright[8] = {
-      {102, 102, 102, 255}, {241, 76, 76, 255},  {35, 209, 139, 255},
-      {245, 245, 67, 255},  {59, 142, 234, 255}, {214, 112, 214, 255},
-      {41, 184, 219, 255},  {255, 255, 255, 255}};
-  if (code >= 40 && code <= 47)
-    return normal[code - 40];
-  if (code >= 100 && code <= 107)
-    return bright[code - 100];
-  return {0, 0, 0, 0};
+static std::vector<std::string_view> splitAnsiParameters(std::string_view input, char separator) {
+  std::vector<std::string_view> result;
+  for (;;) {
+    const auto end = input.find(separator);
+    result.push_back(input.substr(0, end));
+    if (end == std::string_view::npos)
+      return result;
+    input.remove_prefix(end + 1);
+  }
+}
+
+static int ansiParameter(std::string_view parameter) {
+  if (parameter.empty())
+    return -1;
+  int result = -1;
+  const auto parsed = std::from_chars(parameter.data(), parameter.data() + parameter.size(), result);
+  return parsed.ec == std::errc{} && parsed.ptr == parameter.data() + parameter.size() ? result : -1;
+}
+
+static void setAnsiExtendedColor(SDL_Color &color, const std::vector<std::string_view> &parameters,
+                                 size_t modeIndex, bool subparameters) {
+  if (modeIndex + 1 >= parameters.size())
+    return;
+  const int mode = ansiParameter(parameters[modeIndex]);
+  size_t start = modeIndex + 1;
+  if (mode == 5) {
+    const int index = ansiParameter(parameters[start]);
+    if (index >= 0 && index <= 255)
+      color = ansiIndexedColor(index);
+  } else if (mode == 2) {
+    // The colon form may include a color-space field before the RGB channels.
+    if (subparameters && parameters.size() - start >= 4)
+      ++start;
+    if (start + 2 >= parameters.size())
+      return;
+    const int r = ansiParameter(parameters[start]);
+    const int g = ansiParameter(parameters[start + 1]);
+    const int b = ansiParameter(parameters[start + 2]);
+    if (r >= 0 && g >= 0 && b >= 0)
+      color = {static_cast<Uint8>(std::min(r, 255)), static_cast<Uint8>(std::min(g, 255)),
+               static_cast<Uint8>(std::min(b, 255)), 255};
+  }
+}
+
+void Terminal::applyAnsiStyle(std::string_view params) {
+  const auto attributes = splitAnsiParameters(params, ';');
+  for (size_t k = 0; k < attributes.size(); ++k) {
+    const auto attribute = attributes[k];
+    if (attribute.find(':') != std::string_view::npos) {
+      const auto subparameters = splitAnsiParameters(attribute, ':');
+      const int code = ansiParameter(subparameters.front());
+      if (code == 38 || code == 48)
+        setAnsiExtendedColor(code == 38 ? ansiCurrentColor : ansiCurrentBg, subparameters, 1, true);
+      continue;
+    }
+
+    const int code = attribute.empty() ? 0 : ansiParameter(attribute);
+    if (code == 38 || code == 48) {
+      setAnsiExtendedColor(code == 38 ? ansiCurrentColor : ansiCurrentBg, attributes, k + 1, false);
+      if (k + 1 < attributes.size()) {
+        const int mode = ansiParameter(attributes[k + 1]);
+        const size_t consumed = mode == 2 ? 4 : mode == 5 ? 2 : 1;
+        k += std::min(attributes.size() - k - 1, consumed);
+      }
+    } else if (code == 0) {
+      ansiCurrentColor = text_color;
+      ansiCurrentBg = {0, 0, 0, 0};
+      ansiBold = ansiUnderline = false;
+    } else if (code == 1 || code == 22) {
+      ansiBold = code == 1;
+    } else if (code == 4 || code == 24) {
+      ansiUnderline = code == 4;
+    } else if (code == 39) {
+      ansiCurrentColor = text_color;
+    } else if (code == 49) {
+      ansiCurrentBg = {0, 0, 0, 0};
+    } else if (code >= 30 && code <= 37) {
+      ansiCurrentColor = ansiIndexedColor(code - 30);
+    } else if (code >= 90 && code <= 97) {
+      ansiCurrentColor = ansiIndexedColor(code - 90 + 8);
+    } else if (code >= 40 && code <= 47) {
+      ansiCurrentBg = ansiIndexedColor(code - 40);
+    } else if (code >= 100 && code <= 107) {
+      ansiCurrentBg = ansiIndexedColor(code - 100 + 8);
+    }
+  }
 }
 
 void Terminal::initAnsiState() {
@@ -1645,10 +1718,9 @@ void Terminal::applyAnsiData(const std::string &input) {
   };
 
 #ifdef _WIN32
-  const std::string data = shellScreenTerminal
-      ? std::exchange(shellEscapePending, {}) + input : cleanTerminalOutput(input);
+  const std::string data = std::exchange(ansiPending, {}) + input;
 #else
-  const std::string data = cleanTerminalOutput(input);
+  const std::string data = std::exchange(ansiPending, {}) + cleanTerminalOutput(input);
 #endif
   size_t i = 0;
   while (i < data.size()) {
@@ -1673,6 +1745,8 @@ void Terminal::applyAnsiData(const std::string &input) {
       if (i + 1 < data.size() && data[i + 1] != '[') {
         // Non-CSI ESC sequences: ESC X (single char).
         char esc2 = data[i + 1];
+        if (i + 2 == data.size() && std::string_view("()*+").find(esc2) != std::string_view::npos)
+          break;
         bool consumed = true;
         switch (esc2) {
         case 'D': // IND - line feed
@@ -1737,15 +1811,25 @@ void Terminal::applyAnsiData(const std::string &input) {
         size_t j = i + 2;
         while (j < data.size()) {
           unsigned char cj = static_cast<unsigned char>(data[j]);
-          if (cj >= 0x40 && cj <= 0x7E)
+          if (cj < 0x20 || cj >= 0x40)
             break;
           ++j;
         }
         if (j >= data.size())
           break;
+        if (static_cast<unsigned char>(data[j]) < 0x20 ||
+            static_cast<unsigned char>(data[j]) > 0x7E) {
+          i = j;
+          continue;
+        }
 
         const char cmd = data[j];
         std::string params = data.substr(i + 2, j - (i + 2));
+        if (cmd == 'm') {
+          applyAnsiStyle(params);
+          i = j + 1;
+          continue;
+        }
         bool privateMode = !params.empty() && params[0] == '?';
         if (privateMode)
           params.erase(params.begin());
@@ -1800,101 +1884,7 @@ void Terminal::applyAnsiData(const std::string &input) {
                      std::to_string(ansiCursorCol + 1) + "R");
         }
 #endif
-        else if (cmd == 'm') {
-          for (size_t k = 0; k < nums.size(); ++k) {
-            int code = nums[k];
-            if (code == 0) {
-              ansiCurrentColor = text_color;
-              ansiCurrentBg = {0, 0, 0, 0};
-              ansiBold = false;
-              ansiUnderline = false;
-              continue;
-            }
-            if (code == 1) {
-              ansiBold = true;
-              continue;
-            }
-            if (code == 22) {
-              ansiBold = false;
-              continue;
-            }
-            if (code == 4) {
-              ansiUnderline = true;
-              continue;
-            }
-            if (code == 24) {
-              ansiUnderline = false;
-              continue;
-            }
-            if (code == 49) {
-              ansiCurrentBg = {0, 0, 0, 0};
-              continue;
-            }
-            if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) {
-              ansiCurrentBg = ansiBasicBgColor(code);
-              continue;
-            }
-            if (code == 38 && k + 1 < nums.size()) {
-              if (nums[k + 1] == 5 && k + 2 < nums.size()) {
-                int idx = nums[k + 2];
-                if (idx >= 16 && idx <= 231) {
-                  idx -= 16;
-                  int r = (idx / 36) % 6;
-                  int g = (idx / 6) % 6;
-                  int b = idx % 6;
-                  ansiCurrentColor = SDL_Color{
-                      static_cast<Uint8>(r == 0 ? 0 : r * 40 + 55),
-                      static_cast<Uint8>(g == 0 ? 0 : g * 40 + 55),
-                      static_cast<Uint8>(b == 0 ? 0 : b * 40 + 55), 255};
-                } else if (idx >= 232 && idx <= 255) {
-                  Uint8 gray = static_cast<Uint8>((idx - 232) * 10 + 8);
-                  ansiCurrentColor = SDL_Color{gray, gray, gray, 255};
-                }
-                k += 2;
-                continue;
-              }
-              if (nums[k + 1] == 2 && k + 4 < nums.size()) {
-                ansiCurrentColor = SDL_Color{
-                    static_cast<Uint8>(std::max(0, std::min(255, nums[k + 2]))),
-                    static_cast<Uint8>(std::max(0, std::min(255, nums[k + 3]))),
-                    static_cast<Uint8>(std::max(0, std::min(255, nums[k + 4]))),
-                    255};
-                k += 4;
-                continue;
-              }
-            }
-            if (code == 48 && k + 1 < nums.size()) {
-              if (nums[k + 1] == 5 && k + 2 < nums.size()) {
-                int idx = nums[k + 2];
-                if (idx >= 16 && idx <= 231) {
-                  idx -= 16;
-                  int r = (idx / 36) % 6;
-                  int g = (idx / 6) % 6;
-                  int b = idx % 6;
-                  ansiCurrentBg = SDL_Color{
-                      static_cast<Uint8>(r == 0 ? 0 : r * 40 + 55),
-                      static_cast<Uint8>(g == 0 ? 0 : g * 40 + 55),
-                      static_cast<Uint8>(b == 0 ? 0 : b * 40 + 55), 255};
-                } else if (idx >= 232 && idx <= 255) {
-                  Uint8 gray = static_cast<Uint8>((idx - 232) * 10 + 8);
-                  ansiCurrentBg = SDL_Color{gray, gray, gray, 255};
-                }
-                k += 2;
-                continue;
-              }
-              if (nums[k + 1] == 2 && k + 4 < nums.size()) {
-                ansiCurrentBg = SDL_Color{
-                    static_cast<Uint8>(std::max(0, std::min(255, nums[k + 2]))),
-                    static_cast<Uint8>(std::max(0, std::min(255, nums[k + 3]))),
-                    static_cast<Uint8>(std::max(0, std::min(255, nums[k + 4]))),
-                    255};
-                k += 4;
-                continue;
-              }
-            }
-            ansiCurrentColor = ansiBasicColor(code, ansiCurrentColor);
-          }
-        } else if (cmd == 'A') {
+        else if (cmd == 'A') {
           ansiCursorRow = std::max(0, ansiCursorRow - n0());
         } else if (cmd == 'B') {
           ansiCursorRow += n0();
@@ -2090,14 +2080,14 @@ void Terminal::applyAnsiData(const std::string &input) {
     } else if (ch >= 0x80) {
       // UTF-8 multi-byte codepoint: emit as one cell.
       int len = utf8_lead_len(ch);
-#ifdef _WIN32
-      if (shellScreenTerminal && i + len > data.size())
-        break;
-#endif
+      for (int byte = 1; byte < len && i + byte < data.size(); ++byte) {
+        if ((static_cast<unsigned char>(data[i + byte]) & 0xC0) != 0x80) {
+          len = 1;
+          break;
+        }
+      }
       if (i + len > data.size())
-        len = static_cast<int>(data.size() - i);
-      if (len <= 0)
-        len = 1;
+        break;
       putChar(data.substr(i, len));
       i += len;
       continue;
@@ -2107,10 +2097,9 @@ void Terminal::applyAnsiData(const std::string &input) {
     ++i;
   }
 
-#ifdef _WIN32
-  if (shellScreenTerminal && i < data.size())
-    shellEscapePending = data.substr(i);
-#endif
+  // The pipe/PTY can split an escape sequence or UTF-8 character across reads.
+  if (i < data.size() && data.size() - i <= 4096)
+    ansiPending = data.substr(i);
   syncAnsiToOutput();
 }
 
@@ -4019,6 +4008,20 @@ void Terminal::drawLsCInput(mxApp &app, const SDL_Rect &viewport, int y, int lin
 
 int Terminal::runLsCShell(const std::string &command) {
   auto directory = lsCWorkingDirectory;
+  if (command == "--color" || command.starts_with("--color ") || command.starts_with("--color\t")) {
+    const auto start = command.find_first_not_of(" \t", 7);
+    if (start == std::string::npos) {
+      appendLsCOutput("Usage: sh --color <command>\r\n");
+      return 2;
+    }
+    std::pair<int, int> dimensions;
+    {
+      std::lock_guard lock(inputMutex);
+      dimensions = shellDimensions;
+    }
+    return runWindowsColorCommand(command.substr(start), directory, evaluationInterrupted, dimensions,
+        [this](std::string_view output) { appendLsCOutput(output); });
+  }
   if (isWindowsTerminalEditor(command)) {
     auto terminal = std::make_shared<WindowsShellTerminal>();
     {
@@ -4234,7 +4237,7 @@ void Terminal::drainLsCOutput() {
   }
   if (shellScreenTerminal && shellScreenTerminal != editorSession) {
     shellScreenTerminal.reset();
-    shellEscapePending.clear();
+    ansiPending.clear();
     cursorVisible = true;
     decawm = true;
     leaveAltScreen();
@@ -4247,6 +4250,7 @@ void Terminal::drainLsCOutput() {
     scroll();
   if (editorSession) {
     if (!shellScreenTerminal) {
+      ansiPending.clear();
       enterAltScreen();
       shellScreenTerminal = std::move(editorSession);
     }
@@ -4297,6 +4301,7 @@ void Terminal::submitLsCLine(const std::string &line) {
     applyAnsiData(":quit / exit()  close the REPL\r\n"
                   ":reset          start a fresh session\r\n"
                   ":cancel         discard incomplete input\r\n"
+                  "sh --color CMD  run a command with Windows console colors\r\n"
                   "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"

@@ -248,6 +248,8 @@ private:
   void initAnsiState();
   void syncAnsiToOutput();
   void applyAnsiData(const std::string &input);
+  void applyAnsiStyle(std::string_view params);
+  std::string ansiPending;
   void reflowPrimaryBufferToCols(int cols);
 
   // TUI / full-screen application support (vim, nano, less, top, ...).
@@ -345,7 +347,6 @@ private:
   std::shared_ptr<WindowsShellTerminal> shellTerminal;
   std::pair<int, int> shellDimensions{80, 24};
   std::string shellOutput;
-  std::string shellEscapePending;
   std::shared_ptr<WindowsShellTerminal> shellScreenTerminal;
   bool consoleEof = false;
   void configureLsCInterpreter(Interpreter &session);

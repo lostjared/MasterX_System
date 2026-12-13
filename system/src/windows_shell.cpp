@@ -28,12 +28,12 @@ struct DeleteAttributeList {
 
 class ProcessAttributes {
 public:
-  ProcessAttributes() {
+  explicit ProcessAttributes(DWORD count = 1) {
     SIZE_T size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    InitializeProcThreadAttributeList(nullptr, count, 0, &size);
     storage.resize(size);
     auto value = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-    if (!InitializeProcThreadAttributeList(value, 1, 0, &size))
+    if (!InitializeProcThreadAttributeList(value, count, 0, &size))
       shellError("Initialize command attributes");
     list.reset(value);
   }
@@ -96,6 +96,15 @@ int exitStatus(HANDLE process) {
   return static_cast<int>(status);
 }
 
+Handle openNullInput() {
+  SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
+  HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             &inheritable, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (input == INVALID_HANDLE_VALUE)
+    shellError("Open command input");
+  return Handle(input, CloseHandle);
+}
+
 int runCommand(const std::wstring &command, const std::filesystem::path &directory,
                bool unicodeOutput, const std::atomic<bool> &interrupted,
                const std::function<void(std::string_view)> &output) {
@@ -111,11 +120,7 @@ int runCommand(const std::wstring &command, const std::filesystem::path &directo
   if (!SetHandleInformation(reader.get(), HANDLE_FLAG_INHERIT, 0))
     shellError("Configure command output pipe");
 
-  HANDLE nullInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                 &inheritable, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (nullInput == INVALID_HANDLE_VALUE)
-    shellError("Open command input");
-  Handle input(nullInput, CloseHandle);
+  auto input = openNullInput();
 
   ProcessAttributes attributes;
   HANDLE inherited[] = {writer.get(), input.get()};
@@ -290,11 +295,9 @@ bool isWindowsTerminalEditor(std::string_view command) {
   return false;
 }
 
-int runWindowsTerminalEditor(const std::string &command,
-                             const std::filesystem::path &directory,
-                             const std::atomic<bool> &interrupted,
-                             WindowsShellTerminal &terminal,
-                             const std::function<void(std::string_view)> &output) {
+static int runConsoleCommand(const std::string &command, const std::filesystem::path &directory,
+                             const std::atomic<bool> &interrupted, WindowsShellTerminal &terminal,
+                             bool interactive, const std::function<void(std::string_view)> &output) {
   auto job = createCommandJob();
   const auto wideCommand = std::filesystem::path(
       std::u8string(command.begin(), command.end())).native();
@@ -355,7 +358,8 @@ int runWindowsTerminalEditor(const std::string &command,
       }
     });
 
-    ProcessAttributes attributes;
+    Handle nullInput(nullptr, CloseHandle);
+    ProcessAttributes attributes(interactive ? 1 : 2);
     if (!UpdateProcThreadAttribute(attributes.get(), 0,
             PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console, sizeof(console), nullptr, nullptr))
       shellError("Attach Windows pseudoconsole");
@@ -364,24 +368,35 @@ int runWindowsTerminalEditor(const std::string &command,
     // even when MasterX was launched with redirected standard streams.
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.lpAttributeList = attributes.get();
-    auto process = startCommand(wideCommand, directory, false, startup, false, 0, job.get());
+    HANDLE inheritedInput = nullptr;
+    if (!interactive) {
+      nullInput = openNullInput();
+      inheritedInput = nullInput.get();
+      startup.StartupInfo.hStdInput = inheritedInput;
+      if (!UpdateProcThreadAttribute(attributes.get(), 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                     &inheritedInput, sizeof(inheritedInput), nullptr, nullptr))
+        shellError("Set terminal command input handle");
+    }
+    auto process = startCommand(wideCommand, directory, false, startup, !interactive, 0, job.get());
 
-    inputThread = std::jthread([&](std::stop_token stop) {
-      while (!stop.stop_requested()) {
-        const auto bytes = terminal.read(stop);
-        if (bytes.empty())
-          return;
-        size_t offset = 0;
-        while (offset < bytes.size() && !stop.stop_requested()) {
-          DWORD written = 0;
-          const auto count = static_cast<DWORD>(std::min<size_t>(4096, bytes.size() - offset));
-          if (!WriteFile(input.get(), bytes.data() + offset, count, &written, nullptr) ||
-              written == 0)
+    if (interactive) {
+      inputThread = std::jthread([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+          const auto bytes = terminal.read(stop);
+          if (bytes.empty())
             return;
-          offset += written;
+          size_t offset = 0;
+          while (offset < bytes.size() && !stop.stop_requested()) {
+            DWORD written = 0;
+            const auto count = static_cast<DWORD>(std::min<size_t>(4096, bytes.size() - offset));
+            if (!WriteFile(input.get(), bytes.data() + offset, count, &written, nullptr) ||
+                written == 0)
+              return;
+            offset += written;
+          }
         }
-      }
-    });
+      });
+    }
 
     while (!interrupted) {
       const DWORD wait = WaitForSingleObject(process.get(), 20);
@@ -390,7 +405,7 @@ int runWindowsTerminalEditor(const std::string &command,
         break;
       }
       if (wait == WAIT_FAILED)
-        shellError("Wait for editor");
+        shellError("Wait for console command");
       const auto nextSize = terminal.size();
       if (nextSize != dimensions) {
         if (SUCCEEDED(ResizePseudoConsole(console, coordinate(nextSize))))
@@ -404,6 +419,73 @@ int runWindowsTerminalEditor(const std::string &command,
   close();
   if (outputError)
     std::rethrow_exception(outputError);
+  return status;
+}
+
+int runWindowsTerminalEditor(const std::string &command,
+                             const std::filesystem::path &directory,
+                             const std::atomic<bool> &interrupted,
+                             WindowsShellTerminal &terminal,
+                             const std::function<void(std::string_view)> &output) {
+  return runConsoleCommand(command, directory, interrupted, terminal, true, output);
+}
+
+int runWindowsColorCommand(const std::string &command, const std::filesystem::path &directory,
+                           const std::atomic<bool> &interrupted, std::pair<int, int> dimensions,
+                           const std::function<void(std::string_view)> &output) {
+  WindowsShellTerminal terminal;
+  terminal.resize(dimensions.first, dimensions.second);
+  std::string pending;
+  const auto status = runConsoleCommand(command, directory, interrupted, terminal, false,
+      [&](std::string_view chunk) {
+        pending.append(chunk);
+        std::string transcript;
+        size_t offset = 0;
+        while (offset < pending.size()) {
+          const auto escape = pending.find('\x1b', offset);
+          if (escape == std::string::npos) {
+            transcript.append(pending, offset);
+            offset = pending.size();
+            break;
+          }
+          transcript.append(pending, offset, escape - offset);
+          offset = escape;
+          if (escape + 1 >= pending.size())
+            break;
+
+          const char next = pending[escape + 1];
+          if (next == '[') {
+            const auto begin = escape + 2;
+            auto end = begin;
+            while (end < pending.size() && (pending[end] < '@' || pending[end] > '~'))
+              ++end;
+            if (end == pending.size())
+              break;
+
+            // ConPTY initializes its own screen. Keep text styling and horizontal
+            // edits without letting the child clear or reposition the REPL.
+            if (std::string_view("mCDGK").find(pending[end]) != std::string_view::npos &&
+                pending[begin] != '?')
+              transcript.append(pending, escape, end - escape + 1);
+            offset = end + 1;
+          } else if (std::string_view("]PX^_").find(next) != std::string_view::npos) {
+            const auto bell = next == ']' ? pending.find('\a', escape + 2) : std::string::npos;
+            const auto terminator = pending.find("\x1b\\", escape + 2);
+            const auto end = std::min(bell, terminator);
+            if (end == std::string::npos)
+              break;
+            offset = end + (end == bell ? 1 : 2);
+          } else {
+            offset = escape + 2;
+          }
+        }
+        pending.erase(0, offset);
+        if (pending.size() > 4096)
+          pending.clear();
+        if (!transcript.empty())
+          output(transcript);
+      });
+  output("\x1b[0m");
   return status;
 }
 
