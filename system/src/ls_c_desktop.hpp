@@ -1,32 +1,69 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
 
 namespace mx {
 
 class Dimension;
+class DimensionContainer;
 class Interpreter;
 struct mxApp;
 
 class LsCDesktop {
 public:
-  void bind(Interpreter &interpreter, const std::atomic<bool> &interrupted,
-            const std::filesystem::path &workingDirectory);
+  struct Run {
+    void cancel();
+    void wait(int milliseconds);
+
+    std::atomic<bool> interrupted{false};
+    std::atomic<bool> finished{false};
+
+  private:
+    friend class LsCDesktop;
+    int previousDimension = 0;
+    std::vector<int> dimensions;
+    std::function<void()> interruptTerminal;
+    std::thread worker;
+    std::string error;
+    std::mutex waitMutex;
+    std::condition_variable waitCondition;
+  };
+  using CurrentRun = std::function<std::shared_ptr<Run>()>;
+
+  ~LsCDesktop();
+  std::shared_ptr<Run> beginTerminalRun(std::function<void()> interrupt);
+  void launch(const std::filesystem::path &program, const std::filesystem::path &directory);
+  bool interruptTerminalDimension(int dimension);
+  bool closeRunningDimension(DimensionContainer &dimension, int index);
+  void bind(Interpreter &interpreter, const std::filesystem::path &workingDirectory,
+            CurrentRun currentRun);
   void process(mxApp &app, Dimension &desktop);
+
+  static int runFile(const std::vector<std::string> &arguments,
+                     const std::filesystem::path &directory,
+                     const std::function<void(Interpreter &)> &configure);
 
 private:
   using Command = std::packaged_task<int(mxApp &, Dimension &)>;
   struct PendingCommand {
     Command action;
-    std::shared_ptr<std::atomic<bool>> cancelled;
+    std::shared_ptr<Run> run;
   };
-  int submit(Command command, const std::atomic<bool> &interrupted);
+  int submit(Command command, const std::shared_ptr<Run> &run);
 
+  static void loadStandardIO(Interpreter &interpreter);
+  Run *findRun(int dimension);
+  std::vector<std::shared_ptr<Run>> runs;
   std::mutex mutex;
   std::deque<PendingCommand> commands;
   int nextWindowId = 1;

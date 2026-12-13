@@ -117,8 +117,6 @@ public:
   // user typed `exit`) so the tab can be auto-closed.
   bool sessionAlive() const;
 #ifdef _WIN32
-  void launchDesktopScript(const std::filesystem::path &program,
-                           const std::filesystem::path &directory);
 #endif
 
   // Public access to the prompt string so the owning
@@ -333,11 +331,12 @@ private:
   std::vector<std::pair<std::string, std::string>> importedModules;
   std::thread evaluationThread;
   struct LsCEvaluation {
-    enum class Kind { source, shell, script };
+    enum class Kind { source, shell };
     std::string source;
     Kind kind;
   };
   std::optional<LsCEvaluation> pendingEvaluation;
+  std::shared_ptr<LsCDesktop::Run> evaluationRun;
   std::atomic<bool> evaluationRunning{false};
   std::atomic<bool> evaluationInterrupted{false};
   std::deque<unsigned char> consoleInput;
@@ -366,6 +365,7 @@ private:
   void appendLsCOutput(std::string_view output);
   void drainLsCOutput();
   void interruptLsCEvaluation();
+  void cancelForegroundEvaluation();
 #elif !defined(FOR_WASM)
   pid_t bashPID = 0;
   int pipe_in[2] = {0};

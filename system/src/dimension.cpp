@@ -166,6 +166,15 @@ void DimensionContainer::startTransition(SDL_Texture *nextWp) {
     transitioning = true;
   }
 }
+void DimensionContainer::forgetTransition(SDL_Texture *texture) {
+  if (transitioning && nextWallpaper == texture) {
+    nextWallpaper = nullptr;
+    transitioning = false;
+    transitionAlpha = 255;
+    SDL_SetTextureAlphaMod(wallpaper, 255);
+  }
+}
+
 void DimensionContainer::updateTransition() {
   transitionAlpha -= transitionSpeed;
   if (transitionAlpha <= 0) {
@@ -882,6 +891,26 @@ int Dimension::getCurrentDimension() const {
   return system_bar->getCurrentDimension();
 }
 
+void Dimension::removeScriptDimension(int index, int previous) {
+  if (index <= 0 || static_cast<size_t>(index) >= dimensions.size() || !dimensions[index])
+    return;
+
+  if (getCurrentDimension() == index) {
+    const bool canRestore = previous >= 0 && previous != index &&
+                            static_cast<size_t>(previous) < dimensions.size() && dimensions[previous];
+    system_bar->loadDimension(canRestore ? previous : 0);
+  }
+  system_bar->deactivateDimension(index);
+
+  auto *closing = static_cast<DimensionContainer *>(dimensions[index].get());
+  for (const auto &screen : dimensions) {
+    if (auto *dimension = static_cast<DimensionContainer *>(screen.get()))
+      dimension->forgetTransition(closing->wallpaper);
+  }
+  // Keep other script dimension handles stable while releasing this workspace.
+  dimensions[index].reset();
+}
+
 Dimension::~Dimension() {
   if (wallpaper != nullptr) {
     SDL_DestroyTexture(wallpaper);
@@ -948,8 +977,7 @@ void Dimension::launchDesktopApplication(mxApp &app, const DesktopApplication &a
 
     const auto extension = application.program.extension().native();
     if (_wcsicmp(extension.c_str(), L".c") == 0) {
-      termtabs->newTab(app);
-      termtabs->activeTab()->launchDesktopScript(application.program, application.directory);
+      app.scriptDesktop.launch(application.program, application.directory);
       return;
     }
     if (_wcsicmp(extension.c_str(), L".exe") != 0)
@@ -1009,7 +1037,8 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
   constexpr size_t appCount = 0;
 #endif
   const size_t perPage = rows * columns;
-  const size_t total = appCount + dimensions.size() - 1;
+  const size_t total = appCount + std::ranges::count_if(
+      dimensions, [](const auto &dimension) { return dimension != nullptr; }) - 1;
   desktopPageCount = std::max<size_t>(1, (total + perPage - 1) / perPage);
   desktopPage = std::min(desktopPage, desktopPageCount - 1);
   const size_t first = desktopPage * perPage;
@@ -1032,15 +1061,12 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
                      application.hit.x + (cellW - 64) / 2, application.hit.y);
   }
 #endif
-  for (size_t i = 1; i < this->dimensions.size(); ++i) {
-    DimensionContainer *con =
-        dynamic_cast<DimensionContainer *>(dimensions[i].get());
-    if (!con) {
-      mx::system_err << "MasterX System: Bad cast..\n";
-      mx::system_err.flush();
-      exit(EXIT_FAILURE);
-    }
-    con->icon_rect = place(appCount + i - 1);
+  size_t index = appCount;
+  for (size_t i = 1; i < dimensions.size(); ++i) {
+    auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
+    if (!con)
+      continue;
+    con->icon_rect = place(index++);
     if (con->icon_rect.w)
       drawIconWithText(con->underline, renderer, font, con->name,
                        con->icon ? con->icon : dicon,
@@ -1095,6 +1121,14 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       return true;
   }
   int cur = getCurrentDimension();
+#ifdef _WIN32
+  if (e.type == SDL_KEYDOWN && mx::eventKey(e) == SDLK_c) {
+    const auto modifiers = mx::eventKeyModifiers(e);
+    if ((modifiers & KMOD_CTRL) && !(modifiers & (KMOD_ALT | KMOD_GUI | KMOD_SHIFT)) &&
+        app.scriptDesktop.interruptTerminalDimension(cur))
+      return true;
+  }
+#endif
   bool handled = false;
   if (cur >= 0 && cur < static_cast<int>(dimensions.size())) {
     handled = dimensions[cur]->event(app, e);
@@ -1123,19 +1157,11 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       }
 #endif
       for (size_t i = 1; i < dimensions.size(); ++i) {
-        DimensionContainer *con =
-            dynamic_cast<DimensionContainer *>(dimensions[i].get());
-        if (!con) {
-          mx::system_err << "MasterX System: Bad cast..\n";
-          mx::system_err.flush();
-          exit(EXIT_FAILURE);
-        }
-        if (SDL_PointInRect(&p, &con->icon_rect)) {
-          con->underline = true;
-          hovering_icon = true;
-        } else {
-          con->underline = false;
-        }
+        auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
+        if (!con)
+          continue;
+        con->underline = SDL_PointInRect(&p, &con->icon_rect);
+        hovering_icon |= con->underline;
       }
       // Update the OS cursor based on icon hover. Done from the
       // motion handler (rather than every frame) so it doesn't
@@ -1171,14 +1197,8 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       }
 #endif
       for (size_t i = 1; i < dimensions.size(); ++i) {
-        DimensionContainer *con =
-            dynamic_cast<DimensionContainer *>(dimensions[i].get());
-        if (!con) {
-          mx::system_err << "MasterX System: Bad cast..\n";
-          mx::system_err.flush();
-          exit(EXIT_FAILURE);
-        }
-        if (SDL_PointInRect(&p, &con->icon_rect)) {
+        auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
+        if (con && SDL_PointInRect(&p, &con->icon_rect)) {
           system_bar->loadDimension(i);
           return true;
         }

@@ -184,6 +184,8 @@ void SystemBar::deactivateDimension(int dim) {
                       activeDimensionsStack.end(), dim);
   if (it != activeDimensionsStack.end()) {
     activeDimensionsStack.erase(it);
+    if (bar_offset >= activeDimensionsStack.size())
+      bar_offset = activeDimensionsStack.empty() ? 0 : activeDimensionsStack.size() - 1;
   }
 }
 
@@ -900,6 +902,10 @@ bool SystemBar::event(mxApp &app, SDL_Event &e) {
           SDL_Point cur_point = {mouseX, mouseY};
           if (con->name != "Dashboard" &&
               SDL_PointInRect(&cur_point, &closeButtonRect)) {
+#ifdef _WIN32
+            if (app.scriptDesktop.closeRunningDimension(*con, i))
+              return true;
+#endif
             con->setActive(false);
             if (i == cur_dim) {
               deactivateDimension(i);

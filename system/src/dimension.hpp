@@ -46,6 +46,7 @@ public:
   void setVisible(bool v);
   bool isVisible() const;
   void startTransition(SDL_Texture *);
+  void forgetTransition(SDL_Texture *);
   void updateTransition();
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
@@ -91,6 +92,7 @@ public:
                                       SDL_Texture *icon);
   void setCurrentDimension(int dim);
   int getCurrentDimension() const;
+  void removeScriptDimension(int index, int previous);
   virtual void draw(mxApp &app) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
   void drawDash(mxApp &app);

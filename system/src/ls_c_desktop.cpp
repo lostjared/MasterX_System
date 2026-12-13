@@ -4,7 +4,9 @@
 #include "mx_controls.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
+#include "windows_shell.hpp"
 #include <MXParser/interpreter.hpp>
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <map>
@@ -169,13 +171,16 @@ private:
 constexpr SDL_Color labelColor{25, 25, 25, 255};
 
 DimensionContainer &getDimension(Dimension &desktop, int id) {
-  if (id <= 0 || static_cast<size_t>(id) > desktop.dimensions.size())
+  if (id <= 0 || static_cast<size_t>(id) > desktop.dimensions.size() ||
+      !desktop.dimensions[id - 1])
     throw std::runtime_error("Invalid MasterX dimension handle");
   return static_cast<DimensionContainer &>(*desktop.dimensions[id - 1]);
 }
 
 ScriptWindow *findWindow(Dimension &desktop, int id) {
   for (const auto &screen : desktop.dimensions) {
+    if (!screen)
+      continue;
     const auto &dimension = static_cast<const DimensionContainer &>(*screen);
     for (const auto &object : dimension.objects) {
       auto *window = dynamic_cast<ScriptWindow *>(object.get());
@@ -278,6 +283,102 @@ std::vector<DrawCommand> readFrame(const NativeObject &array, int count) {
 
 } // namespace
 
+void LsCDesktop::Run::cancel() {
+  {
+    std::lock_guard lock(waitMutex);
+    interrupted = true;
+  }
+  waitCondition.notify_all();
+}
+
+void LsCDesktop::Run::wait(int milliseconds) {
+  std::unique_lock lock(waitMutex);
+  waitCondition.wait_for(lock, std::chrono::milliseconds(milliseconds),
+                         [this] { return interrupted.load(); });
+}
+
+LsCDesktop::~LsCDesktop() {
+  for (const auto &run : runs)
+    run->cancel();
+  for (const auto &run : runs) {
+    if (run->worker.joinable())
+      run->worker.join();
+  }
+}
+
+std::shared_ptr<LsCDesktop::Run> LsCDesktop::beginTerminalRun(std::function<void()> interrupt) {
+  auto run = std::make_shared<Run>();
+  run->interruptTerminal = std::move(interrupt);
+  runs.push_back(run);
+  return run;
+}
+
+void LsCDesktop::launch(const std::filesystem::path &program,
+                       const std::filesystem::path &directory) {
+  auto run = std::make_shared<Run>();
+  runs.push_back(run);
+  try {
+    run->worker = std::thread([this, run, program, workingDirectory = directory]() mutable {
+      const auto path = program.u8string();
+      const std::string filename(path.begin(), path.end());
+      try {
+        const int status = runFile({filename}, workingDirectory, [&](Interpreter &script) {
+          script.set_console_io([] { return -1; }, [](std::string_view) {});
+          script.set_interrupt_handler([run] { return run->interrupted.load(); });
+          bind(script, workingDirectory, [run] { return run; });
+          script.register_function("cstd_shell", NativeCallback([&](const auto &args) {
+            return ExecutionValue{static_cast<int64_t>(runWindowsShell(
+                args.at(0).string(), workingDirectory, run->interrupted, [](std::string_view) {}))};
+          }));
+          script.submit("int cstd_shell(const char *command);");
+          loadStandardIO(script);
+        });
+        if (status != 0 && !run->interrupted)
+          run->error = filename + ": script exited with status " + std::to_string(status);
+      } catch (const std::exception &error) {
+        if (!run->interrupted)
+          run->error = filename + ": " + error.what();
+      }
+      run->finished = true;
+    });
+  } catch (...) {
+    runs.pop_back();
+    throw;
+  }
+}
+
+LsCDesktop::Run *LsCDesktop::findRun(int dimension) {
+  for (const auto &run : runs) {
+    if (!run->finished && std::ranges::find(run->dimensions, dimension) != run->dimensions.end())
+      return run.get();
+  }
+  return nullptr;
+}
+
+bool LsCDesktop::interruptTerminalDimension(int dimension) {
+  auto *run = findRun(dimension);
+  if (!run || !run->interruptTerminal)
+    return false;
+  run->interruptTerminal();
+  return true;
+}
+
+bool LsCDesktop::closeRunningDimension(DimensionContainer &dimension, int index) {
+  auto *run = findRun(index);
+  if (!run)
+    return false;
+  // Let an application's close handler prompt for unsaved work.
+  for (const auto &object : dimension.objects) {
+    if (auto *window = dynamic_cast<ScriptWindow *>(object.get()); window && window->interceptClose())
+      return true;
+  }
+  if (run->interruptTerminal)
+    run->interruptTerminal();
+  else
+    run->cancel();
+  return true;
+}
+
 void LsCDesktop::process(mxApp &app, Dimension &desktop) {
   std::deque<PendingCommand> pending;
   {
@@ -285,35 +386,60 @@ void LsCDesktop::process(mxApp &app, Dimension &desktop) {
     pending.swap(commands);
   }
   for (auto &command : pending)
-    if (!command.cancelled->load())
+    if (!command.run->interrupted)
       command.action(app, desktop);
+
+  std::erase_if(runs, [&](const auto &run) {
+    if (!run->finished)
+      return false;
+    if (run->worker.joinable())
+      run->worker.join();
+    if (!run->interruptTerminal || run->interrupted) {
+      for (int index : run->dimensions)
+        desktop.removeScriptDimension(index, run->previousDimension);
+    }
+    if (!run->error.empty())
+      system_err << run->error << '\n';
+    return true;
+  });
 }
 
-int LsCDesktop::submit(Command command, const std::atomic<bool> &interrupted) {
-  // The terminal can be closed on the desktop thread while a script is waiting.
-  // A cancelled operation holds no references to its terminal or interpreter.
-  auto cancelled = std::make_shared<std::atomic<bool>>(false);
+int LsCDesktop::submit(Command command, const std::shared_ptr<Run> &run) {
+  if (!run)
+    throw std::runtime_error("MasterX desktop operations require a running script or terminal evaluation");
+
   auto result = command.get_future();
   {
     std::lock_guard lock(mutex);
-    if (!interrupted)
-      commands.push_back({std::move(command), cancelled});
+    if (!run->interrupted)
+      commands.push_back({std::move(command), run});
   }
-  while (!interrupted) {
+  while (!run->interrupted) {
     if (result.wait_for(std::chrono::milliseconds(10)) == std::future_status::ready)
       return result.get();
   }
-  cancelled->store(true);
   throw std::runtime_error("MasterX desktop operation interrupted");
 }
 
-void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interrupted,
-                     const std::filesystem::path &workingDirectory) {
-  const auto bindCommand = [this, &interpreter, &interrupted]<typename... Args>(
+void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &workingDirectory,
+                     CurrentRun currentRun) {
+  interpreter.register_function("mx_ui_wait", NativeCallback([currentRun](const auto &args) {
+    const int duration = args.at(0).template as<int>();
+    if (duration < 0)
+      throw std::runtime_error("mx_ui_wait expects a nonnegative duration in milliseconds");
+    if (auto run = currentRun())
+      run->wait(duration);
+    else
+      std::this_thread::sleep_for(std::chrono::milliseconds(duration));
+    return ExecutionValue{std::monostate{}};
+  }));
+  interpreter.submit("void mx_ui_wait(int milliseconds);");
+
+  const auto bindCommand = [this, &interpreter, currentRun]<typename... Args>(
                                const char *name, const char *parameters,
                                int (*action)(LsCDesktop &, mxApp &, Dimension &, Args...)) {
     interpreter.register_function(name, NativeCallback(
-        [this, &interrupted, action](const auto &arguments) -> ExecutionValue {
+        [this, currentRun, action](const auto &arguments) -> ExecutionValue {
           auto values = [&]<size_t... I>(std::index_sequence<I...>) {
             return std::tuple{readArgument<Args>(arguments.at(I))...};
           }(std::index_sequence_for<Args...>{});
@@ -322,7 +448,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
                 return std::apply([&](auto &&...args) {
                   return action(*this, app, desktop, std::move(args)...);
                 }, std::move(values));
-              }), interrupted);
+              }), currentRun());
           return static_cast<int64_t>(result);
         }));
     interpreter.submit(std::string("int ") + name + '(' + parameters + ");");
@@ -332,14 +458,23 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
       +[](LsCDesktop &, mxApp &, Dimension &desktop) {
         return desktop.getCurrentDimension() + 1;
       });
-  bindCommand("mx_dimension_create", "const char *name",
-      +[](LsCDesktop &, mxApp &app, Dimension &desktop, std::string name) {
-        if (name.empty())
-          throw std::runtime_error("A MasterX dimension needs a name");
-        auto *wallpaper = loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
-        desktop.createDimension(app, name, false, false, wallpaper, nullptr);
-        return static_cast<int>(desktop.dimensions.size());
-      });
+  interpreter.register_function("mx_dimension_create", NativeCallback(
+      [this, currentRun](const auto &arguments) -> ExecutionValue {
+        const auto run = currentRun();
+        const int result = submit(Command(
+            [run, name = arguments.at(0).string()](mxApp &app, Dimension &desktop) {
+              if (name.empty())
+                throw std::runtime_error("A MasterX dimension needs a name");
+              if (run->dimensions.empty())
+                run->previousDimension = desktop.getCurrentDimension();
+              run->dimensions.push_back(static_cast<int>(desktop.dimensions.size()));
+              auto *wallpaper = loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
+              desktop.createDimension(app, name, false, false, wallpaper, nullptr);
+              return static_cast<int>(desktop.dimensions.size());
+            }), run);
+        return static_cast<int64_t>(result);
+      }));
+  interpreter.submit("int mx_dimension_create(const char *name);");
   bindCommand("mx_dimension_show", "int dimension",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
         getDimension(desktop, id);
@@ -444,7 +579,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
         return itemId;
       });
   interpreter.register_function("mx_dimension_next_action", NativeCallback(
-      [this, &interrupted](const std::vector<NativeObject> &arguments) -> ExecutionValue {
+      [this, currentRun](const std::vector<NativeObject> &arguments) -> ExecutionValue {
         const int dimensionId = arguments.at(0).as<int>();
         const auto windowId = std::make_shared<int>(0);
         const int result = submit(Command(
@@ -460,7 +595,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
                 }
               }
               return 0;
-            }), interrupted);
+            }), currentRun());
         arguments.at(1).dereference().set(static_cast<int64_t>(*windowId));
         return static_cast<int64_t>(result);
       }));
@@ -488,7 +623,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
         return 1;
       });
   interpreter.register_function("mx_textview_get_text", NativeCallback(
-      [this, &interrupted](const std::vector<NativeObject> &args) -> ExecutionValue {
+      [this, currentRun](const std::vector<NativeObject> &args) -> ExecutionValue {
         const int windowId = args.at(0).as<int>();
         const int control = args.at(1).as<int>();
         const int capacity = args.at(3).as<int>();
@@ -501,7 +636,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
           if (content->size() >= static_cast<size_t>(std::numeric_limits<int>::max()))
             throw std::runtime_error("MasterX TextView buffer is too large");
           return static_cast<int>(content->size());
-        }), interrupted);
+        }), currentRun());
         writeString(args.at(2), capacity, *content);
         return static_cast<int64_t>(count);
       }));
@@ -515,10 +650,10 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
         getTextView(getWindow(desktop, id), control).editor.edit(static_cast<TextEditAction>(action));
         return 1;
       });
-  const auto bindFile = [this, &interpreter, &interrupted, &workingDirectory](
+  const auto bindFile = [this, &interpreter, currentRun, &workingDirectory](
                             const char *name, bool save) {
     interpreter.register_function(name, NativeCallback(
-        [this, &interrupted, &workingDirectory, save](const std::vector<NativeObject> &args) -> ExecutionValue {
+        [this, currentRun, &workingDirectory, save](const std::vector<NativeObject> &args) -> ExecutionValue {
           const int window = args.at(0).as<int>();
           const int view = args.at(1).as<int>();
           const auto filename = args.at(2).string();
@@ -528,7 +663,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
           const int status = submit(Command([window, view, path, save](mxApp &, Dimension &desktop) {
             auto &textView = getTextView(getWindow(desktop, window), view);
             return (save ? textView.save(path) : textView.load(path)) ? 1 : 0;
-          }), interrupted);
+          }), currentRun());
           return static_cast<int64_t>(status);
         }));
     interpreter.submit(std::string("int ") + name + "(int window, int view, const char *path);");
@@ -536,7 +671,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
   bindFile("mx_textview_load", false);
   bindFile("mx_textview_save", true);
   interpreter.register_function("mx_dialog_file", NativeCallback(
-      [this, &interrupted, &workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+      [this, currentRun, &workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
         const bool save = args.at(0).as<int>() != 0;
         const auto initial = scriptPath(workingDirectory, args.at(1).string());
         const int capacity = args.at(3).as<int>();
@@ -546,7 +681,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
         const int result = submit(Command([save, initial, chosen](mxApp &app, Dimension &) {
           *chosen = pickTextFile(app, save, initial);
           return chosen->empty() ? 0 : 1;
-        }), interrupted);
+        }), currentRun());
         writeString(args.at(2), capacity, *chosen);
         return static_cast<int64_t>(result);
       }));
@@ -641,7 +776,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
       " MX_KEY_LEFT = 1073741904, MX_KEY_DOWN = 1073741905, MX_KEY_UP = 1073741906 };"
       "struct mx_draw_command { int kind, x, y, w, h, red, green, blue, alpha; char text[96]; };");
   interpreter.register_function("mx_canvas_present", NativeCallback(
-      [this, &interrupted](const std::vector<NativeObject> &arguments) -> ExecutionValue {
+      [this, currentRun](const std::vector<NativeObject> &arguments) -> ExecutionValue {
         const int windowId = arguments.at(0).as<int>();
         const int controlId = arguments.at(1).as<int>();
         auto frame = readFrame(arguments.at(2), arguments.at(3).as<int>());
@@ -655,7 +790,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::atomic<bool> &interru
                 throw std::runtime_error("MasterX control is not a canvas");
               canvas->present(app, frame);
               return 1;
-            }), interrupted);
+            }), currentRun());
         return static_cast<int64_t>(result);
       }));
   interpreter.submit("int mx_canvas_present(int window, int canvas,"

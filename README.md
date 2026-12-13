@@ -112,8 +112,13 @@ its default icon when the PNG is missing.
 Icons appear in config order, from the top down, then in the next column.
 Click an icon to launch it. Scroll over the desktop
 if the icons span several pages. A `.exe` launches as a Windows process.
-An ls-C `.c` launcher opens a new mXTerm tab and runs the script inside
-MasterX. The shipped Notepad and Columns entries use this mode.
+An ls-C `.c` launcher runs inside MasterX independently of mXTerm. The
+shipped Notepad and Columns entries use this mode. Their dimensions are
+released when the scripts exit.
+
+For a script started in mXTerm, press Ctrl+C in the terminal or in a
+dimension created by the running script. MasterX interrupts the script
+and closes its dimensions.
 
 Native builds use SDL3 by default. The existing WebAssembly and Flatpak
 recipes use SDL2 for compatibility with their toolchains. Desktop builds can

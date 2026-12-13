@@ -2134,6 +2134,8 @@ Terminal::~Terminal() {
   interruptLsCEvaluation();
   if (evaluationThread.joinable())
     evaluationThread.join();
+  if (evaluationRun)
+    evaluationRun->finished = true;
 #elif !defined(FOR_WASM)
   // Politely ask bash to exit. We write directly (rather than via
   // sendCommand) so a stalled write can't block the destructor and
@@ -3001,11 +3003,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       (mx::eventKeyModifiers(e) & KMOD_CTRL)) {
     const auto key = mx::eventKey(e);
     if (key == SDLK_c) {
-      interruptLsCEvaluation();
-      drainLsCOutput();
-      inputText.clear();
-      cursorPosition = 0;
-      applyAnsiData("^C\r\n");
+      cancelForegroundEvaluation();
       return true;
     }
     if ((key == SDLK_d || key == SDLK_z) && waitingForInput && inputText.empty()) {
@@ -4003,17 +4001,7 @@ void Terminal::configureLsCInterpreter(Interpreter &session) {
     return ExecutionValue{static_cast<int64_t>(runLsCShell(args.at(0).string()))};
   }));
   session.submit("int cstd_shell(const char *command);");
-  lsCDesktop.bind(session, evaluationInterrupted, lsCWorkingDirectory);
-  session.register_function("mx_ui_wait", NativeCallback([this](const auto &args) {
-    const int duration = args.at(0).template as<int>();
-    if (duration < 0)
-      throw std::runtime_error("mx_ui_wait expects a nonnegative duration in milliseconds");
-    std::unique_lock lock(inputMutex);
-    inputCondition.wait_for(lock, std::chrono::milliseconds(duration),
-                            [this] { return evaluationInterrupted.load(); });
-    return ExecutionValue{std::monostate{}};
-  }));
-  session.submit("void mx_ui_wait(int milliseconds);");
+  lsCDesktop.bind(session, lsCWorkingDirectory, [this] { return evaluationRun; });
 }
 
 void Terminal::updateLsCPrompt() {
@@ -4107,9 +4095,17 @@ void Terminal::importLsCModulePaths(std::pair<std::string, std::string> paths) {
   importedModules.push_back(std::move(paths));
 }
 
-int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
+void LsCDesktop::loadStandardIO(Interpreter &interpreter) {
+  const auto [library, declarations] = findLsCModule("cstd");
+  importLsCModule(interpreter, library, declarations);
+  interpreter.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+}
+
+int LsCDesktop::runFile(const std::vector<std::string> &arguments,
+                        const std::filesystem::path &directory,
+                        const std::function<void(Interpreter &)> &configure) {
   const auto &filename = arguments.front();
-  const auto path = lsCWorkingDirectory /
+  const auto path = directory /
       std::filesystem::path(std::u8string(filename.begin(), filename.end()));
   std::ifstream input(path, std::ios::binary);
   if (!input)
@@ -4120,16 +4116,11 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
   if (source.starts_with("\xef\xbb\xbf"))
     source.erase(0, 3);
 
-  // A script can have a long-lived graphics loop. The tab can interrupt
-  // it through the interpreter callback without a fixed instruction cap.
+  // Scripts may have long-lived event loops. Their caller supplies cancellation.
   ExecutionLimits limits;
   limits.instructions = 0;
   Interpreter script(limits);
-  configureLsCInterpreter(script);
-  for (const auto &[library, declarations] : importedModules)
-    importLsCModule(script, library, declarations);
-  if (importedModuleNames.contains("cstd"))
-    script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+  configure(script);
 
   if (!definesLsCMain(source))
     source = "int main(int argc, char **argv) {\n{\n" + source + "\n}\nreturn 0;\n}";
@@ -4140,6 +4131,16 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
   if (std::holds_alternative<std::monostate>(result))
     return 0;
   throw std::runtime_error("Script main must return int or void: " + filename);
+}
+
+int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
+  return LsCDesktop::runFile(arguments, lsCWorkingDirectory, [this](Interpreter &script) {
+    configureLsCInterpreter(script);
+    for (const auto &[library, declarations] : importedModules)
+      importLsCModule(script, library, declarations);
+    if (importedModuleNames.contains("cstd"))
+      script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+  });
 }
 
 void Terminal::resetLsCInterpreter() {
@@ -4171,20 +4172,13 @@ void Terminal::resetLsCInterpreter() {
   }
 }
 
-void Terminal::launchDesktopScript(const std::filesystem::path &program,
-                                   const std::filesystem::path &directory) {
-  lsCWorkingDirectory = directory;
-  updateLsCPrompt();
-  const auto filename = program.u8string();
-  startLsCEvaluation(std::string(filename.begin(), filename.end()), LsCEvaluation::Kind::script);
-}
-
 void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind) {
   if (!evaluationThread.joinable())
     evaluationThread = std::thread(&Terminal::runLsCEvaluations, this);
   {
     std::lock_guard<std::mutex> lock(inputMutex);
     evaluationInterrupted = false;
+    evaluationRun = lsCDesktop.beginTerminalRun([this] { cancelForegroundEvaluation(); });
     evaluationRunning = true;
     pendingEvaluation = LsCEvaluation{std::move(source), kind};
   }
@@ -4200,15 +4194,12 @@ void Terminal::runLsCEvaluations() {
     if (!active)
       return;
     auto evaluation = std::move(*pendingEvaluation);
+    const auto run = evaluationRun;
     pendingEvaluation.reset();
     lock.unlock();
 
     try {
-      if (evaluation.kind == LsCEvaluation::Kind::script) {
-        const int status = runLsCScript({evaluation.source});
-        if (status != 0)
-          appendLsCOutput("Script exited with status " + std::to_string(status) + '\n');
-      } else if (evaluation.kind == LsCEvaluation::Kind::shell) {
+      if (evaluation.kind == LsCEvaluation::Kind::shell) {
         const int status = runLsCShell(evaluation.source);
         if (status != 0)
           appendLsCOutput(std::to_string(status) + '\n');
@@ -4218,6 +4209,7 @@ void Terminal::runLsCEvaluations() {
       if (!evaluationInterrupted)
         appendLsCOutput(std::string("Error: ") + error.what() + '\n');
     }
+    run->finished = true;
     evaluationRunning = false;
   }
 }
@@ -4299,10 +4291,22 @@ void Terminal::interruptLsCEvaluation() {
   {
     std::lock_guard<std::mutex> lock(inputMutex);
     evaluationInterrupted = true;
+    if (evaluationRun && !evaluationRun->finished)
+      evaluationRun->cancel();
     consoleInput.clear();
     waitingForInput = false;
   }
   inputCondition.notify_one();
+}
+
+void Terminal::cancelForegroundEvaluation() {
+  if (evaluationInterrupted)
+    return;
+  interruptLsCEvaluation();
+  drainLsCOutput();
+  inputText.clear();
+  cursorPosition = 0;
+  applyAnsiData("^C\r\n");
 }
 
 void Terminal::submitLsCLine(const std::string &line) {

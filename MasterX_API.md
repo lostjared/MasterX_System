@@ -77,6 +77,11 @@ int mx_window_set_title(int window, const char *title);
 | `mx_window_create` | Creates a visible, resizable window in the specified dimension and returns its handle. Supply a nonempty title. The dimension becomes visible when selected. |
 | `mx_window_is_open` | Returns 1 for an existing window, including a minimized one, and 0 for a closed or missing window. |
 | `mx_window_close` | Closes the window and returns 1. Returns 0 if it was already closed or the handle does not exist. |
+
+A Dashboard launcher runs the script independently of mXTerm and releases
+its dimensions when the script exits. For a script running in mXTerm,
+Ctrl+C in the terminal or in a dimension created by that script stops the
+evaluation and closes the dimensions it created during that run.
 | `mx_window_focus` | Switches to the window's dimension and brings the window forward, restoring it if it was minimized. Returns 0 if the window is gone. |
 | `mx_window_set_title` | Changes the title bar and the name in the desktop menu bar. Returns 0 if the window is gone. |
 
