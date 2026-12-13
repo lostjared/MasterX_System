@@ -171,6 +171,8 @@ void draw_loading(mx::mxApp &app) {
 }
 
 void handleEvent(SDL_Event &e) {
+  if (p_app == nullptr)
+    return;
 #ifdef MASTERX_SDL3
   if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
       e.window.windowID == SDL_GetWindowID(p_app->win))
@@ -179,13 +181,26 @@ void handleEvent(SDL_Event &e) {
   if (e.type == SDL_QUIT)
     p_app->active = false;
   if (mx::windowResized(e)) {
-    int nw = e.window.data1;
-    int nh = e.window.data2;
-    if (nw > 0 && nh > 0 && p_app != nullptr) {
-      p_app->resize(nw, nh);
+    if (e.window.windowID != SDL_GetWindowID(p_app->win))
+      return;
+    // Resize notifications can queue up while the user drags the window.
+    // Use the current size to update the renderer and desktop layout once.
+    int width = 0, height = 0;
+    SDL_GetWindowSize(p_app->win, &width, &height);
+    if (width <= 0 || height <= 0 ||
+        (width == p_app->width && height == p_app->height)) {
+      return;
     }
+    p_app->resize(width, height);
+    e.window.data1 = width;
+    e.window.data2 = height;
+    if (screens != nullptr) {
+      for (auto &screen : *screens)
+        screen->event(*p_app, e);
+    }
+    return;
   }
-  if (screens != nullptr && p_app != nullptr)
+  if (screens != nullptr)
     (*screens)[cur_screen]->event(*p_app, e);
 }
 
@@ -224,7 +239,7 @@ void forceFrameRender() {
           (mx::eventKeyModifiers(e) & KMOD_CTRL)) {
         cancelWasmLoop();
       }
-      (*screens)[cur_screen]->event(*p_app, e);
+      handleEvent(e);
     }
     // Force redraw
     draw(*p_app);

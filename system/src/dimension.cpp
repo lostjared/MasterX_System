@@ -283,8 +283,7 @@ Dimension::Dimension(mxApp &app) {
                   "Cannot set Resolution while in fullscreen or Matrix mode");
               return true;
             }
-            app.resize(1280, 720);
-            resizeEvent(1280, 720);
+            SDL_SetWindowSize(app.win, 1280, 720);
             return true;
           }));
   settings_window->menu.addItem(
@@ -298,8 +297,7 @@ Dimension::Dimension(mxApp &app) {
                   "Cannot set Resolution while in fullscreen or Matrix mode");
               return true;
             }
-            app.resize(1920, 1080);
-            resizeEvent(1920, 1080);
+            SDL_SetWindowSize(app.win, 1920, 1080);
             return true;
           }));
   settings_window->menu.addItem(
@@ -313,8 +311,7 @@ Dimension::Dimension(mxApp &app) {
                   "Cannot set Resolution while in fullscreen or matrix mode");
               return true;
             }
-            app.resize(2560, 1440);
-            resizeEvent(2560, 1440);
+            SDL_SetWindowSize(app.win, 2560, 1440);
             return true;
           }));
   settings_window->menu.addItem(
@@ -328,8 +325,7 @@ Dimension::Dimension(mxApp &app) {
                   "Cannot set Resolution while in fullscreen or Matrix mode");
               return true;
             }
-            app.resize(3840, 2160);
-            resizeEvent(3840, 2160);
+            SDL_SetWindowSize(app.win, 3840, 2160);
             return true;
           }));
 
@@ -999,15 +995,8 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
     // we fall back to the arrow at the end of this function.
     cursor_handled = false;
   }
-  if (mx::windowResized(e)) {
-    int nw = e.window.data1;
-    int nh = e.window.data2;
-    for (auto &d : dimensions) {
-      DimensionContainer *con = dynamic_cast<DimensionContainer *>(d.get());
-      if (con)
-        con->resizeEvent(nw, nh);
-    }
-  }
+  if (mx::windowResized(e))
+    resizeEvent(e.window.data1, e.window.data2);
   for (auto &i : objects) {
     if (i->event(app, e))
       return true;

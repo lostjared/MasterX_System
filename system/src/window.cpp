@@ -4,10 +4,6 @@
 namespace mx {
 
 void mxApp::resize(int w, int h) {
-  int currentWidth = 0, currentHeight = 0;
-  SDL_GetWindowSize(win, &currentWidth, &currentHeight);
-  if (w != currentWidth || h != currentHeight)
-    SDL_SetWindowSize(win, w, h);
   if (w == width && h == height)
     return;
   width = w;
