@@ -58,22 +58,29 @@ Handle createCommandJob() {
   return job;
 }
 
-Handle startCommand(const std::wstring &command, const std::filesystem::path &directory,
-                    bool unicodeOutput, STARTUPINFOEXW &startup, bool inheritHandles,
-                    DWORD flags, HANDLE job) {
+std::filesystem::path systemExecutable(const wchar_t *name) {
   wchar_t systemDirectory[MAX_PATH];
   const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
   if (length == 0 || length >= MAX_PATH)
-    shellError("Locate cmd.exe");
-  const auto executable = std::filesystem::path(systemDirectory) / "cmd.exe";
-  const auto options = unicodeOutput ? L"cmd.exe /d /s /u /c \"" : L"cmd.exe /d /s /c \"";
-  auto commandLine = options + command + L"\"";
+    shellError("Locate Windows system directory");
+  return std::filesystem::path(systemDirectory) / name;
+}
 
+std::wstring cmdCommandLine(const std::wstring &command, bool unicodeOutput = false) {
+  const auto prefix = unicodeOutput ? L"cmd.exe /d /s /u /c \"" : L"cmd.exe /d /s /c \"";
+  return prefix + command + L"\"";
+}
+
+Handle startCommand(const std::filesystem::path &executable, std::wstring commandLine,
+                    const std::filesystem::path &directory, STARTUPINFOEXW &startup,
+                    bool inheritHandles, DWORD flags, HANDLE job, wchar_t *environment = nullptr) {
   PROCESS_INFORMATION processInfo{};
   startup.StartupInfo.cb = sizeof(startup);
+  if (environment)
+    flags |= CREATE_UNICODE_ENVIRONMENT;
   if (!CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr,
                       inheritHandles, flags | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
-                      nullptr, directory.c_str(), &startup.StartupInfo, &processInfo))
+                      environment, directory.c_str(), &startup.StartupInfo, &processInfo))
     shellError("Start command");
 
   Handle process(processInfo.hProcess, CloseHandle);
@@ -105,9 +112,9 @@ Handle openNullInput() {
   return Handle(input, CloseHandle);
 }
 
-int runCommand(const std::wstring &command, const std::filesystem::path &directory,
-               bool unicodeOutput, const std::atomic<bool> &interrupted,
-               const std::function<void(std::string_view)> &output) {
+int runCommand(const std::filesystem::path &executable, std::wstring commandLine,
+               const std::filesystem::path &directory, const std::atomic<bool> &interrupted,
+               const std::function<void(std::string_view)> &output, wchar_t *environment = nullptr) {
   auto job = createCommandJob();
 
   SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
@@ -134,8 +141,8 @@ int runCommand(const std::wstring &command, const std::filesystem::path &directo
   startup.StartupInfo.hStdOutput = writer.get();
   startup.StartupInfo.hStdError = writer.get();
   startup.lpAttributeList = attributes.get();
-  auto process = startCommand(command, directory, unicodeOutput, startup, true,
-                              CREATE_NO_WINDOW, job.get());
+  auto process = startCommand(executable, std::move(commandLine), directory, startup, true,
+                              CREATE_NO_WINDOW, job.get(), environment);
   writer.reset();
 
   char buffer[4096];
@@ -164,6 +171,54 @@ int runCommand(const std::wstring &command, const std::filesystem::path &directo
     }
   }
   return 130;
+}
+
+std::wstring quoteWindowsArgument(std::wstring_view argument) {
+  std::wstring quoted = L"\"";
+  size_t backslashes = 0;
+  for (wchar_t c : argument) {
+    if (c == L'\\') {
+      ++backslashes;
+      continue;
+    }
+    quoted.append(c == L'"' ? backslashes * 2 + 1 : backslashes, L'\\');
+    quoted += c;
+    backslashes = 0;
+  }
+  quoted.append(backslashes * 2, L'\\');
+  quoted += L'"';
+  return quoted;
+}
+
+std::vector<wchar_t> wslEnvironment() {
+  using Environment = std::unique_ptr<wchar_t, decltype(&FreeEnvironmentStringsW)>;
+  const Environment inherited(GetEnvironmentStringsW(), FreeEnvironmentStringsW);
+  if (!inherited)
+    shellError("Read command environment");
+
+  // Limit UTF-8 diagnostics to the WSL launcher. Linux output is already UTF-8.
+  const std::wstring_view setting = L"WSL_UTF8=1";
+  std::vector<wchar_t> environment;
+  auto append = [&](std::wstring_view entry) {
+    environment.insert(environment.end(), entry.begin(), entry.end());
+    environment.push_back(L'\0');
+  };
+  bool added = false;
+  for (const wchar_t *entry = inherited.get(); *entry;) {
+    const std::wstring_view value(entry);
+    entry += value.size() + 1;
+    const int order = _wcsnicmp(value.data(), setting.data(), 9);
+    if (!added && order >= 0) {
+      append(setting);
+      added = true;
+    }
+    if (order != 0)
+      append(value);
+  }
+  if (!added)
+    append(setting);
+  environment.push_back(L'\0');
+  return environment;
 }
 
 std::wstring_view trim(std::wstring_view text) {
@@ -377,7 +432,8 @@ static int runConsoleCommand(const std::string &command, const std::filesystem::
                                      &inheritedInput, sizeof(inheritedInput), nullptr, nullptr))
         shellError("Set terminal command input handle");
     }
-    auto process = startCommand(wideCommand, directory, false, startup, !interactive, 0, job.get());
+    auto process = startCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wideCommand),
+                                directory, startup, !interactive, 0, job.get());
 
     if (interactive) {
       inputThread = std::jthread([&](std::stop_token stop) {
@@ -489,6 +545,21 @@ int runWindowsColorCommand(const std::string &command, const std::filesystem::pa
   return status;
 }
 
+int runWindowsWslBash(std::string_view command, const std::filesystem::path &directory,
+                      const std::atomic<bool> &interrupted,
+                      const std::function<void(std::string_view)> &output) {
+  const auto executable = systemExecutable(L"wsl.exe");
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(executable, error)) {
+    output("WSL is unavailable. Install WSL and a Linux distribution to use sh --wsl.\r\n");
+    return 127;
+  }
+  const auto script = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
+  auto environment = wslEnvironment();
+  return runCommand(executable, L"wsl.exe --exec /bin/bash -c " + quoteWindowsArgument(script),
+                    directory, interrupted, output, environment.data());
+}
+
 int runWindowsShell(const std::string &command, std::filesystem::path &directory,
                     const std::atomic<bool> &interrupted,
                     const std::function<void(std::string_view)> &output) {
@@ -496,13 +567,15 @@ int runWindowsShell(const std::string &command, std::filesystem::path &directory
       std::u8string(command.begin(), command.end())).native();
   const auto path = directoryArgument(wideCommand);
   if (path.empty())
-    return runCommand(wideCommand, directory, false, interrupted, output);
+    return runCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wideCommand),
+                      directory, interrupted, output);
 
   // Let cmd resolve quotes, environment variables and drive changes. Read
   // the resulting path in UTF-16 so it survives non-ASCII directory names.
   std::string bytes;
   const auto change = L"cd /d " + std::wstring(path) + L" && cd";
-  const int status = runCommand(change, directory, true, interrupted,
+  const int status = runCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(change, true),
+                                directory, interrupted,
       [&bytes](std::string_view chunk) { bytes.append(chunk); });
   std::wstring response(bytes.size() / sizeof(wchar_t), L'\0');
   if (!response.empty())

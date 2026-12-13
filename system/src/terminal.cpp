@@ -4008,6 +4008,15 @@ void Terminal::drawLsCInput(mxApp &app, const SDL_Rect &viewport, int y, int lin
 
 int Terminal::runLsCShell(const std::string &command) {
   auto directory = lsCWorkingDirectory;
+  if (command == "--wsl" || command.starts_with("--wsl ") || command.starts_with("--wsl\t")) {
+    const auto start = command.find_first_not_of(" \t", 5);
+    if (start == std::string::npos) {
+      appendLsCOutput("Usage: sh --wsl <Bash command>\r\n");
+      return 2;
+    }
+    return runWindowsWslBash(std::string_view(command).substr(start), directory, evaluationInterrupted,
+        [this](std::string_view output) { appendLsCOutput(output); });
+  }
   if (command == "--color" || command.starts_with("--color ") || command.starts_with("--color\t")) {
     const auto start = command.find_first_not_of(" \t", 7);
     if (start == std::string::npos) {
@@ -4302,6 +4311,7 @@ void Terminal::submitLsCLine(const std::string &line) {
                   ":reset          start a fresh session\r\n"
                   ":cancel         discard incomplete input\r\n"
                   "sh --color CMD  run a command with Windows console colors\r\n"
+                  "sh --wsl CMD    run a Bash command in the default WSL distribution\r\n"
                   "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"

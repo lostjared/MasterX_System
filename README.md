@@ -154,6 +154,14 @@ when attached to a console. For example, `sh --color powershell -NoProfile
 -Command "Write-Host 'Color test' -ForegroundColor Magenta"` displays the
 message in magenta.
 
+Use `sh --wsl <command>` to run one Bash command in the default WSL
+distribution. It starts in the tab's working directory as mapped by WSL.
+Bash handles the quotes, pipes, and redirects. For example, run
+`sh --wsl grep --color=always -n 'MasterX' README.md | head -n 5`.
+The command runs with standard input closed and changes to its working
+directory apply to that invocation. In ls-C, use
+`cstd_shell("--wsl pwd")` to run a Bash command and retrieve its exit status.
+
 Use `sh vim` or `sh edit` to open an installed editor inside mXTerm. Pass a
 filename to open or create it in the tab's working directory, for example
 `sh vim notes.txt` or `sh edit "my notes.txt"`. Use the editor's normal keyboard
