@@ -211,6 +211,8 @@ void Button::draw(mxApp &app) {
   if (app.font) {
     SDL_Surface *surface =
         mx::blendedText(app.font, text.c_str(), textColor);
+    if (!surface)
+      return;
     SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, surface);
 
     int text_width = surface->w;

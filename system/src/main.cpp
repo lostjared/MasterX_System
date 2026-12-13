@@ -222,6 +222,10 @@ void eventProc() {
   while (SDL_PollEvent(&e))
     handleEvent(e);
 #endif
+#ifdef _WIN32
+  if (p_app->active)
+    p_app->scriptDesktop.process(*p_app, static_cast<mx::Dimension &>(*(*screens)[ID_DIM]));
+#endif
   draw(*p_app);
 }
 

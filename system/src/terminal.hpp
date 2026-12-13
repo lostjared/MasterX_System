@@ -321,6 +321,7 @@ private:
 #endif
 #ifdef _WIN32
   std::unique_ptr<Interpreter> interpreter;
+  LsCDesktop &lsCDesktop;
   std::filesystem::path lsCWorkingDirectory;
   bool lsCDirectoryChanged = false;
   std::string pendingSource;

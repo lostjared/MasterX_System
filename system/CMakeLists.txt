@@ -40,7 +40,7 @@ if(WIN32)
   set_target_properties(MasterX PROPERTIES WIN32_EXECUTABLE TRUE)
   target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
   target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser ole32 uuid)
-  target_sources(MasterX PRIVATE src/windows_shell.cpp windows/MasterX.rc)
+  target_sources(MasterX PRIVATE src/windows_shell.cpp src/ls_c_desktop.cpp windows/MasterX.rc)
   set_source_files_properties(windows/MasterX.rc PROPERTIES
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/windows/MasterX.ico")
   target_include_directories(MasterX PRIVATE
@@ -101,6 +101,9 @@ if(WIN32)
   else()
     message(WARNING "Set MASTERX_LSC_EXAMPLES_DIR to the MXParser examples directory to install the ls-c examples.")
   endif()
+  install(DIRECTORY examples/masterx DESTINATION examples FILES_MATCHING PATTERN "*.c")
+  install(FILES examples/masterx/masterx-desktop.c DESTINATION examples)
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../MasterX_API.md" DESTINATION .)
   add_custom_command(TARGET MasterX POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:MasterX>/assets"

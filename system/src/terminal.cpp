@@ -463,7 +463,11 @@ bool Terminal::handleRawKeyEvent(mxApp &app, SDL_Event &e) {
   return false;
 }
 
-Terminal::Terminal(mxApp &app) : Window(app) {
+Terminal::Terminal(mxApp &app) : Window(app)
+#ifdef _WIN32
+    , lsCDesktop(app.scriptDesktop)
+#endif
+{
   active = true;
   std::vector<std::string> col =
       app.config.splitByComma(app.config.itemAtKey("terminal", "color").value);
@@ -3999,6 +4003,17 @@ void Terminal::configureLsCInterpreter(Interpreter &session) {
     return ExecutionValue{static_cast<int64_t>(runLsCShell(args.at(0).string()))};
   }));
   session.submit("int cstd_shell(const char *command);");
+  lsCDesktop.bind(session, evaluationInterrupted);
+  session.register_function("mx_ui_wait", NativeCallback([this](const auto &args) {
+    const int duration = args.at(0).template as<int>();
+    if (duration < 0)
+      throw std::runtime_error("mx_ui_wait expects a nonnegative duration in milliseconds");
+    std::unique_lock lock(inputMutex);
+    inputCondition.wait_for(lock, std::chrono::milliseconds(duration),
+                            [this] { return evaluationInterrupted.load(); });
+    return ExecutionValue{std::monostate{}};
+  }));
+  session.submit("void mx_ui_wait(int milliseconds);");
 }
 
 void Terminal::updateLsCPrompt() {
@@ -4304,6 +4319,7 @@ void Terminal::submitLsCLine(const std::string &line) {
                   "sh command      run a Windows shell command\r\n"
                   "sh vim file     open Vim, or use sh edit for Windows Edit\r\n"
                   "run(\"script.c\", \"arg\");    run an ls-c script with optional string arguments\r\n"
+                  "mx_dimension_create, mx_window_create, mx_label_create, mx_button_create\r\n"
                   "Press Enter on a blank line to submit multiline input.\r\n");
     return;
   }
