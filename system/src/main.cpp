@@ -433,6 +433,11 @@ int main(int argc, char **argv) {
   mx::mxApp app;
   p_app = &app;
 
+#ifdef _WIN32
+  // Keep the desktop visible behind graphics windows opened by ls-c scripts.
+  SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+#endif
+
 #ifdef MASTERX_SDL3
   if (!SDL_Init(SDL_INIT_VIDEO)) {
 #else

@@ -1,7 +1,48 @@
 #include "window.hpp"
 #include "matrix.hpp"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <shobjidl.h>
+#ifndef MASTERX_SDL3
+#include <SDL_syswm.h>
+#endif
+#endif
+
 namespace mx {
+
+#ifdef _WIN32
+namespace {
+
+void updateTaskbarFullscreen(SDL_Window *window, bool fullscreen) {
+#ifdef MASTERX_SDL3
+  const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+      SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+#else
+  SDL_SysWMinfo info{};
+  SDL_VERSION(&info.version);
+  const auto hwnd = SDL_GetWindowWMInfo(window, &info) ? info.info.win.window : nullptr;
+#endif
+  if (!hwnd)
+    return;
+
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(com) && com != RPC_E_CHANGED_MODE)
+    return;
+
+  ITaskbarList2 *taskbar = nullptr;
+  if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
+                                 IID_PPV_ARGS(&taskbar)))) {
+    if (SUCCEEDED(taskbar->HrInit()))
+      taskbar->MarkFullscreenWindow(hwnd, fullscreen ? TRUE : FALSE);
+    taskbar->Release();
+  }
+  if (SUCCEEDED(com))
+    CoUninitialize();
+}
+
+} // namespace
+#endif
 
 void mxApp::resize(int w, int h) {
   if (w == width && h == height)
@@ -129,12 +170,56 @@ void mxApp::release() {
 void mxApp::shutdown() { active = false; }
 
 void mxApp::set_fullscreen(SDL_Window *window, bool fullscreen) {
+#if defined(_WIN32)
+  if (fullscreen == full)
+    return;
+
 #ifdef MASTERX_SDL3
+  constexpr bool windowed = true, borderless = false;
+#else
+  constexpr SDL_bool windowed = SDL_TRUE, borderless = SDL_FALSE;
+#endif
+  if (fullscreen) {
+    SDL_Rect display{};
+#ifdef MASTERX_SDL3
+    const bool haveDisplay = SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &display);
+#else
+    const bool haveDisplay = SDL_GetDisplayBounds(SDL_GetWindowDisplayIndex(window), &display) == 0;
+#endif
+    if (!haveDisplay || display.h <= 1) {
+      system_err << "Could not locate the fullscreen display: " << SDL_GetError() << '\n';
+      return;
+    }
+
+    windowedMaximized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
+    if (windowedMaximized) {
+      SDL_RestoreWindow(window);
+#ifdef MASTERX_SDL3
+      SDL_SyncWindow(window);
+#endif
+    }
+    SDL_GetWindowPosition(window, &windowedBounds.x, &windowedBounds.y);
+    SDL_GetWindowSize(window, &windowedBounds.w, &windowedBounds.h);
+    SDL_SetWindowBordered(window, borderless);
+    SDL_SetWindowResizable(window, borderless);
+    SDL_SetWindowPosition(window, display.x, display.y);
+    // An exact monitor-sized OpenGL window can be promoted to exclusive
+    // presentation by the driver. Leave one row for desktop composition.
+    SDL_SetWindowSize(window, display.w, display.h - 1);
+  } else {
+    SDL_SetWindowBordered(window, windowed);
+    SDL_SetWindowResizable(window, windowed);
+    SDL_SetWindowSize(window, windowedBounds.w, windowedBounds.h);
+    SDL_SetWindowPosition(window, windowedBounds.x, windowedBounds.y);
+    if (windowedMaximized)
+      SDL_MaximizeWindow(window);
+  }
+  updateTaskbarFullscreen(window, fullscreen);
+#elif defined(MASTERX_SDL3)
   SDL_SetWindowFullscreen(window, fullscreen);
 #else
   if (fullscreen) {
 #ifdef __EMSCRIPTEN__
-    // Browser fullscreen works more reliably as desktop fullscreen.
     SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
 #else
     SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN);

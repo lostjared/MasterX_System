@@ -39,7 +39,7 @@ if(WIN32)
   find_package(MXParser CONFIG REQUIRED)
   set_target_properties(MasterX PROPERTIES WIN32_EXECUTABLE TRUE)
   target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
-  target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser)
+  target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser ole32 uuid)
   target_sources(MasterX PRIVATE src/windows_shell.cpp windows/MasterX.rc)
   set_source_files_properties(windows/MasterX.rc PROPERTIES
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/windows/MasterX.ico")

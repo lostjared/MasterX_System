@@ -37,6 +37,10 @@ struct mxApp {
   void set_fullscreen(SDL_Window *window, bool fullscreen);
   void shutdown();
   bool full = false;
+#ifdef _WIN32
+  SDL_Rect windowedBounds{};
+  bool windowedMaximized = false;
+#endif
   void font_printText(TTF_Font *fnt, int x, int y, const std::string &text,
                       const SDL_Color col);
   void font_printText_Solid(TTF_Font *fnt, int x, int y,
