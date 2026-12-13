@@ -3478,6 +3478,17 @@ void Terminal::processCommand(mxApp &app, std::string command) {
 #endif
 
 #if defined(_WIN32)
+  const auto first = command.find_first_not_of(" \t\r\n");
+  if (first != std::string::npos) {
+    const auto name = std::string_view(command).substr(
+        first, command.find_last_not_of(" \t\r\n") - first + 1);
+    if (name == "clear" || name == "cls" || name == ":clear") {
+      clearSelection();
+      applyAnsiData("\x1b[2J");
+      resetCursorBlink();
+      return;
+    }
+  }
   if (ansiCursorCol > 0)
     applyAnsiData("\r\n");
   applyAnsiData(prompt + command + "\r\n");
@@ -3528,20 +3539,16 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     print(command + "\nMasterX System written by Jared Bruni\n(C) 2026 "
                     "LostSideDead Software.\nhttps://lostsidedead.biz\n");
     command.clear();
+#ifndef _WIN32
   } else if (words.size() == 1 && words[0] == prefix + "clear") {
     orig_text = "";
-#ifndef _WIN32
     sendCommand("\n");
-#endif
     print("");
     scroll();
 #ifdef FOR_WASM
     clear = true;
 #endif
-#ifndef _WIN32
     print("");
-#else
-    command.clear();
 #endif
   }
 
@@ -4149,14 +4156,14 @@ void Terminal::resetLsCInterpreter() {
   }
 }
 
-void Terminal::startLsCEvaluation(std::string source) {
+void Terminal::startLsCEvaluation(std::string source, bool shellCommand) {
   if (!evaluationThread.joinable())
     evaluationThread = std::thread(&Terminal::runLsCEvaluations, this);
   {
     std::lock_guard<std::mutex> lock(inputMutex);
     evaluationInterrupted = false;
     evaluationRunning = true;
-    evaluationSource = std::move(source);
+    pendingEvaluation = LsCEvaluation{std::move(source), shellCommand};
   }
   inputCondition.notify_one();
 }
@@ -4165,16 +4172,20 @@ void Terminal::runLsCEvaluations() {
   for (;;) {
     std::unique_lock<std::mutex> lock(inputMutex);
     inputCondition.wait(lock, [this] {
-      return evaluationSource.has_value() || !active;
+      return pendingEvaluation.has_value() || !active;
     });
     if (!active)
       return;
-    auto source = std::move(*evaluationSource);
-    evaluationSource.reset();
+    auto evaluation = std::move(*pendingEvaluation);
+    pendingEvaluation.reset();
     lock.unlock();
 
     try {
-      if (auto value = interpreter->submit(source))
+      if (evaluation.shellCommand) {
+        const int status = runLsCShell(evaluation.source);
+        if (status != 0)
+          appendLsCOutput(std::to_string(status) + '\n');
+      } else if (auto value = interpreter->submit(evaluation.source))
         appendLsCOutput(*value + '\n');
     } catch (const std::exception &error) {
       if (!evaluationInterrupted)
@@ -4287,12 +4298,20 @@ void Terminal::submitLsCLine(const std::string &line) {
     applyAnsiData(":quit / exit()  close the REPL\r\n"
                   ":reset          start a fresh session\r\n"
                   ":cancel         discard incomplete input\r\n"
+                  "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"
-                  "cstd_shell(\"command\");   run a Windows shell command\r\n"
-                  "cstd_shell(\"vim file\");  open Vim, or use edit for Windows Edit\r\n"
+                  "sh command      run a Windows shell command\r\n"
+                  "sh vim file     open Vim, or use sh edit for Windows Edit\r\n"
                   "run(\"script.c\", \"arg\");    run an ls-c script with optional string arguments\r\n"
                   "Press Enter on a blank line to submit multiline input.\r\n");
+    return;
+  }
+
+  if (pendingSource.empty() &&
+      (command.starts_with("sh ") || command.starts_with("sh\t"))) {
+    const auto shellStart = command.find_first_not_of(" \t", 2);
+    startLsCEvaluation(line.substr(first + shellStart), true);
     return;
   }
 

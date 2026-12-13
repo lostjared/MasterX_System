@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(mxvm LANGUAGES C CXX VERSION 1.1.0)
 
+if(MINGW)
+    cmake_minimum_required(VERSION 3.21)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -139,13 +143,26 @@ add_subdirectory(src/html_gen)
 add_subdirectory(src/frontend)
 #add_subdirectory(tests)
 include(GNUInstallDirs)
+if(MINGW)
+    set(mxvm_runtime_install RUNTIME_DEPENDENCY_SET mxvm_runtime)
+endif()
 install(TARGETS mxvm
     EXPORT mxvmTargets
+    ${mxvm_runtime_install}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
+if(MINGW)
+    get_filename_component(mingw_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    install(RUNTIME_DEPENDENCY_SET mxvm_runtime
+        DIRECTORIES "${mingw_bin_dir}"
+        PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-"
+        POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )

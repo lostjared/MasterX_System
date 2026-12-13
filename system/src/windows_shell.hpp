@@ -11,6 +11,8 @@
 #include <utility>
 
 namespace mx {
+void addBundledBinToPath(const std::filesystem::path &executableDirectory);
+
 class WindowsShellTerminal {
 public:
   void write(std::string_view bytes);

@@ -1587,7 +1587,7 @@ namespace mxvm {
         std::string msys2prefix;
 #ifdef _WIN32
         const char *msys2env = std::getenv("MSYSTEM_PREFIX");
-        if (msys2env != nullptr) {
+        if (msys2env != nullptr && !std::filesystem::path(include_path).is_absolute()) {
             msys2prefix = msys2env;
             size_t pos = msys2prefix.find("/msys64/");
             if (pos != std::string::npos) {

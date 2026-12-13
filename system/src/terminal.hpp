@@ -327,7 +327,11 @@ private:
   std::unordered_set<std::string> importedModuleNames;
   std::vector<std::pair<std::string, std::string>> importedModules;
   std::thread evaluationThread;
-  std::optional<std::string> evaluationSource;
+  struct LsCEvaluation {
+    std::string source;
+    bool shellCommand;
+  };
+  std::optional<LsCEvaluation> pendingEvaluation;
   std::atomic<bool> evaluationRunning{false};
   std::atomic<bool> evaluationInterrupted{false};
   std::deque<unsigned char> consoleInput;
@@ -348,7 +352,7 @@ private:
   int runLsCScript(const std::vector<std::string> &arguments);
   void resetLsCInterpreter();
   void submitLsCLine(const std::string &line);
-  void startLsCEvaluation(std::string source);
+  void startLsCEvaluation(std::string source, bool shellCommand = false);
   void runLsCEvaluations();
   int readLsCInput();
   void submitLsCInput();

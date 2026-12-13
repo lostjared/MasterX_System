@@ -1,6 +1,7 @@
 #include "windows_shell.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -205,6 +206,27 @@ std::wstring_view directoryArgument(std::wstring_view command) {
   return quoted ? std::wstring_view{} : command;
 }
 } // namespace
+
+void addBundledBinToPath(const std::filesystem::path &executableDirectory) {
+  if (executableDirectory.empty())
+    return;
+  const auto bin = executableDirectory / L"bin";
+  std::error_code error;
+  if (!std::filesystem::is_directory(bin, error))
+    return;
+
+  wchar_t *existingPath = nullptr;
+  size_t existingSize = 0;
+  if (_wdupenv_s(&existingPath, &existingSize, L"PATH") != 0)
+    return;
+  const std::unique_ptr<wchar_t, decltype(&std::free)> previousPath(existingPath, std::free);
+  auto path = bin.native();
+  if (existingSize > 1) {
+    path += L';';
+    path += previousPath.get();
+  }
+  _wputenv_s(L"PATH", path.c_str());
+}
 
 void WindowsShellTerminal::write(std::string_view bytes) {
   {

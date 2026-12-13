@@ -40,6 +40,15 @@ if(WIN32)
   target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
   target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser)
   target_sources(MasterX PRIVATE src/windows_shell.cpp)
+
+  foreach(module IN ITEMS cstd mxvk graphics)
+    if((NOT EXISTS "${MASTERX_MXPARSER_ROOT}/bin/${module}.dll" AND
+        NOT EXISTS "${MASTERX_MXPARSER_ROOT}/bin/ls-${module}.dll") OR
+       NOT EXISTS "${MASTERX_MXPARSER_ROOT}/share/ls-c/${module}.ls-h")
+      message(FATAL_ERROR
+        "The MXParser install at ${MASTERX_MXPARSER_ROOT} must include the ${module} module DLL and ${module}.ls-h.")
+    endif()
+  endforeach()
   file(GLOB mxparser_modules CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
     "${MASTERX_MXPARSER_ROOT}/bin/*.dll"
     "${MASTERX_MXPARSER_ROOT}/share/ls-c/*.ls-h"
@@ -47,15 +56,45 @@ if(WIN32)
   if(NOT MASTERX_USE_SDL2)
     list(FILTER mxparser_modules EXCLUDE REGEX "/SDL3(_ttf)?\\.dll$")
   endif()
-  if(mxparser_modules)
-    add_custom_target(MasterXModules
-      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MasterX>/modules"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${mxparser_modules} "$<TARGET_FILE_DIR:MasterX>/modules"
-      VERBATIM
+  add_custom_target(MasterXModules
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MasterX>/modules"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${mxparser_modules} "$<TARGET_FILE_DIR:MasterX>/modules"
+    VERBATIM
+  )
+  add_dependencies(MasterX MasterXModules)
+  install(FILES ${mxparser_modules} DESTINATION modules)
+
+  # MXVK looks for its default shaders and font beside the host executable.
+  install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/data" DESTINATION . OPTIONAL)
+
+  set(mxparser_examples "${MASTERX_MXPARSER_ROOT}/share/ls-c/examples")
+  if(NOT IS_DIRECTORY "${mxparser_examples}")
+    get_filename_component(mxparser_examples
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/examples" ABSOLUTE)
+  endif()
+  set(MASTERX_LSC_EXAMPLES_DIR "${mxparser_examples}" CACHE PATH "Path to the ls-c examples")
+  if(IS_DIRECTORY "${MASTERX_LSC_EXAMPLES_DIR}")
+    install(DIRECTORY "${MASTERX_LSC_EXAMPLES_DIR}/" DESTINATION examples
+      FILES_MATCHING
+      PATTERN "*.c"
+      PATTERN "*.ls-h"
+      PATTERN "*.md"
+      PATTERN "*.bmp"
+      PATTERN "*.png"
+      PATTERN "*.ttf"
+      PATTERN "*.spv"
+      PATTERN "*.obj"
+      PATTERN "*.txt"
+      PATTERN "*.vert"
+      PATTERN "*.frag"
+      PATTERN "CMakeLists.txt" EXCLUDE
+      PATTERN "module.ls-h" EXCLUDE
     )
-    add_dependencies(MasterX MasterXModules)
-    install(FILES ${mxparser_modules} DESTINATION modules)
+    install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/darkside"
+      DESTINATION examples/mxvk OPTIONAL)
+  else()
+    message(WARNING "Set MASTERX_LSC_EXAMPLES_DIR to the MXParser examples directory to install the ls-c examples.")
   endif()
   add_custom_command(TARGET MasterX POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -69,6 +108,10 @@ if(WIN32)
     POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
     RUNTIME DESTINATION .
   )
+  if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+    include(InstallRequiredSystemLibraries)
+  endif()
   install(DIRECTORY assets DESTINATION .)
 else()
   find_package(OpenGL REQUIRED COMPONENTS GLES2)

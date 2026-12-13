@@ -24,6 +24,7 @@
 #include <mutex>
 #include <vector>
 #ifdef _WIN32
+#include "windows_shell.hpp"
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -319,6 +320,11 @@ void quit() {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  const auto executableDir = mx::executableDirectory();
+  mx::addBundledBinToPath(std::u8string(executableDir.begin(), executableDir.end()));
+#endif
+
   Argz<std::string> argz(argc, argv);
   argz.addOptionSingleValue('p', "path to assets")
       .addOptionDoubleValue('P', "path", "path to assets")
@@ -400,9 +406,8 @@ int main(int argc, char **argv) {
     cur_path = path;
   } else {
 #if defined(_WIN32)
-    const auto base = mx::executableDirectory();
-    if (!base.empty())
-      cur_path = base + "assets";
+    if (!executableDir.empty())
+      cur_path = executableDir + "assets";
 #elif !defined(FOR_WASM)
     argz.help(std::cout);
     std::cout.flush();

@@ -72,9 +72,14 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
 struct Args {
     std::string source_file;
     std::string output_file;
+#ifdef _WIN32
+    std::string module_path = MXVM_MODULE_PATH;
+    std::string include_path = MXVM_MODULE_INCLUDE_PATH;
+#else
     std::string module_path = "/usr/local/lib";
-    std::string object_path = ".";
     std::string include_path = "/usr/local/include/mxvm/modules";
+#endif
+    std::string object_path = ".";
     vm_action action = vm_action::null_action;
     vm_target target = vm_target::x86_64_linux;
     std::vector<std::string> argv;

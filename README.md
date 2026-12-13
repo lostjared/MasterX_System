@@ -44,24 +44,52 @@ Windows terminal links the MXParser and MXLex static libraries into MasterX
 and runs a separate interpreter in each tab. Use an x64 Release installation
 of MXParser and MXLex built with the same MSVC toolchain. MXParser must provide
 `Interpreter::set_console_io` and `Interpreter::register_variadic_function`.
+Build and install MXParser's `cstd`, `mxvk`, and `graphics` modules in that SDK.
 By default CMake looks
 for the sibling `MXParser/build_release/install` directory.
 
-From the repository root, set the two installation paths and run:
+From the repository root, set the paths and run:
 
 ```powershell
 $vcpkgRoot = "C:\vcpkg"
 $mxparserRoot = "C:\acmx\MXParser\build_release\install"
+$installRoot = "C:\acmx\masterx"
 & "$vcpkgRoot\vcpkg.exe" install sdl3:x64-windows sdl3-ttf:x64-windows libpng:x64-windows libffi:x64-windows
-cmake -S system -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DMASTERX_MXPARSER_ROOT=$mxparserRoot"
+cmake -S system -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DMASTERX_MXPARSER_ROOT=$mxparserRoot" "-DCMAKE_INSTALL_PREFIX=$installRoot"
 cmake --build build --config Release
-cmake --install build --config Release --prefix build/sdl3-release
+cmake --install build --config Release
 ```
 
-Launch `build\sdl3-release\MasterX.exe`. Keep the DLLs, `assets`, and `modules` folder
-beside the executable when moving the app. Another PC may need the x64
-Microsoft Visual C++ Redistributable. Pass `--terminal` to skip the intro or
-`--path <directory>` to use a different assets folder or its parent.
+Build the bundled MXVM and its SDL2 module with an x64 MinGW-w64 toolchain.
+Put its `bin` directory on `PATH` and run the following commands in the same
+PowerShell session.
+
+```powershell
+& "$vcpkgRoot\vcpkg.exe" install dlfcn-win32:x64-mingw-static sdl2:x64-mingw-static sdl2-ttf:x64-mingw-static
+cmake -S compiler/MXVM -B build/mxvm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-mingw-static "-DCMAKE_INSTALL_PREFIX=$installRoot" -DWITH_SDL=ON
+cmake --build build/mxvm --config Release
+cmake --install build/mxvm --config Release
+```
+
+MXVM installs `mxvmc.exe`, `mxx.exe`, and `mxvm-html.exe` under `$installRoot\bin`.
+The VM uses the configured install prefix to find its modules. Import `sdl`
+from MXVM bytecode with `section module { sdl }`.
+MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
+In mXTerm, run `sh where mxvmc` to check which executable it finds.
+
+Launch `C:\acmx\masterx\MasterX.exe`. To move the app to another x64 Windows PC,
+copy the entire install folder. It includes the ls-c module DLLs, their
+declarations and SDK dependencies in `modules`, and the Visual C++ runtime
+DLLs beside `MasterX.exe`. MXVK graphics examples require a Vulkan-capable
+graphics driver. Pass `--terminal` to skip the intro or `--path <directory>`
+to use a different assets folder or its parent.
+
+The ls-c scripts and their assets are installed under `examples`. CMake uses
+the SDK's `share/ls-c/examples` folder if available, then the sibling
+`MXParser/examples` checkout. Set `MASTERX_LSC_EXAMPLES_DIR` to select another
+examples directory. Run a graphics example from mXTerm with
+`sh cd /d C:\acmx\masterx\examples\graphics`, then `using graphics;` and
+`run("tetris.c");`.
 
 Native builds use SDL3 by default. The existing WebAssembly and Flatpak
 recipes use SDL2 for compatibility with their toolchains. Desktop builds can
@@ -69,8 +97,8 @@ select that backend with `-DMASTERX_USE_SDL2=ON`.
 
 Enter `:help` for REPL commands, `1 + 2` to evaluate an expression, or
 `printf("%d\n", 10);` to write to the terminal. After a multiline definition,
-press Enter on a blank line to submit it. MasterX terminal commands use a
-colon, for example `:edit filename` and `:clear`.
+press Enter on a blank line to submit it. Use `:edit filename` to open the
+editor, or type `clear`, `cls`, or `:clear` to clear the terminal display.
 
 In the Windows REPL, enter `using cstd;` or `using mxvk;` to import a module
 for the current tab. To use another module, place `name.dll` (or `ls-name.dll`),
@@ -83,17 +111,16 @@ with `scanf`, `fgets`, `getchar`, `getc`, `fgetc`, `fscanf`, or `fread` on `stdi
 Type an input line and press Enter. Press Ctrl+D on an empty line to send EOF,
 or Ctrl+C to interrupt the running code.
 
-Use `cstd_shell("dir");` to run a command through Windows Command Prompt and
-see its output in mXTerm. Assign the result to an `int` to capture the exit
-status. Each tab shows its working directory in the prompt. A standalone
-command such as `cstd_shell("cd ..");` changes that tab's directory. Later
-shell commands start there. Ordinary commands capture output with standard
-input closed.
+Type `sh dir` at the mXTerm prompt to run a command through Windows Command
+Prompt. In ls-c code, use `cstd_shell("dir")` and assign its result to an
+`int` to capture the exit status. Each tab shows its working directory in
+the prompt. A standalone command such as `sh cd ..` changes that tab's
+directory. Later shell commands start there. Ordinary commands capture
+output with standard input closed.
 
-Use `cstd_shell("vim");` or `cstd_shell("edit");` to open an installed editor
-inside mXTerm. Pass a filename to open or create it in the tab's working
-directory, for example `cstd_shell("vim notes.txt");` or
-`cstd_shell("edit \"my notes.txt\"");`. Use the editor's normal keyboard
+Use `sh vim` or `sh edit` to open an installed editor inside mXTerm. Pass a
+filename to open or create it in the tab's working directory, for example
+`sh vim notes.txt` or `sh edit "my notes.txt"`. Use the editor's normal keyboard
 shortcuts to edit, save, and quit. Quitting returns to the REPL.
 
 Use `run("script.c");` to execute an ls-c source file. Relative script paths use
@@ -105,9 +132,6 @@ on success.
 `run("script.c", "--path", "C:/data");` passes the filename as `argv[0]`
 and the extra strings as `argv[1]` and `argv[2]`. Use
 `int main(int argc, char **argv)` to read them in a C program.
-
-To launch the MXParser Tetris example from the embedded Windows REPL, switch
-to its directory, enter `using graphics;`, then enter `run("tetris.c");`.
 
 ## Flatpak Build
 

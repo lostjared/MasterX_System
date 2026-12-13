@@ -7,9 +7,21 @@ endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-pkg_check_modules(SDL2_TTF REQUIRED IMPORTED_TARGET SDL2_ttf)
+if(WIN32)
+    find_package(SDL2 CONFIG REQUIRED)
+    find_package(SDL2_ttf CONFIG REQUIRED)
+    if(TARGET SDL2_ttf::SDL2_ttf)
+        set(mxvm_sdl_ttf SDL2_ttf::SDL2_ttf)
+    else()
+        set(mxvm_sdl_ttf SDL2_ttf::SDL2_ttf-static)
+    endif()
+    set(mxvm_sdl_dependencies SDL2::SDL2 ${mxvm_sdl_ttf})
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+    pkg_check_modules(SDL2_TTF REQUIRED IMPORTED_TARGET SDL2_ttf)
+    set(mxvm_sdl_dependencies PkgConfig::SDL2 PkgConfig::SDL2_TTF)
+endif()
 
 add_library(mxvm_sdl_static STATIC sdl.c)
 add_library(mxvm_sdl SHARED sdl.cpp)
@@ -25,15 +37,13 @@ target_include_directories(mxvm_sdl PRIVATE
 )
 
 target_link_libraries(mxvm_sdl_static PRIVATE 
-    PkgConfig::SDL2 
-    PkgConfig::SDL2_TTF 
+    ${mxvm_sdl_dependencies}
     mxvm
 )
 
 target_link_libraries(mxvm_sdl PRIVATE 
     mxvm_sdl_static
-    PkgConfig::SDL2 
-    PkgConfig::SDL2_TTF 
+    ${mxvm_sdl_dependencies}
     mxvm
 )
 
