@@ -25,6 +25,7 @@ public:
   virtual bool event(mxApp &app, SDL_Event &e) override;
   virtual void stateChanged(bool min, bool max, bool close) {}
   virtual void activate() {}
+  virtual bool interceptClose() { return false; }
   virtual void screenResize(int w, int h) {
     dim_w = w;
     dim_h = h;

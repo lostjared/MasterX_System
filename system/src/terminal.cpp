@@ -4003,7 +4003,7 @@ void Terminal::configureLsCInterpreter(Interpreter &session) {
     return ExecutionValue{static_cast<int64_t>(runLsCShell(args.at(0).string()))};
   }));
   session.submit("int cstd_shell(const char *command);");
-  lsCDesktop.bind(session, evaluationInterrupted);
+  lsCDesktop.bind(session, evaluationInterrupted, lsCWorkingDirectory);
   session.register_function("mx_ui_wait", NativeCallback([this](const auto &args) {
     const int duration = args.at(0).template as<int>();
     if (duration < 0)

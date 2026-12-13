@@ -15,22 +15,15 @@ bool EventHandler::pumpEvent(SDL_Event &e) {
 
   Window *win = currentWindow();
 
-  if (win != nullptr) {
-    if (win->menu.event(app_, e))
-      return true;
-
-    if (win->event(app_, e))
-      return true;
-  }
-
-  if (chk != nullptr && win != nullptr && chk != win) {
-    chk->event(app_, e);
-  }
-
-  if (chk) {
+  if (win && win->menu.event(app_, e))
+    return true;
+  if (chk && chk != win) {
+    if (win)
+      win->menu.hide();
     setFocus(chk);
+    return chk->event(app_, e);
   }
-  return false;
+  return win && win->event(app_, e);
 }
 
 void EventHandler::removeWindow(Window *window) {
@@ -79,7 +72,7 @@ void EventHandler::sendDrawMessage() {
 Window *EventHandler::checkWindowClick(int x, int y) {
   for (auto it = window_stack.rbegin(); it != window_stack.rend(); ++it) {
     Window *window = *it;
-    if (window->isPointInside(x, y)) {
+    if (window->isDraw() && window->isPointInside(x, y)) {
       return window;
     }
   }

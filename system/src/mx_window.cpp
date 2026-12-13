@@ -665,6 +665,8 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     }
 
     if (inCloseButton) {
+      if (interceptClose())
+        return true;
       show(false);
       if (remove_on) {
         destroyWindow();

@@ -65,6 +65,8 @@ int mx_window_create(int dimension, const char *title,
                      int x, int y, int width, int height);
 int mx_window_is_open(int window);
 int mx_window_close(int window);
+int mx_window_focus(int window);
+int mx_window_set_title(int window, const char *title);
 ```
 
 | Function | Behavior and return value |
@@ -75,6 +77,8 @@ int mx_window_close(int window);
 | `mx_window_create` | Creates a visible, resizable window in the specified dimension and returns its handle. Supply a nonempty title. The dimension becomes visible when selected. |
 | `mx_window_is_open` | Returns 1 for an existing window, including a minimized one, and 0 for a closed or missing window. |
 | `mx_window_close` | Closes the window and returns 1. Returns 0 if it was already closed or the handle does not exist. |
+| `mx_window_focus` | Switches to the window's dimension and brings the window forward, restoring it if it was minimized. Returns 0 if the window is gone. |
+| `mx_window_set_title` | Changes the title bar and the name in the desktop menu bar. Returns 0 if the window is gone. |
 
 To restore a workspace when your program ends, check that the program's
 dimension is still active before switching. If the user has already moved
@@ -108,6 +112,93 @@ while (mx_window_is_open(window)) {
     mx_ui_wait(20);
 }
 ```
+
+## TextView
+
+A TextView fills a window's client area and resizes with it. It provides
+multiline editing, a caret and line/column status, mouse and Shift selection,
+scrolling, and Windows clipboard operations. Create one TextView per
+window. Keyboard input follows the focused MasterX window.
+
+```c
+int mx_textview_create(int window);
+int mx_textview_load(int window, int view, const char *path);
+int mx_textview_save(int window, int view, const char *path);
+int mx_textview_set_text(int window, int view, const char *text);
+int mx_textview_get_text(int window, int view, char *text, int capacity);
+int mx_textview_modified(int window, int view);
+int mx_textview_edit(int window, int view, int action);
+```
+
+| Function | Behavior |
+| --- | --- |
+| `mx_textview_create` | Creates an empty TextView and returns its control handle. |
+| `mx_textview_load` | Replaces the buffer with the contents of a UTF-8 file. Returns 1 on success or 0 on a read or format error. It clears the modified flag only on success. |
+| `mx_textview_save` | Writes the buffer to the supplied path. Returns 1 on success or 0 on failure. It clears the modified flag only after the file has been replaced. |
+| `mx_textview_set_text` | Replaces the buffer with a supplied string, moves the caret to the beginning, and marks the text as modified. Returns 1. |
+| `mx_textview_get_text` | Copies the buffer as NUL-terminated UTF-8 with LF line endings. Returns the byte count excluding the terminator, or -1 for a closed window. Supply the output array size as `capacity`. An undersized buffer raises an error. |
+| `mx_textview_modified` | Returns 1 if the buffer has edits since the last load or save. Returns 0 for a clean buffer or a closed window. |
+| `mx_textview_edit` | Applies one of `MX_TEXT_CUT`, `MX_TEXT_COPY`, `MX_TEXT_PASTE`, or `MX_TEXT_SELECT_ALL`. Returns 1. |
+
+Relative file paths are resolved against the mXTerm tab's working
+directory. The file operations support plain UTF-8 files up to 8 MiB.
+TextView preserves an existing UTF-8 BOM, the trailing newline when present,
+and the first line ending style for CRLF and LF files. New documents save
+with CRLF. Saving writes a temporary file beside the destination and
+replaces the destination only after a successful write and flush.
+
+## Menus and document actions
+
+Each window can define its own top-level menus. MasterX displays the menus
+of the focused window at the top of the dimension. Menu items send integer
+actions to the script so document state stays under ls-C control.
+
+```c
+int mx_menu_add(int window, const char *label);
+int mx_menu_item_add(int window, int menu, const char *label,
+                     int action, int shortcut);
+int mx_window_intercept_close(int window, int enabled);
+int mx_dimension_next_action(int dimension, int *window);
+```
+
+- `mx_menu_add` returns a menu handle scoped to the window. Pass that handle
+  to `mx_menu_item_add` with a positive action ID chosen by your script.
+  The item call returns its menu item handle. Pass a lowercase letter such
+  as `'s'` for a Ctrl shortcut, or 0 for a menu-only action.
+- `mx_window_intercept_close(window, 1)` turns the title-bar close button
+  and the built-in window menu's Quit entry into `MX_ACTION_CLOSE`
+  notifications. The script can save, discard, or cancel before it calls
+  `mx_window_close`. Closing through the API is immediate.
+- `mx_dimension_next_action` consumes one pending action and writes the
+  originating window handle to the supplied pointer. Both results are 0
+  when no action is pending. Actions are queued per window in click order.
+
+```c
+int file = mx_menu_add(window, "File");
+mx_menu_item_add(window, file, "Save", 1, 's');
+int origin;
+int action = mx_dimension_next_action(dimension, &origin);
+if (action == 1 && origin == window)
+    mx_textview_save(window, view, "notes.txt");
+```
+
+## File and message dialogs
+
+```c
+int mx_dialog_file(int save, const char *initial, char *path, int capacity);
+int mx_dialog_message(const char *title, const char *message, int confirm);
+```
+
+`mx_dialog_file` opens a Windows Open dialog when `save` is 0, or a Save As
+dialog when it is 1. Set `initial` to an empty string to start in the tab's
+working directory, or pass a starting directory or suggested save path.
+On selection it returns 1 and writes the full UTF-8 path to `path`. On cancel
+it returns 0 and writes an empty string. Supply the output array's size as
+`capacity`. The Save As dialog confirms replacement of existing files.
+
+`mx_dialog_message` displays an informational message when `confirm` is 0.
+With `confirm` set to 1, it returns 1 for Yes, 0 for No, and -1 for Cancel.
+The dialogs are modal to MasterX.
 
 ## Canvases
 
@@ -207,9 +298,18 @@ installs this reference beside `MasterX.exe`.
 | `hello-window.c` | Creates a window and label in the current dimension, then leaves the window open when the script returns. |
 | `masterx-desktop.c` | Creates a dimension with a click counter, updates a label in response to a button, and returns to the previous dimension when closed. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
+| `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
 
 Start Columns from the install directory with
 `run("examples/masterx/columns.c");`. Click the game window if another
 window has focus. Use Left/Right or A/D to move, Down or S for a soft drop,
 Up/W/X to cycle the gems, Z to reverse the cycle, and Space for a hard
 drop. P pauses, R restarts, and Escape closes the game.
+
+Start Notepad with `run("examples/masterx/notepad.c");`. Pass one or more
+paths to open multiple documents immediately, for example
+`run("examples/masterx/notepad.c", "notes.txt", "todo.txt");`.
+Use Ctrl+N for a new document, Ctrl+O to open, Ctrl+S to save, and Ctrl+W to
+close the focused document. Choose **File > Exit Editor** to close Notepad
+and return to the dimension you started from. The example keeps up to
+24 documents open at once.

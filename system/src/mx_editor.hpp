@@ -2,10 +2,14 @@
 #define MX_EDITOR_HPP
 
 #include "window.hpp"
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mx {
+
+enum class TextEditAction { cut = 1, copy, paste, selectAll };
 
 // A small in-process text editor (nano-style) that renders inside a
 // supplied SDL_Rect using the supplied TTF_Font. It is owned by the
@@ -14,7 +18,7 @@ namespace mx {
 // FOR_WASM build.
 class TextEditor {
 public:
-  TextEditor(TTF_Font *font, SDL_Color color);
+  TextEditor(TTF_Font *font, SDL_Color color, bool embedded = false);
   ~TextEditor() = default;
 
   // Open the given file. If it does not exist the editor starts
@@ -27,7 +31,7 @@ public:
 
   // Render the editor inside the given content rectangle (the
   // rectangle below the window's title bar).
-  void draw(mxApp &app, const SDL_Rect &area);
+  void draw(mxApp &app, const SDL_Rect &area, bool focused = true);
 
   // Process a single SDL event. Returns true while the editor is
   // still active. When it returns false the caller should
@@ -37,6 +41,10 @@ public:
   bool isActive() const { return active; }
   bool isModified() const { return modified; }
   const std::string &getFilename() const { return filename; }
+  std::string buffer() const;
+  void setBuffer(std::string_view text, bool dirty);
+  void markSaved() { modified = false; }
+  void edit(TextEditAction action);
 
 private:
   enum class PromptMode {
@@ -48,14 +56,19 @@ private:
 
   TTF_Font *font;
   SDL_Color color;
+  bool embedded;
   std::string filename;
   std::vector<std::string> lines;
   int cursorRow = 0;
-  int cursorCol = 0; // byte offset in line (ASCII assumed)
+  int cursorCol = 0; // UTF-8 byte offset in the line
   int topRow = 0;    // first visible row
   int leftCol = 0;   // first visible column (in characters)
   bool modified = false;
   bool active = true;
+  using Position = std::pair<int, int>;
+  std::optional<Position> selectionAnchor;
+  SDL_Rect editArea{};
+  bool selecting = false;
 
   std::string statusMsg;
   Uint32 statusUntil = 0;
@@ -87,6 +100,11 @@ private:
   void pageUp();
   void pageDown();
   bool saveAs(const std::string &name);
+  bool hasSelection() const;
+  std::pair<Position, Position> selection() const;
+  std::string selectedText() const;
+  bool deleteSelection();
+  bool embeddedEvent(SDL_Event &event);
 
   void renderLine(mxApp &app, const std::string &text, int x, int y);
   void fillRect(mxApp &app, const SDL_Rect &r, Uint8 r8, Uint8 g8, Uint8 b8,

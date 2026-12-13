@@ -139,7 +139,9 @@ The Windows mXTerm REPL and scripts launched with `run()` can create native
 MasterX dimensions, windows, controls, and canvases. From the install
 directory, run `run("examples/masterx/masterx-desktop.c");` for the click
 counter or `run("examples/masterx/columns.c");` to play Columns inside
-MasterX. The [MasterX API reference](MasterX_API.md) covers the functions,
+MasterX. Run `run("examples/masterx/notepad.c");` for a multi-document editor
+with a TextView in each window and menus for the focused document.
+The [MasterX API reference](MasterX_API.md) covers the functions,
 their arguments, and the installed examples.
 
 ## Flatpak Build

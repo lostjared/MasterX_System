@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <deque>
+#include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -14,7 +15,8 @@ struct mxApp;
 
 class LsCDesktop {
 public:
-  void bind(Interpreter &interpreter, const std::atomic<bool> &interrupted);
+  void bind(Interpreter &interpreter, const std::atomic<bool> &interrupted,
+            const std::filesystem::path &workingDirectory);
   void process(mxApp &app, Dimension &desktop);
 
 private:

@@ -4,11 +4,138 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 
 namespace mx {
 
-TextEditor::TextEditor(TTF_Font *f, SDL_Color c) : font(f), color(c) {
+namespace {
+bool continuationByte(char byte) {
+  return (static_cast<unsigned char>(byte) & 0xc0) == 0x80;
+}
+
+int previousCharacter(std::string_view text, int offset) {
+  while (offset > 0 && continuationByte(text[--offset])) {}
+  return offset;
+}
+
+int nextCharacter(std::string_view text, int offset) {
+  while (++offset < static_cast<int>(text.size()) && continuationByte(text[offset])) {}
+  return std::min(offset, static_cast<int>(text.size()));
+}
+
+int cells(std::string_view text) {
+  return static_cast<int>(std::count_if(text.begin(), text.end(), [](char byte) {
+    return !continuationByte(byte);
+  }));
+}
+
+int byteAtCell(std::string_view text, int column) {
+  int byte = 0;
+  while (column-- > 0 && byte < static_cast<int>(text.size()))
+    byte = nextCharacter(text, byte);
+  return byte;
+}
+}
+
+TextEditor::TextEditor(TTF_Font *f, SDL_Color c, bool embedded)
+    : font(f), color(c), embedded(embedded) {
   lines.emplace_back("");
+}
+
+std::string TextEditor::buffer() const {
+  std::string result;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (i)
+      result += '\n';
+    result += lines[i];
+  }
+  return result;
+}
+
+void TextEditor::setBuffer(std::string_view text, bool dirty) {
+  std::vector<std::string> replacement;
+  size_t start = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\n' || text[i] == '\r') {
+      replacement.emplace_back(text.substr(start, i - start));
+      if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
+        ++i;
+      start = i + 1;
+    }
+  }
+  replacement.emplace_back(text.substr(start));
+  lines = std::move(replacement);
+  cursorRow = cursorCol = topRow = leftCol = 0;
+  selectionAnchor.reset();
+  selecting = false;
+  modified = dirty;
+}
+
+bool TextEditor::hasSelection() const {
+  return selectionAnchor && *selectionAnchor != Position{cursorRow, cursorCol};
+}
+
+std::pair<TextEditor::Position, TextEditor::Position> TextEditor::selection() const {
+  const Position cursor{cursorRow, cursorCol};
+  const auto anchor = selectionAnchor.value_or(cursor);
+  return {std::min(anchor, cursor), std::max(anchor, cursor)};
+}
+
+std::string TextEditor::selectedText() const {
+  const auto [start, end] = selection();
+  std::string result;
+  for (int row = start.first; row <= end.first; ++row) {
+    if (row != start.first)
+      result += '\n';
+    const auto from = row == start.first ? start.second : 0;
+    const auto to = row == end.first ? end.second : static_cast<int>(lines[row].size());
+    result.append(lines[row], from, to - from);
+  }
+  return result;
+}
+
+bool TextEditor::deleteSelection() {
+  if (!hasSelection()) {
+    selectionAnchor.reset();
+    return false;
+  }
+  const auto [start, end] = selection();
+  const auto tail = lines[end.first].substr(end.second);
+  lines[start.first].resize(start.second);
+  lines[start.first] += tail;
+  lines.erase(lines.begin() + start.first + 1, lines.begin() + end.first + 1);
+  std::tie(cursorRow, cursorCol) = start;
+  selectionAnchor.reset();
+  modified = true;
+  return true;
+}
+
+void TextEditor::edit(TextEditAction action) {
+  switch (action) {
+  case TextEditAction::selectAll:
+    selectionAnchor = Position{0, 0};
+    cursorRow = static_cast<int>(lines.size()) - 1;
+    cursorCol = static_cast<int>(lines.back().size());
+    break;
+  case TextEditAction::copy:
+  case TextEditAction::cut:
+    if (hasSelection()) {
+      SDL_SetClipboardText(selectedText().c_str());
+      if (action == TextEditAction::cut)
+        deleteSelection();
+    }
+    break;
+  case TextEditAction::paste: {
+    const std::unique_ptr<char, decltype(&SDL_free)> pasted(SDL_GetClipboardText(), SDL_free);
+    if (pasted && *pasted.get()) {
+      deleteSelection();
+      insertString(pasted.get());
+    }
+    break;
+  }
+  }
+  clampCursor();
+  ensureVisible();
 }
 
 bool TextEditor::open(const std::string &fname) {
@@ -78,6 +205,8 @@ void TextEditor::clampCursor() {
     cursorCol = 0;
   if (cursorCol > lineLen)
     cursorCol = lineLen;
+  if (embedded && cursorCol < lineLen && continuationByte(lines[cursorRow][cursorCol]))
+    cursorCol = previousCharacter(lines[cursorRow], cursorCol);
 }
 
 void TextEditor::ensureVisible() {
@@ -85,10 +214,12 @@ void TextEditor::ensureVisible() {
     topRow = cursorRow;
   if (viewRows > 0 && cursorRow >= topRow + viewRows)
     topRow = cursorRow - viewRows + 1;
-  if (cursorCol < leftCol)
-    leftCol = cursorCol;
-  if (viewCols > 0 && cursorCol >= leftCol + viewCols)
-    leftCol = cursorCol - viewCols + 1;
+  const int displayColumn = embedded ? cells(std::string_view(lines[cursorRow]).substr(0, cursorCol))
+                                     : cursorCol;
+  if (displayColumn < leftCol)
+    leftCol = displayColumn;
+  if (viewCols > 0 && displayColumn >= leftCol + viewCols)
+    leftCol = displayColumn - viewCols + 1;
   if (topRow < 0)
     topRow = 0;
   if (leftCol < 0)
@@ -118,8 +249,9 @@ void TextEditor::insertString(const std::string &s) {
 void TextEditor::backspace() {
   clampCursor();
   if (cursorCol > 0) {
-    lines[cursorRow].erase(cursorCol - 1, 1);
-    cursorCol--;
+    const int previous = embedded ? previousCharacter(lines[cursorRow], cursorCol) : cursorCol - 1;
+    lines[cursorRow].erase(previous, cursorCol - previous);
+    cursorCol = previous;
     modified = true;
   } else if (cursorRow > 0) {
     int prevLen = static_cast<int>(lines[cursorRow - 1].size());
@@ -134,7 +266,8 @@ void TextEditor::backspace() {
 void TextEditor::deleteChar() {
   clampCursor();
   if (cursorCol < static_cast<int>(lines[cursorRow].size())) {
-    lines[cursorRow].erase(cursorCol, 1);
+    const int next = embedded ? nextCharacter(lines[cursorRow], cursorCol) : cursorCol + 1;
+    lines[cursorRow].erase(cursorCol, next - cursorCol);
     modified = true;
   } else if (cursorRow + 1 < static_cast<int>(lines.size())) {
     lines[cursorRow] += lines[cursorRow + 1];
@@ -155,7 +288,7 @@ void TextEditor::newline() {
 
 void TextEditor::moveLeft() {
   if (cursorCol > 0) {
-    cursorCol--;
+    cursorCol = embedded ? previousCharacter(lines[cursorRow], cursorCol) : cursorCol - 1;
   } else if (cursorRow > 0) {
     cursorRow--;
     cursorCol = static_cast<int>(lines[cursorRow].size());
@@ -164,7 +297,7 @@ void TextEditor::moveLeft() {
 void TextEditor::moveRight() {
   clampCursor();
   if (cursorCol < static_cast<int>(lines[cursorRow].size())) {
-    cursorCol++;
+    cursorCol = embedded ? nextCharacter(lines[cursorRow], cursorCol) : cursorCol + 1;
   } else if (cursorRow + 1 < static_cast<int>(lines.size())) {
     cursorRow++;
     cursorCol = 0;
@@ -212,7 +345,55 @@ void TextEditor::renderLine(mxApp &app, const std::string &text, int x, int y) {
   SDL_FreeSurface(surf);
 }
 
-void TextEditor::draw(mxApp &app, const SDL_Rect &area) {
+void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
+  if (embedded) {
+    fillRect(app, area, 255, 255, 255, 255);
+    lineH = std::max(1, mx::fontHeight(font));
+    mx::textSize(font, "M", &charW, nullptr);
+    charW = std::max(1, charW);
+    constexpr int margin = 5;
+    const SDL_Rect status{area.x, area.y + area.h - lineH - margin,
+                          area.w, lineH + margin};
+    editArea = {area.x + margin, area.y + margin, std::max(1, area.w - 2 * margin),
+                std::max(1, status.y - area.y - margin)};
+    viewRows = std::max(1, editArea.h / lineH);
+    viewCols = std::max(1, editArea.w / charW);
+    clampCursor();
+    const auto [start, end] = selection();
+
+    SDL_RenderSetClipRect(app.ren, &editArea);
+    for (int index = 0; index < viewRows && topRow + index < static_cast<int>(lines.size()); ++index) {
+      const int row = topRow + index;
+      const auto &source = lines[row];
+      const int y = editArea.y + index * lineH;
+      if (hasSelection() && row >= start.first && row <= end.first) {
+        const int first = row == start.first ? cells(std::string_view(source).substr(0, start.second)) : 0;
+        const int last = row == end.first ? cells(std::string_view(source).substr(0, end.second))
+                                          : cells(source) + 1;
+        const SDL_Rect highlight{editArea.x + (first - leftCol) * charW, y,
+                                 (last - first) * charW, lineH};
+        fillRect(app, highlight, 164, 203, 248, 255);
+      }
+      const int first = byteAtCell(source, leftCol);
+      const int last = byteAtCell(source, leftCol + viewCols + 1);
+      renderLine(app, source.substr(first, last - first), editArea.x, y);
+    }
+    const int column = cells(std::string_view(lines[cursorRow]).substr(0, cursorCol));
+    if (focused && cursorRow >= topRow && cursorRow < topRow + viewRows &&
+        (SDL_GetTicks() / 500) % 2 == 0) {
+      const int x = editArea.x + (column - leftCol) * charW;
+      const int y = editArea.y + (cursorRow - topRow) * lineH;
+      SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
+      SDL_RenderDrawLine(app.ren, x, y, x, y + lineH - 1);
+    }
+    SDL_RenderSetClipRect(app.ren, &area);
+    fillRect(app, status, 235, 235, 235, 255);
+    renderLine(app, "Ln " + std::to_string(cursorRow + 1) + "   Col " +
+                    std::to_string(column + 1) + (modified ? "   Modified" : ""),
+               area.x + margin, status.y + 2);
+    return;
+  }
+
   // Background.
   fillRect(app, area, 0, 0, 0, 220);
 
@@ -326,8 +507,108 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area) {
   }
 }
 
+bool TextEditor::embeddedEvent(SDL_Event &event) {
+  if (event.type == SDL_MOUSEWHEEL) {
+    int x = 0, y = 0;
+#ifdef MASTERX_SDL3
+    x = static_cast<int>(event.wheel.mouse_x);
+    y = static_cast<int>(event.wheel.mouse_y);
+#else
+    mx::getMousePosition(&x, &y);
+#endif
+    const SDL_Point point{x, y};
+    if (!SDL_PointInRect(&point, &editArea))
+      return false;
+    const int step = static_cast<int>(event.wheel.y) *
+        (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -3 : 3);
+    topRow = std::clamp(topRow - step, 0, std::max(0, static_cast<int>(lines.size()) - viewRows));
+    return true;
+  }
+  const bool mouseDown = event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT;
+  const bool mouseUp = event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT;
+  if (mouseDown || (selecting && (event.type == SDL_MOUSEMOTION || mouseUp))) {
+    const bool moving = event.type == SDL_MOUSEMOTION;
+    const SDL_Point point{static_cast<int>(moving ? event.motion.x : event.button.x),
+                          static_cast<int>(moving ? event.motion.y : event.button.y)};
+    if (mouseDown && !SDL_PointInRect(&point, &editArea))
+      return false;
+    if (mouseDown && (SDL_GetModState() & KMOD_SHIFT) && !selectionAnchor)
+      selectionAnchor = Position{cursorRow, cursorCol};
+    cursorRow = std::clamp(topRow + (point.y - editArea.y) / lineH,
+                           0, static_cast<int>(lines.size()) - 1);
+    const int column = std::max(0, leftCol + (point.x - editArea.x + charW / 2) / charW);
+    cursorCol = byteAtCell(lines[cursorRow], column);
+    if (mouseDown && !(SDL_GetModState() & KMOD_SHIFT))
+      selectionAnchor = Position{cursorRow, cursorCol};
+    selecting = !mouseUp;
+    return true;
+  }
+  if (event.type == SDL_TEXTINPUT) {
+    deleteSelection();
+    insertString(event.text.text);
+    ensureVisible();
+    return true;
+  }
+  if (event.type != SDL_KEYDOWN)
+    return false;
+
+  const SDL_Keycode key = mx::eventKey(event);
+  const auto modifiers = mx::eventKeyModifiers(event);
+  const bool ctrl = (modifiers & KMOD_CTRL) != 0;
+  if (ctrl) {
+    switch (key) {
+    case SDLK_a: edit(TextEditAction::selectAll); break;
+    case SDLK_c: edit(TextEditAction::copy); break;
+    case SDLK_v: edit(TextEditAction::paste); break;
+    case SDLK_x: edit(TextEditAction::cut); break;
+    default: break;
+    }
+  }
+  const bool navigation = key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_UP ||
+      key == SDLK_DOWN || key == SDLK_HOME || key == SDLK_END ||
+      key == SDLK_PAGEUP || key == SDLK_PAGEDOWN;
+  if (navigation) {
+    if (modifiers & KMOD_SHIFT) {
+      if (!selectionAnchor)
+        selectionAnchor = Position{cursorRow, cursorCol};
+    } else {
+      selectionAnchor.reset();
+    }
+    switch (key) {
+    case SDLK_LEFT: moveLeft(); break;
+    case SDLK_RIGHT: moveRight(); break;
+    case SDLK_UP: moveUp(); break;
+    case SDLK_DOWN: moveDown(); break;
+    case SDLK_HOME: if (ctrl) cursorRow = 0; cursorCol = 0; break;
+    case SDLK_END:
+      if (ctrl) cursorRow = static_cast<int>(lines.size()) - 1;
+      cursorCol = static_cast<int>(lines[cursorRow].size());
+      break;
+    case SDLK_PAGEUP: pageUp(); break;
+    case SDLK_PAGEDOWN: pageDown(); break;
+    }
+  } else if (!ctrl) {
+    if (key == SDLK_BACKSPACE && !deleteSelection())
+      backspace();
+    else if (key == SDLK_DELETE && !deleteSelection())
+      deleteChar();
+    else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_TAB) {
+      deleteSelection();
+      if (key == SDLK_TAB)
+        insertString("    ");
+      else
+        newline();
+    }
+  }
+  clampCursor();
+  ensureVisible();
+  return true;
+}
+
 bool TextEditor::event(mxApp &app, SDL_Event &e) {
   (void)app;
+  if (embedded)
+    return embeddedEvent(e);
   if (!active)
     return false;
 
