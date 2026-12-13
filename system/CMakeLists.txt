@@ -29,6 +29,7 @@ else()
 endif()
 
 if(WIN32)
+  enable_language(RC)
   find_package(OpenGL REQUIRED)
   get_filename_component(sibling_mxparser
     "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/build_release/install" ABSOLUTE)
@@ -39,7 +40,11 @@ if(WIN32)
   set_target_properties(MasterX PROPERTIES WIN32_EXECUTABLE TRUE)
   target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
   target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser)
-  target_sources(MasterX PRIVATE src/windows_shell.cpp)
+  target_sources(MasterX PRIVATE src/windows_shell.cpp windows/MasterX.rc)
+  set_source_files_properties(windows/MasterX.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/windows/MasterX.ico")
+  target_include_directories(MasterX PRIVATE
+    "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}/windows>")
 
   foreach(module IN ITEMS cstd mxvk graphics)
     if((NOT EXISTS "${MASTERX_MXPARSER_ROOT}/bin/${module}.dll" AND
