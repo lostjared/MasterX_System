@@ -2,6 +2,7 @@
 #include "dimension.hpp"
 #include "loadpng.hpp"
 #include "mx_abstract_control.hpp"
+#include "mx_chrome.hpp"
 #include "mx_menu.hpp"
 #include "mx_system_bar.hpp"
 
@@ -230,34 +231,40 @@ bool Window::isDraw() const {
 void Window::drawMenubar(mxApp &app) {
   SDL_Color lightBlue = {173, 216, 230};
   SDL_Color darkBlue = {0, 0, 139};
+  const SDL_Rect frame{x, y, w, h};
+  const SDL_Color highlight{255, 255, 255, 255}, shadow{150, 150, 150, 255};
+  if (w < 42 || h <= kTitleBarHeight) {
+    minimizeButton = maximizeButton = closeButton = {};
+    drawBevel(app.ren, frame, highlight, shadow);
+    return;
+  }
   const int frameRight = x + w - 1;
-  const int frameBottom = y + h - 1;
 
-  for (int i = 0; i < kTitleBarHeight; ++i) {
+  for (int i = 1; i < kTitleBarHeight; ++i) {
     int red = lightBlue.r + (darkBlue.r - lightBlue.r) * i / kTitleBarHeight;
     int green = lightBlue.g + (darkBlue.g - lightBlue.g) * i / kTitleBarHeight;
     int blue = lightBlue.b + (darkBlue.b - lightBlue.b) * i / kTitleBarHeight;
     SDL_SetRenderDrawColor(app.ren, red, green, blue, 255);
-    SDL_RenderDrawLine(app.ren, x, y + i, frameRight, y + i);
+    SDL_RenderDrawLine(app.ren, x + 1, y + i, frameRight - 1, y + i);
   }
 
   // Windows-style title bar buttons: wide flat rectangles that span
   // the full titlebar height, with a crisp icon always visible.
   // Close=rightmost, Maximize=middle, Minimize=left of those.
-  const int btnW = 46;
-  const int btnH = kTitleBarHeight; // full bar height
   const bool allowMaximizeButton = canResize();
-
-  const int closeBtnX = x + w - btnW;
+  const int btnW = std::min(46, (w - 2) / (allowMaximizeButton ? 3 : 2));
+  const int btnH = kTitleBarHeight - 1;
+  const int btnY = y + 1;
+  const int closeBtnX = frameRight - btnW;
   const int maximizeBtnX = closeBtnX - btnW;
   const int minimizeBtnX =
       allowMaximizeButton ? maximizeBtnX - btnW : closeBtnX - btnW;
 
   // Store hit rects (full height so click targets match visual).
-  minimizeButton = {minimizeBtnX, y, btnW, btnH};
-  maximizeButton = allowMaximizeButton ? SDL_Rect{maximizeBtnX, y, btnW, btnH}
+  minimizeButton = {minimizeBtnX, btnY, btnW, btnH};
+  maximizeButton = allowMaximizeButton ? SDL_Rect{maximizeBtnX, btnY, btnW, btnH}
                                        : SDL_Rect{0, 0, 0, 0};
-  closeButton = {closeBtnX, y, btnW, btnH};
+  closeButton = {closeBtnX, btnY, btnW, btnH};
 
   // Draw one button: optional hover fill, then icon.
   // 'closeStyle': if true, hover fill is red; otherwise light gray.
@@ -334,33 +341,28 @@ void Window::drawMenubar(mxApp &app) {
     SDL_RenderDrawLine(app.ren, cx + 5, cy - 4, cx - 4, cy + 5);
   }
 
-  SDL_SetRenderDrawColor(app.ren, 255, 255, 255, 255);
-  SDL_RenderDrawLine(app.ren, x, y + kTitleBarHeight, frameRight,
-                     y + kTitleBarHeight);
-  SDL_RenderDrawLine(app.ren, x, y, frameRight, y);
-  SDL_RenderDrawLine(app.ren, x, y, x, frameBottom);
+  drawBevel(app.ren, frame, highlight, shadow);
+  if (h > kTitleBarHeight + 1) {
+    SDL_SetRenderDrawColor(app.ren, 225, 225, 225, 255);
+    const SDL_Rect separator{x + 1, y + kTitleBarHeight, w - 2, 1};
+    SDL_RenderFillRect(app.ren, &separator);
+  }
 
-  SDL_SetRenderDrawColor(app.ren, 192, 192, 192, 255);
-  SDL_RenderDrawLine(app.ren, frameRight, y, frameRight, frameBottom);
-  SDL_RenderDrawLine(app.ren, x, frameBottom, frameRight, frameBottom);
-
-  SDL_SetRenderDrawColor(app.ren, 192, 192, 192, 255);
-
-  SDL_RenderDrawLine(app.ren, x + 1, y + kTitleBarHeight + 1, frameRight - 1,
-                     y + kTitleBarHeight + 1);
-  SDL_RenderDrawLine(app.ren, frameRight, y + kTitleBarHeight + 1, frameRight,
-                     frameBottom - 1);
-
-  SDL_SetRenderDrawColor(app.ren, 64, 64, 64, 255);
-  SDL_Surface *surface =
-      mx::blendedText(app.font, title.c_str(), {255, 255, 255});
-  SDL_Texture *texture = SDL_CreateTextureFromSurface(app.ren, surface);
-  int textW = 0, textH = 0;
-  SDL_QueryTexture(texture, nullptr, nullptr, &textW, &textH);
-  SDL_Rect textRect = {x + 25, y + 5, textW, textH};
-  SDL_RenderCopy(app.ren, texture, nullptr, &textRect);
-  SDL_DestroyTexture(texture);
-  SDL_FreeSurface(surface);
+  const int textX = x + 25;
+  const int available = minimizeButton.x - textX - 4;
+  if (available > 0) {
+    if (auto *surface = mx::blendedText(app.font, title.c_str(), {255, 255, 255, 255})) {
+      if (auto *texture = SDL_CreateTextureFromSurface(app.ren, surface)) {
+        const int textW = std::min(surface->w, available);
+        const int textH = std::min(surface->h, btnH);
+        const SDL_Rect source{0, 0, textW, textH};
+        const SDL_Rect textRect{textX, btnY + (btnH - textH) / 2, textW, textH};
+        SDL_RenderCopy(app.ren, texture, &source, &textRect);
+        SDL_DestroyTexture(texture);
+      }
+      SDL_FreeSurface(surface);
+    }
+  }
   int iconWidth = 16;
   int iconHeight = 16;
   int iconX = x + 5;
@@ -423,7 +425,7 @@ int Window::hitTestEdges(int mx, int my) const {
   // Only treat points inside the window frame as resize candidates.
   // This prevents nearby UI (desktop icons, menu items) from being
   // interpreted as edge-resize zones of overlapping windows.
-  if (mx < x || mx > x + w || my < y || my > y + h)
+  if (mx < x || mx >= x + w || my < y || my >= y + h)
     return 0;
   const int b = kResizeBorder;
   SDL_Point p{mx, my};
@@ -553,8 +555,8 @@ bool Window::event(mxApp &app, SDL_Event &e) {
       // maximize()).
       const int screenW = dim_w > 0 ? dim_w : nw;
       const int screenH = dim_h > 0 ? dim_h : nh;
-      const int topLimit = kTitleBarHeight + 1;
-      const int bottomLimit = screenH - 50;
+      const int topLimit = kMenuBarHeight;
+      const int bottomLimit = screenH - kTaskbarHeight;
       if (resizeEdges_ & 1) {
         if (nx < 0) {
           nw += nx;
@@ -600,7 +602,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         x = e.motion.x - dragOffsetX;
         y = e.motion.y - dragOffsetY;
         // Clamp so the title bar never slides under the menu bar.
-        const int topLimit = kTitleBarHeight + 1;
+        const int topLimit = kMenuBarHeight;
         if (y < topLimit)
           y = topLimit;
         return true;
@@ -771,7 +773,7 @@ void Window::minimize(bool m) {
     isMinimizing = true;
     minimized = true;
     minTargetX = 5;
-    minTargetY = systemBar->yPos - 50;
+    minTargetY = systemBar->yPos - kTaskbarHeight;
     minTargetW = 200;
     minTargetH = 5;
     if (isVisible()) {
@@ -805,6 +807,18 @@ void Window::minimize(bool m) {
   stateChanged(m, false, false);
 }
 
+void Window::screenResize(int width, int height) {
+  dim_w = width;
+  dim_h = height;
+  if (maximized) {
+    setRect({0, kMenuBarHeight, width, std::max(1, height - kMenuBarHeight - kTaskbarHeight)});
+    for (auto &child : children) {
+      child->setWindowPos(x, y);
+      child->resizeWindow(w, h);
+    }
+  }
+}
+
 void Window::maximize(bool m) {
   if (m && !canResize()) {
     return;
@@ -816,9 +830,9 @@ void Window::maximize(bool m) {
     oldW = w;
     oldH = h;
     x = 0;
-    y = kTitleBarHeight + 1;
+    y = kMenuBarHeight;
     w = (dim_w > 0) ? dim_w : w;
-    h = (dim_h > 0) ? (dim_h - (kTitleBarHeight + 1 + 50)) : h;
+    h = (dim_h > 0) ? std::max(1, dim_h - kMenuBarHeight - kTaskbarHeight) : h;
     dragging = false;
     changed = true;
   } else if (!m && maximized) {

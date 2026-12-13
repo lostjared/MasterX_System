@@ -422,17 +422,22 @@ void GLContext::fillRect(const SDL_Rect *rect) {
 }
 
 void GLContext::drawRect(const SDL_Rect *rect) {
-  if (!rect)
+  if (!rect || rect->w <= 0 || rect->h <= 0)
     return;
-  // Outline: 4 thin filled rects 1px each.
-  SDL_Rect top{rect->x, rect->y, rect->w, 1};
-  SDL_Rect bottom{rect->x, rect->y + rect->h - 1, rect->w, 1};
-  SDL_Rect left{rect->x, rect->y, 1, rect->h};
-  SDL_Rect right{rect->x + rect->w - 1, rect->y, 1, rect->h};
+  if (rect->w == 1 || rect->h == 1) {
+    fillRect(rect);
+    return;
+  }
+  const SDL_Rect top{rect->x, rect->y, rect->w, 1};
+  const SDL_Rect bottom{rect->x, rect->y + rect->h - 1, rect->w, 1};
+  const SDL_Rect left{rect->x, rect->y + 1, 1, rect->h - 2};
+  const SDL_Rect right{rect->x + rect->w - 1, rect->y + 1, 1, rect->h - 2};
   fillRect(&top);
   fillRect(&bottom);
-  fillRect(&left);
-  fillRect(&right);
+  if (left.h > 0) {
+    fillRect(&left);
+    fillRect(&right);
+  }
 }
 
 void GLContext::drawLine(int x1, int y1, int x2, int y2) {

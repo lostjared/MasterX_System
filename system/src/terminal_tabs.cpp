@@ -1,4 +1,5 @@
 #include "terminal_tabs.hpp"
+#include "mx_chrome.hpp"
 #include "dimension.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
@@ -139,8 +140,8 @@ void TerminalTabs::screenResize(int w, int h) {
   Window::screenResize(w, h);
   SDL_Rect rc;
   Window::getRect(rc);
-  const int topLimit = kTitleBarHeight + 1;
-  const int bottomLimit = h - 50;
+  const int topLimit = kMenuBarHeight;
+  const int bottomLimit = h - kTaskbarHeight;
   const int maxH = std::max(1, bottomLimit - topLimit);
   if (isMaximized()) {
     // Fill the host window (under the menu bar, above the system bar).
@@ -196,10 +197,8 @@ SDL_Rect TerminalTabs::tabBarRect() const {
   // Window's title bar (drawMenubar) is 30px high; tab bar sits
   // flush against its bottom edge. Inset by 1px left/right so the
   // window frame borders (drawn by drawMenubar) remain visible.
-  SDL_Rect bar{rc.x + 1, rc.y + kTitleBarHeight, rc.w - 2, kTabBarH};
-  if (bar.h > rc.h - kTitleBarHeight)
-    bar.h = std::max(0, rc.h - kTitleBarHeight);
-  return bar;
+  return {rc.x + 1, rc.y + kTitleBarHeight + 1, std::max(0, rc.w - 2),
+          std::clamp(rc.h - kTitleBarHeight - 2, 0, kTabBarH)};
 }
 
 SDL_Rect TerminalTabs::terminalRect() const {
@@ -210,12 +209,14 @@ SDL_Rect TerminalTabs::terminalRect() const {
   // content lands flush against the bottom of our tab bar.
   // Inset left/right by 1px so the window frame borders remain
   // visible. Reserve 1px at the bottom for the bottom border line.
-  const int desiredContentY = rc.y + kTitleBarHeight + kTabBarH;
+  const auto bar = tabBarRect();
+  const int desiredContentY = bar.y + bar.h;
+  const int contentHeight = rc.y + rc.h - 1 - desiredContentY;
   SDL_Rect inner{
       rc.x + 1,
       desiredContentY - 28, // Terminal will add 28 back
       rc.w - 2,
-      rc.h - kTitleBarHeight - kTabBarH + 28 - 1 // -1: leave bottom border
+      contentHeight + 28
   };
   if (inner.h < 28 + 1)
     inner.h = 28 + 1;
@@ -237,11 +238,16 @@ std::string TerminalTabs::tabTitle(int idx) const {
 
 void TerminalTabs::drawTabBar(mxApp &app) {
   SDL_Rect bar = tabBarRect();
+  if (bar.w <= 0 || bar.h < 5) {
+    tabHits_.clear();
+    leftArrow_ = rightArrow_ = newTabBtn_ = {};
+    return;
+  }
   // Background strip.
   SDL_SetRenderDrawColor(app.ren, 60, 60, 60, 255);
   SDL_RenderFillRect(app.ren, &bar);
   SDL_SetRenderDrawColor(app.ren, 30, 30, 30, 255);
-  SDL_RenderDrawLine(app.ren, bar.x, bar.y + bar.h - 1, bar.x + bar.w,
+  SDL_RenderDrawLine(app.ren, bar.x, bar.y + bar.h - 1, bar.x + bar.w - 1,
                      bar.y + bar.h - 1);
 
   tabHits_.clear();
@@ -455,11 +461,14 @@ void TerminalTabs::draw(mxApp &app) {
   if (Terminal *t = activeTab()) {
     SDL_Rect outer;
     Window::getRect(outer);
-    SDL_Rect termClip = {outer.x + 1, outer.y + kTitleBarHeight + kTabBarH,
-                         outer.w - 2, outer.h - kTitleBarHeight - kTabBarH - 1};
-    SDL_RenderSetClipRect(app.ren, &termClip);
-    t->draw(app);
-    SDL_RenderSetClipRect(app.ren, nullptr);
+    const auto bar = tabBarRect();
+    const int contentY = bar.y + bar.h;
+    SDL_Rect termClip{bar.x, contentY, bar.w, outer.y + outer.h - contentY - 1};
+    if (termClip.w > 0 && termClip.h > 0) {
+      SDL_RenderSetClipRect(app.ren, &termClip);
+      t->draw(app);
+      SDL_RenderSetClipRect(app.ren, nullptr);
+    }
   }
 
   Window::drawMenubar(app);

@@ -494,6 +494,13 @@ int main(int argc, char **argv) {
 
   if (full) {
     app.set_fullscreen(app.win, true);
+#if defined(_WIN32) && defined(MASTERX_SDL3)
+    SDL_SyncWindow(app.win);
+#endif
+    int width = 0, height = 0;
+    SDL_GetWindowSize(app.win, &width, &height);
+    if (width > 0 && height > 0)
+      app.resize(width, height);
   }
   draw_loading(app);
   init(app);

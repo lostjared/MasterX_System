@@ -1,4 +1,5 @@
 #include "mx_menu.hpp"
+#include "mx_chrome.hpp"
 #include "mx_window.hpp"
 
 namespace mx {
@@ -58,17 +59,16 @@ void Menu::hide() {
 
 void Menu::draw(mxApp &app) {
   TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
-  SDL_Rect rc = {0, 0, app.width, 30};
+  SDL_Rect rc = {0, 0, app.width, kMenuBarHeight};
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
   SDL_SetRenderDrawColor(app.ren, 200, 200, 200, 200);
   SDL_RenderFillRect(app.ren, &rc);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
-  SDL_Rect rci = {10, 7, 20, 20};
+  SDL_Rect rci = {10, 5, 20, 20};
   SDL_RenderCopy(app.ren, win->icon != nullptr ? win->icon : app.icon, nullptr,
                  &rci);
   int padding = 25;
   int x = 15 + padding;
-  int y = 7;
   for (auto &header : menu) {
     // Hovered (or open) headers render in blue+underlined,
     // matching the dropdown item hover style. Open headers stay
@@ -89,7 +89,7 @@ void Menu::draw(mxApp &app) {
     SDL_QueryTexture(headerTexture, NULL, NULL, &header.header_rect.w,
                      &header.header_rect.h);
     header.header_rect.x = x;
-    header.header_rect.y = y;
+    header.header_rect.y = (rc.h - header.header_rect.h) / 2;
     if (header.is_messagebox == false) {
       SDL_RenderCopy(app.ren, headerTexture, NULL, &header.header_rect);
       header.text_rect = header.header_rect;
@@ -101,8 +101,18 @@ void Menu::draw(mxApp &app) {
     x += header.header_rect.w + padding;
 
     if (header.visible) {
-      int itemY = 30;
+      constexpr int rowHeight = 30;
+      const int panelWidth = std::min(175, app.width);
+      const SDL_Rect panel{std::clamp(header.header_rect.x, 0, app.width - panelWidth), rc.h,
+                           panelWidth, 2 + static_cast<int>(header.items.size()) * rowHeight};
+      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
+      SDL_SetRenderDrawColor(app.ren, 200, 200, 200, 220);
+      SDL_RenderFillRect(app.ren, &panel);
+      drawBevel(app.ren, panel, {255, 255, 255, 255}, {120, 120, 120, 255});
+      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
+      int itemY = panel.y + 1;
       for (auto &item : header.items) {
+        item.item_rect = {panel.x + 1, itemY, std::max(0, panel.w - 2), rowHeight};
         SDL_Color col;
         if (item.underline) {
           TTF_SetFontStyle(app.font, TTF_STYLE_UNDERLINE | TTF_STYLE_BOLD);
@@ -117,25 +127,22 @@ void Menu::draw(mxApp &app) {
             mx::blendedText(app.font, item.text.c_str(), col);
         SDL_Texture *itemTexture =
             SDL_CreateTextureFromSurface(app.ren, itemSurface);
-        SDL_QueryTexture(itemTexture, NULL, NULL, &item.item_rect.w,
-                         &item.item_rect.h);
-        item.item_rect.x = header.header_rect.x + 30;
-        item.item_rect.y = itemY + 5;
-        SDL_Rect rcx = {header.header_rect.x, itemY, 175, 30};
-        SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(app.ren, 200, 200, 200, 200);
-        SDL_RenderFillRect(app.ren, &rcx);
-        SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
-        SDL_RenderCopy(app.ren, itemTexture, NULL, &item.item_rect);
+        if (itemSurface && itemTexture && panel.w > 35) {
+          const int width = std::min(itemSurface->w, panel.w - 35);
+          const int height = std::min(itemSurface->h, rowHeight - 2);
+          const SDL_Rect source{0, 0, width, height};
+          const SDL_Rect text{panel.x + 30, itemY + (rowHeight - height) / 2, width, height};
+          SDL_RenderCopy(app.ren, itemTexture, &source, &text);
+        }
         TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
         SDL_FreeSurface(itemSurface);
         SDL_DestroyTexture(itemTexture);
-        if (item.icon != -1) {
-          SDL_Rect ico_rect = {header.header_rect.x + 5, itemY + 5, 20, 20};
+        if (item.icon != -1 && panel.w >= 30) {
+          const SDL_Rect ico_rect{panel.x + 5, itemY + (rowHeight - 20) / 2, 20, 20};
           SDL_RenderCopy(app.ren, icons[item.icon], nullptr, &ico_rect);
         }
 
-        itemY += 30;
+        itemY += rowHeight;
       }
     }
   }

@@ -1,4 +1,5 @@
 #include "mx_controls.hpp"
+#include "mx_chrome.hpp"
 #include "mx_window.hpp"
 
 namespace mx {
@@ -175,7 +176,9 @@ void Button::draw(mxApp &app) {
     return;
 
   SDL_Renderer *renderer = app.ren;
-  SDL_Rect rect = {x + wx, y + wy, w, h};
+  const SDL_Rect rect = bounds();
+  if (rect.w <= 0 || rect.h <= 0)
+    return;
 
   SDL_Color topLeftColor = fgColor;
   SDL_Color bottomRightColor = {100, 100, 100, 255};
@@ -195,18 +198,7 @@ void Button::draw(mxApp &app) {
 
   SDL_RenderFillRect(renderer, &rect);
 
-  int cx = x + wx;
-  int cy = y + wy;
-
-  SDL_SetRenderDrawColor(renderer, topLeftColor.r, topLeftColor.g,
-                         topLeftColor.b, topLeftColor.a);
-  SDL_RenderDrawLine(renderer, cx, cy, cx + w - 1, cy);
-  SDL_RenderDrawLine(renderer, cx, cy, cx, cy + h - 1);
-
-  SDL_SetRenderDrawColor(renderer, bottomRightColor.r, bottomRightColor.g,
-                         bottomRightColor.b, bottomRightColor.a);
-  SDL_RenderDrawLine(renderer, cx + w - 1, cy, cx + w - 1, cy + h - 1);
-  SDL_RenderDrawLine(renderer, cx, cy + h - 1, cx + w - 1, cy + h - 1);
+  drawBevel(renderer, rect, topLeftColor, bottomRightColor);
 
   if (app.font) {
     SDL_Surface *surface =
@@ -215,12 +207,14 @@ void Button::draw(mxApp &app) {
       return;
     SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, surface);
 
-    int text_width = surface->w;
-    int text_height = surface->h;
-    SDL_Rect dstrect = {cx + (w - text_width) / 2, cy + (h - text_height) / 2,
-                        text_width, text_height};
-
-    SDL_RenderCopy(renderer, texture, nullptr, &dstrect);
+    const int textWidth = std::max(0, std::min(surface->w, rect.w - 4));
+    const int textHeight = std::max(0, std::min(surface->h, rect.h - 2));
+    if (texture && textWidth && textHeight) {
+      const SDL_Rect source{0, 0, textWidth, textHeight};
+      const SDL_Rect destination{rect.x + (rect.w - textWidth) / 2,
+                                 rect.y + (rect.h - textHeight) / 2, textWidth, textHeight};
+      SDL_RenderCopy(renderer, texture, &source, &destination);
+    }
 
     SDL_FreeSurface(surface);
     SDL_DestroyTexture(texture);
@@ -233,39 +227,23 @@ void Button::setWindowPos(int xx, int yy) {
 }
 
 bool Button::event(mxApp &app, SDL_Event &e) {
-
-  int cx = x + wx;
-  int cy = y + wy;
-
+  const auto rect = bounds();
   if (e.type == SDL_MOUSEMOTION) {
-    int mouseX = e.motion.x;
-    int mouseY = e.motion.y;
-    hover =
-        (mouseX >= cx && mouseX <= cx + w && mouseY >= cy && mouseY <= cy + h);
-  }
-
-  if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    int mouseX = e.button.x;
-    int mouseY = e.button.y;
-    if (mouseX >= cx && mouseX <= cx + w && mouseY >= cy && mouseY <= cy + h) {
-      pressed = true;
-    }
-  }
-
-  if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) {
-    int mouseX = e.button.x;
-    int mouseY = e.button.y;
-    if (pressed && mouseX >= cx && mouseX <= cx + w && mouseY >= cy &&
-        mouseY <= cy + h) {
-      pressed = false;
-      if (callback && parent) {
-        return callback(app, parent, e);
-      }
-      return true;
-    }
+    const SDL_Point pointer{static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
+    hover = SDL_PointInRect(&pointer, &rect);
+  } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+    const SDL_Point pointer{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
+    pressed = show && SDL_PointInRect(&pointer, &rect);
+  } else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) {
+    const SDL_Point pointer{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
+    const bool clicked = show && pressed && SDL_PointInRect(&pointer, &rect);
+    pressed = false;
+    if (clicked)
+      return callback && parent ? callback(app, parent, e) : true;
+  } else if (mx::mouseLeftWindow(e)) {
+    hover = false;
     pressed = false;
   }
-
   return false;
 }
 

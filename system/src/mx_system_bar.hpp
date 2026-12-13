@@ -7,23 +7,19 @@
 #include <vector>
 
 namespace mx {
-class MenuBar : public Screen {
+class MenuBar {
 public:
   MenuBar(mxApp &app);
-  virtual ~MenuBar();
-  virtual void draw(mxApp &app) override;
-  virtual bool event(mxApp &app, SDL_Event &e) override;
+  ~MenuBar();
+  void draw(mxApp &app);
   bool menuOpen = false;
   bool animating = false;
   int currentY = 0;
-  int targetY = 0;
-  int itemClicked(mxApp &app, int x, int y);
+  SDL_Rect bounds(const mxApp &app) const;
+  int itemClicked(const mxApp &app, const SDL_Point &point) const;
 
 private:
   TTF_Font *font = 0;
-  SDL_Surface *itemSurface = 0;
-  SDL_Texture *itemTexture = 0;
-  SDL_Color white = {0};
 };
 
 class Window;
@@ -44,35 +40,38 @@ public:
   void performAction(mxApp &app, int action);
   void loadDimension(int id);
   void restoreWindow(Window *window);
-  void drawMinimizedMenu(mxApp &app, int button_x, int button_y,
-                         int button_width);
   friend class Window;
 
 private:
-  bool holdingDimension = false;
+  struct DimensionButton {
+    int dimension;
+    SDL_Rect bounds;
+    SDL_Rect close;
+  };
+  struct Layout {
+    SDL_Rect bar{};
+    SDL_Rect launch{};
+    SDL_Rect leftArrow{};
+    SDL_Rect rightArrow{};
+    std::vector<DimensionButton> buttons;
+    bool canScrollLeft = false;
+    bool canScrollRight = false;
+  };
+  Layout layoutFor(const mxApp &app);
+  SDL_Rect minimizedMenuBounds(const Layout &layout) const;
+  void drawDimensions(mxApp &app, const Layout &layout);
+  void drawMinimizedMenu(mxApp &app, const SDL_Rect &panel);
+
   bool showMinimizedMenu = false;
-  Uint32 holdStartTime = 0;
   int yPos = 0;
   bool animationComplete = false;
   TTF_Font *font = 0;
-  SDL_Color start_bg = {0, 0, 0, 225};
-  bool isHovering = false;
-  std::vector<std::unique_ptr<Screen>> objects;
-  std::vector<std::unique_ptr<Screen>> *dimensions;
-  MenuBar *menu;
+  std::vector<std::unique_ptr<Screen>> *dimensions = nullptr;
+  std::unique_ptr<MenuBar> menu;
   int cur_dim = 0;
-  int prev_dim = 0;
-  int hoverIndex = 0;
-  bool menuHover = false;
+  SDL_Point pointer{-1, -1};
   size_t bar_offset = 0;
-  void drawDimensions(mxApp &app);
   std::vector<int> activeDimensionsStack;
-  std::vector<Window *> minimizedWindows;
-
-  void drawArrow(SDL_Renderer *ren, int x, int y, int width, int height,
-                 const std::string &direction);
-  SDL_Rect arrowRectLeft = {0};
-  SDL_Rect arrowRectRight = {0};
 };
 } // namespace mx
 

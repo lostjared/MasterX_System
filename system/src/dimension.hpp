@@ -51,7 +51,6 @@ public:
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
   void setIcon(SDL_Texture *icon);
-  bool hoveringX = false;
   SDL_Texture *wallpaper, *nextWallpaper, *icon = nullptr;
   EventHandler events;
   void setMatrix(mxApp &app, SDL_Texture *t, bool m);

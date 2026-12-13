@@ -117,8 +117,8 @@ public:
   void draw(mxApp &app) override {
     if (!show)
       return;
-    const SDL_Rect destination{windowX + bounds.x, windowY + kTitleBarHeight + bounds.y,
-                               bounds.w, bounds.h};
+    const SDL_Rect destination{windowX + 1 + bounds.x,
+                               windowY + kTitleBarHeight + 1 + bounds.y, bounds.w, bounds.h};
     SDL_RenderCopy(app.ren, texture.get(), nullptr, &destination);
   }
 
@@ -717,7 +717,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         checkPosition(x, y);
         auto label = std::make_unique<Label>(app);
         label->loadFont(app.system_font, 14);
-        label->create(&window, text, labelColor, x, y);
+        label->create(&window, text, labelColor, x + 1, y + 1);
         window.children.push_back(std::move(label));
         return static_cast<int>(window.children.size());
       });
@@ -728,7 +728,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         checkPosition(x, y);
         checkSize(width, height, 1, 1);
         auto button = std::make_unique<ScriptButton>(app);
-        button->create(&window, text, x, y + kTitleBarHeight, width, height);
+        button->create(&window, text, x + 1, y + kTitleBarHeight + 1, width, height);
         window.children.push_back(std::move(button));
         return static_cast<int>(window.children.size());
       });

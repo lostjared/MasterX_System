@@ -55,6 +55,7 @@ public:
   void setGeometry(int xx, int yy, int ww, int hh);
 
 private:
+  SDL_Rect bounds() const { return {x + wx, y + wy, w, h}; }
   std::string text;
   int x = 0, y = 0, w = 0, h = 0;
   int wx = 0, wy = 0;
