@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 #include <windows.h>
+#include <wincrypt.h>
 
 namespace mx {
 namespace {
@@ -171,6 +172,42 @@ int runCommand(const std::filesystem::path &executable, std::wstring commandLine
     }
   }
   return 130;
+}
+
+std::filesystem::path powerShellExecutable() {
+  wchar_t *value = nullptr;
+  size_t size = 0;
+  if (_wdupenv_s(&value, &size, L"PATH") == 0) {
+    const std::unique_ptr<wchar_t, decltype(&std::free)> path(value, std::free);
+    if (size > 1) {
+      const DWORD capacity = SearchPathW(path.get(), L"pwsh.exe", nullptr, 0, nullptr, nullptr);
+      if (capacity) {
+        std::wstring executable(capacity, L'\0');
+        const DWORD length = SearchPathW(path.get(), L"pwsh.exe", nullptr, capacity,
+                                          executable.data(), nullptr);
+        if (length && length < capacity) {
+          executable.resize(length);
+          return executable;
+        }
+      }
+    }
+  }
+  return systemExecutable(L"WindowsPowerShell\\v1.0\\powershell.exe");
+}
+
+std::wstring encodePowerShellCommand(std::wstring_view script) {
+  // -EncodedCommand passes the UTF-16LE script without re-parsing its quotes.
+  const auto *bytes = reinterpret_cast<const BYTE *>(script.data());
+  const auto size = static_cast<DWORD>(script.size() * sizeof(wchar_t));
+  constexpr DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+  DWORD length = 0;
+  if (!CryptBinaryToStringW(bytes, size, flags, nullptr, &length))
+    shellError("Size PowerShell command");
+  std::wstring encoded(length, L'\0');
+  if (!CryptBinaryToStringW(bytes, size, flags, encoded.data(), &length))
+    shellError("Encode PowerShell command");
+  encoded.resize(length);
+  return encoded;
 }
 
 std::wstring quoteWindowsArgument(std::wstring_view argument) {
@@ -350,12 +387,11 @@ bool isWindowsTerminalEditor(std::string_view command) {
   return false;
 }
 
-static int runConsoleCommand(const std::string &command, const std::filesystem::path &directory,
-                             const std::atomic<bool> &interrupted, WindowsShellTerminal &terminal,
-                             bool interactive, const std::function<void(std::string_view)> &output) {
+static int runConsoleCommand(const std::filesystem::path &executable, std::wstring commandLine,
+                             const std::filesystem::path &directory, const std::atomic<bool> &interrupted,
+                             WindowsShellTerminal &terminal, bool interactive,
+                             const std::function<void(std::string_view)> &output) {
   auto job = createCommandJob();
-  const auto wideCommand = std::filesystem::path(
-      std::u8string(command.begin(), command.end())).native();
   HANDLE readEnd = nullptr;
   HANDLE writeEnd = nullptr;
   if (!CreatePipe(&readEnd, &writeEnd, nullptr, 0))
@@ -432,8 +468,8 @@ static int runConsoleCommand(const std::string &command, const std::filesystem::
                                      &inheritedInput, sizeof(inheritedInput), nullptr, nullptr))
         shellError("Set terminal command input handle");
     }
-    auto process = startCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wideCommand),
-                                directory, startup, !interactive, 0, job.get());
+    auto process = startCommand(executable, std::move(commandLine), directory, startup,
+                                !interactive, 0, job.get());
 
     if (interactive) {
       inputThread = std::jthread([&](std::stop_token stop) {
@@ -483,16 +519,20 @@ int runWindowsTerminalEditor(const std::string &command,
                              const std::atomic<bool> &interrupted,
                              WindowsShellTerminal &terminal,
                              const std::function<void(std::string_view)> &output) {
-  return runConsoleCommand(command, directory, interrupted, terminal, true, output);
+  const auto wide = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
+  return runConsoleCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wide), directory, interrupted,
+                           terminal, true, output);
 }
 
-int runWindowsColorCommand(const std::string &command, const std::filesystem::path &directory,
-                           const std::atomic<bool> &interrupted, std::pair<int, int> dimensions,
-                           const std::function<void(std::string_view)> &output) {
+static int runColorTranscript(const std::filesystem::path &executable, std::wstring commandLine,
+                              const std::filesystem::path &directory, const std::atomic<bool> &interrupted,
+                              std::pair<int, int> dimensions,
+                              const std::function<void(std::string_view)> &output) {
   WindowsShellTerminal terminal;
   terminal.resize(dimensions.first, dimensions.second);
   std::string pending;
-  const auto status = runConsoleCommand(command, directory, interrupted, terminal, false,
+  const auto status = runConsoleCommand(executable, std::move(commandLine), directory, interrupted,
+                                        terminal, false,
       [&](std::string_view chunk) {
         pending.append(chunk);
         std::string transcript;
@@ -543,6 +583,31 @@ int runWindowsColorCommand(const std::string &command, const std::filesystem::pa
       });
   output("\x1b[0m");
   return status;
+}
+
+int runWindowsColorCommand(const std::string &command, const std::filesystem::path &directory,
+                           const std::atomic<bool> &interrupted, std::pair<int, int> dimensions,
+                           const std::function<void(std::string_view)> &output) {
+  const auto wide = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
+  return runColorTranscript(systemExecutable(L"cmd.exe"), cmdCommandLine(wide), directory, interrupted,
+                            dimensions, output);
+}
+
+int runWindowsPowerShell(std::string_view command, const std::filesystem::path &directory,
+                         const std::atomic<bool> &interrupted, std::pair<int, int> dimensions,
+                         const std::function<void(std::string_view)> &output) {
+  const auto executable = powerShellExecutable();
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(executable, error)) {
+    output("PowerShell is unavailable. Install PowerShell or add pwsh.exe to PATH.\r\n");
+    return 127;
+  }
+
+  const auto script = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
+  auto commandLine = quoteWindowsArgument(executable.native()) +
+                     L" -NoLogo -NoProfile -NonInteractive -EncodedCommand " +
+                     encodePowerShellCommand(script);
+  return runColorTranscript(executable, std::move(commandLine), directory, interrupted, dimensions, output);
 }
 
 int runWindowsWslBash(std::string_view command, const std::filesystem::path &directory,

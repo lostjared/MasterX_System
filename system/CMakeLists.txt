@@ -39,7 +39,7 @@ if(WIN32)
   find_package(MXParser CONFIG REQUIRED)
   set_target_properties(MasterX PROPERTIES WIN32_EXECUTABLE TRUE)
   target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
-  target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser ole32 uuid comdlg32)
+  target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser ole32 uuid comdlg32 crypt32)
   target_sources(MasterX PRIVATE src/windows_shell.cpp src/ls_c_desktop.cpp
     src/ls_c_text_view.cpp windows/MasterX.rc)
   set_source_files_properties(windows/MasterX.rc PROPERTIES

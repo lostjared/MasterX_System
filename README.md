@@ -162,6 +162,14 @@ The command runs with standard input closed and changes to its working
 directory apply to that invocation. In ls-C, use
 `cstd_shell("--wsl pwd")` to run a Bash command and retrieve its exit status.
 
+Use `sh --ps <command>` or `sh --powershell <command>` to run one PowerShell
+command in the tab's working directory. For example, run
+`sh --ps Get-ChildItem | Select-Object -First 5` or
+`sh --ps Write-Host 'Color test' -ForegroundColor Cyan`.
+MasterX uses `pwsh.exe` when it is available on PATH and otherwise uses
+Windows PowerShell. Each command starts a noninteractive session without
+loading a profile. In ls-C, use `cstd_shell("--powershell Get-Date")`.
+
 Use `sh vim` or `sh edit` to open an installed editor inside mXTerm. Pass a
 filename to open or create it in the tab's working directory, for example
 `sh vim notes.txt` or `sh edit "my notes.txt"`. Use the editor's normal keyboard

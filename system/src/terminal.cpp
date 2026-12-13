@@ -4017,10 +4017,12 @@ int Terminal::runLsCShell(const std::string &command) {
     return runWindowsWslBash(std::string_view(command).substr(start), directory, evaluationInterrupted,
         [this](std::string_view output) { appendLsCOutput(output); });
   }
-  if (command == "--color" || command.starts_with("--color ") || command.starts_with("--color\t")) {
-    const auto start = command.find_first_not_of(" \t", 7);
+  const std::string_view option = std::string_view(command).substr(0, command.find_first_of(" \t"));
+  const bool powerShell = option == "--powershell" || option == "--ps";
+  if (option == "--color" || powerShell) {
+    const auto start = command.find_first_not_of(" \t", option.size());
     if (start == std::string::npos) {
-      appendLsCOutput("Usage: sh --color <command>\r\n");
+      appendLsCOutput("Usage: sh " + std::string(option) + " <command>\r\n");
       return 2;
     }
     std::pair<int, int> dimensions;
@@ -4028,8 +4030,12 @@ int Terminal::runLsCShell(const std::string &command) {
       std::lock_guard lock(inputMutex);
       dimensions = shellDimensions;
     }
+    const auto output = [this](std::string_view text) { appendLsCOutput(text); };
+    if (powerShell)
+      return runWindowsPowerShell(std::string_view(command).substr(start), directory,
+                                  evaluationInterrupted, dimensions, output);
     return runWindowsColorCommand(command.substr(start), directory, evaluationInterrupted, dimensions,
-        [this](std::string_view output) { appendLsCOutput(output); });
+                                  output);
   }
   if (isWindowsTerminalEditor(command)) {
     auto terminal = std::make_shared<WindowsShellTerminal>();
@@ -4312,6 +4318,7 @@ void Terminal::submitLsCLine(const std::string &line) {
                   ":cancel         discard incomplete input\r\n"
                   "sh --color CMD  run a command with Windows console colors\r\n"
                   "sh --wsl CMD    run a Bash command in the default WSL distribution\r\n"
+                  "sh --powershell CMD or sh --ps CMD  run a PowerShell command with colors\r\n"
                   "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"
