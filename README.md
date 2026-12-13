@@ -87,7 +87,14 @@ Use `cstd_shell("dir");` to run a command through Windows Command Prompt and
 see its output in mXTerm. Assign the result to an `int` to capture the exit
 status. Each tab shows its working directory in the prompt. A standalone
 command such as `cstd_shell("cd ..");` changes that tab's directory. Later
-shell commands start there, with their standard input closed.
+shell commands start there. Ordinary commands capture output with standard
+input closed.
+
+Use `cstd_shell("vim");` or `cstd_shell("edit");` to open an installed editor
+inside mXTerm. Pass a filename to open or create it in the tab's working
+directory, for example `cstd_shell("vim notes.txt");` or
+`cstd_shell("edit \"my notes.txt\"");`. Use the editor's normal keyboard
+shortcuts to edit, save, and quit. Quitting returns to the REPL.
 
 Use `run("script.c");` to execute an ls-c source file. Relative script paths use
 the tab's working directory. The script inherits the tab's modules and

@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <system_error>
+#include <thread>
 #include <vector>
 #include <windows.h>
 
@@ -23,17 +25,27 @@ struct DeleteAttributeList {
   }
 };
 
-int runCommand(const std::wstring &command, const std::filesystem::path &directory,
-               bool unicodeOutput, const std::atomic<bool> &interrupted,
-               const std::function<void(std::string_view)> &output) {
-  wchar_t systemDirectory[MAX_PATH];
-  const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH)
-    shellError("Locate cmd.exe");
-  const auto executable = std::filesystem::path(systemDirectory) / "cmd.exe";
-  const auto options = unicodeOutput ? L"cmd.exe /d /s /u /c \"" : L"cmd.exe /d /s /c \"";
-  auto commandLine = options + command + L"\"";
+class ProcessAttributes {
+public:
+  ProcessAttributes() {
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    storage.resize(size);
+    auto value = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    if (!InitializeProcThreadAttributeList(value, 1, 0, &size))
+      shellError("Initialize command attributes");
+    list.reset(value);
+  }
 
+  LPPROC_THREAD_ATTRIBUTE_LIST get() const { return list.get(); }
+
+private:
+  std::vector<std::byte> storage;
+  std::unique_ptr<std::remove_pointer_t<LPPROC_THREAD_ATTRIBUTE_LIST>,
+                  DeleteAttributeList> list;
+};
+
+Handle createCommandJob() {
   Handle job(CreateJobObjectW(nullptr, nullptr), CloseHandle);
   if (!job)
     shellError("Create command job");
@@ -42,6 +54,51 @@ int runCommand(const std::wstring &command, const std::filesystem::path &directo
   if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
                                &limits, sizeof(limits)))
     shellError("Configure command job");
+  return job;
+}
+
+Handle startCommand(const std::wstring &command, const std::filesystem::path &directory,
+                    bool unicodeOutput, STARTUPINFOEXW &startup, bool inheritHandles,
+                    DWORD flags, HANDLE job) {
+  wchar_t systemDirectory[MAX_PATH];
+  const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH)
+    shellError("Locate cmd.exe");
+  const auto executable = std::filesystem::path(systemDirectory) / "cmd.exe";
+  const auto options = unicodeOutput ? L"cmd.exe /d /s /u /c \"" : L"cmd.exe /d /s /c \"";
+  auto commandLine = options + command + L"\"";
+
+  PROCESS_INFORMATION processInfo{};
+  startup.StartupInfo.cb = sizeof(startup);
+  if (!CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr,
+                      inheritHandles, flags | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
+                      nullptr, directory.c_str(), &startup.StartupInfo, &processInfo))
+    shellError("Start command");
+
+  Handle process(processInfo.hProcess, CloseHandle);
+  Handle thread(processInfo.hThread, CloseHandle);
+  if (!AssignProcessToJobObject(job, process.get())) {
+    const DWORD error = GetLastError();
+    TerminateProcess(process.get(), 1);
+    SetLastError(error);
+    shellError("Attach command to job");
+  }
+  if (ResumeThread(thread.get()) == static_cast<DWORD>(-1))
+    shellError("Resume command");
+  return process;
+}
+
+int exitStatus(HANDLE process) {
+  DWORD status = 0;
+  if (!GetExitCodeProcess(process, &status))
+    shellError("Get command exit status");
+  return static_cast<int>(status);
+}
+
+int runCommand(const std::wstring &command, const std::filesystem::path &directory,
+               bool unicodeOutput, const std::atomic<bool> &interrupted,
+               const std::function<void(std::string_view)> &output) {
+  auto job = createCommandJob();
 
   SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
   HANDLE readEnd = nullptr;
@@ -59,42 +116,20 @@ int runCommand(const std::wstring &command, const std::filesystem::path &directo
     shellError("Open command input");
   Handle input(nullInput, CloseHandle);
 
-  SIZE_T attributeSize = 0;
-  InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
-  std::vector<std::byte> attributeStorage(attributeSize);
-  auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
-  if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize))
-    shellError("Initialize command handles");
-  const std::unique_ptr<std::remove_pointer_t<LPPROC_THREAD_ATTRIBUTE_LIST>,
-                        DeleteAttributeList> attributeList(attributes);
+  ProcessAttributes attributes;
   HANDLE inherited[] = {writer.get(), input.get()};
-  if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+  if (!UpdateProcThreadAttribute(attributes.get(), 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                  inherited, sizeof(inherited), nullptr, nullptr))
     shellError("Set command handles");
 
   STARTUPINFOEXW startup{};
-  startup.StartupInfo.cb = sizeof(startup);
   startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
   startup.StartupInfo.hStdInput = input.get();
   startup.StartupInfo.hStdOutput = writer.get();
   startup.StartupInfo.hStdError = writer.get();
-  startup.lpAttributeList = attributes;
-  PROCESS_INFORMATION processInfo{};
-  if (!CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr,
-                      TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
-                      nullptr, directory.c_str(), &startup.StartupInfo, &processInfo))
-    shellError("Start command");
-
-  Handle process(processInfo.hProcess, CloseHandle);
-  Handle thread(processInfo.hThread, CloseHandle);
-  if (!AssignProcessToJobObject(job.get(), process.get())) {
-    const DWORD error = GetLastError();
-    TerminateProcess(process.get(), 1);
-    SetLastError(error);
-    shellError("Attach command to job");
-  }
-  if (ResumeThread(thread.get()) == static_cast<DWORD>(-1))
-    shellError("Resume command");
+  startup.lpAttributeList = attributes.get();
+  auto process = startCommand(command, directory, unicodeOutput, startup, true,
+                              CREATE_NO_WINDOW, job.get());
   writer.reset();
 
   char buffer[4096];
@@ -111,12 +146,8 @@ int runCommand(const std::wstring &command, const std::filesystem::path &directo
                     &read, nullptr))
         shellError("Read command output");
       output(std::string_view(buffer, read));
-    } else if (exited) {
-      DWORD status = 0;
-      if (!GetExitCodeProcess(process.get(), &status))
-        shellError("Get command exit status");
-      return static_cast<int>(status);
-    }
+    } else if (exited)
+      return exitStatus(process.get());
     if (!exited) {
       const DWORD wait = WaitForSingleObject(process.get(), available ? 0 : 10);
       if (wait == WAIT_FAILED)
@@ -174,6 +205,185 @@ std::wstring_view directoryArgument(std::wstring_view command) {
   return quoted ? std::wstring_view{} : command;
 }
 } // namespace
+
+void WindowsShellTerminal::write(std::string_view bytes) {
+  {
+    std::lock_guard lock(mutex);
+    input.append(bytes);
+  }
+  inputReady.notify_one();
+}
+
+std::string WindowsShellTerminal::read(std::stop_token stop) {
+  std::unique_lock lock(mutex);
+  inputReady.wait(lock, stop, [this] { return !input.empty(); });
+  return stop.stop_requested() ? std::string{} : std::exchange(input, {});
+}
+
+void WindowsShellTerminal::resize(int cols, int rows) {
+  std::lock_guard lock(mutex);
+  dimensions = {std::clamp(cols, 1, 32767), std::clamp(rows, 1, 32767)};
+}
+
+std::pair<int, int> WindowsShellTerminal::size() {
+  std::lock_guard lock(mutex);
+  return dimensions;
+}
+
+bool isWindowsTerminalEditor(std::string_view command) {
+  const auto first = command.find_first_not_of(" \t");
+  if (first == std::string_view::npos)
+    return false;
+  command.remove_prefix(first);
+  std::string_view arguments;
+  if (command.front() == '"') {
+    command.remove_prefix(1);
+    const auto end = command.find('"');
+    if (end == std::string_view::npos)
+      return false;
+    arguments = command.substr(end + 1);
+    command = command.substr(0, end);
+  } else {
+    const auto end = command.find_first_of(" \t");
+    if (end != std::string_view::npos) {
+      arguments = command.substr(end);
+      command = command.substr(0, end);
+    }
+  }
+  const auto begin = arguments.find_first_not_of(" \t");
+  if (begin != std::string_view::npos) {
+    arguments.remove_prefix(begin);
+    const auto option = arguments.substr(0, arguments.find_first_of(" \t"));
+    if (option == "-h" || option == "--help" || option == "--version")
+      return false;
+  }
+  const auto separator = command.find_last_of("/\\");
+  if (separator != std::string_view::npos)
+    command.remove_prefix(separator + 1);
+  for (const auto name : {"vim", "vim.exe", "edit", "edit.exe"}) {
+    if (command.size() == std::strlen(name) &&
+        _strnicmp(command.data(), name, command.size()) == 0)
+      return true;
+  }
+  return false;
+}
+
+int runWindowsTerminalEditor(const std::string &command,
+                             const std::filesystem::path &directory,
+                             const std::atomic<bool> &interrupted,
+                             WindowsShellTerminal &terminal,
+                             const std::function<void(std::string_view)> &output) {
+  auto job = createCommandJob();
+  const auto wideCommand = std::filesystem::path(
+      std::u8string(command.begin(), command.end())).native();
+  HANDLE readEnd = nullptr;
+  HANDLE writeEnd = nullptr;
+  if (!CreatePipe(&readEnd, &writeEnd, nullptr, 0))
+    shellError("Create terminal input pipe");
+  Handle consoleInput(readEnd, CloseHandle);
+  Handle input(writeEnd, CloseHandle);
+  if (!CreatePipe(&readEnd, &writeEnd, nullptr, 0))
+    shellError("Create terminal output pipe");
+  Handle reader(readEnd, CloseHandle);
+  Handle consoleOutput(writeEnd, CloseHandle);
+
+  auto dimensions = terminal.size();
+  auto coordinate = [](std::pair<int, int> size) {
+    return COORD{static_cast<SHORT>(size.first), static_cast<SHORT>(size.second)};
+  };
+  HPCON console = nullptr;
+  const HRESULT created = CreatePseudoConsole(coordinate(dimensions),
+      consoleInput.get(), consoleOutput.get(), 0, &console);
+  if (FAILED(created))
+    throw std::system_error(static_cast<int>(created), std::system_category(),
+                            "Create Windows pseudoconsole");
+  consoleInput.reset();
+  consoleOutput.reset();
+
+  std::thread outputThread;
+  std::jthread inputThread;
+  std::exception_ptr outputError;
+  auto close = [&] {
+    job.reset();
+    inputThread.request_stop();
+    if (!outputThread.joinable())
+      reader.reset();
+    // Older Windows versions can block in ClosePseudoConsole until the
+    // output pipe drains. Keep the reader alive through the close.
+    ClosePseudoConsole(console);
+    if (outputThread.joinable())
+      outputThread.join();
+    if (inputThread.joinable())
+      inputThread.join();
+  };
+
+  int status = 130;
+  try {
+    outputThread = std::thread([&] {
+      char buffer[4096];
+      DWORD count = 0;
+      while (ReadFile(reader.get(), buffer, sizeof(buffer), &count, nullptr) && count) {
+        if (!outputError) {
+          try {
+            output(std::string_view(buffer, count));
+          } catch (...) {
+            outputError = std::current_exception();
+          }
+        }
+      }
+    });
+
+    ProcessAttributes attributes;
+    if (!UpdateProcThreadAttribute(attributes.get(), 0,
+            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console, sizeof(console), nullptr, nullptr))
+      shellError("Attach Windows pseudoconsole");
+    STARTUPINFOEXW startup{};
+    // Null standard handles let the pseudoconsole supply its console handles
+    // even when MasterX was launched with redirected standard streams.
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.lpAttributeList = attributes.get();
+    auto process = startCommand(wideCommand, directory, false, startup, false, 0, job.get());
+
+    inputThread = std::jthread([&](std::stop_token stop) {
+      while (!stop.stop_requested()) {
+        const auto bytes = terminal.read(stop);
+        if (bytes.empty())
+          return;
+        size_t offset = 0;
+        while (offset < bytes.size() && !stop.stop_requested()) {
+          DWORD written = 0;
+          const auto count = static_cast<DWORD>(std::min<size_t>(4096, bytes.size() - offset));
+          if (!WriteFile(input.get(), bytes.data() + offset, count, &written, nullptr) ||
+              written == 0)
+            return;
+          offset += written;
+        }
+      }
+    });
+
+    while (!interrupted) {
+      const DWORD wait = WaitForSingleObject(process.get(), 20);
+      if (wait == WAIT_OBJECT_0) {
+        status = exitStatus(process.get());
+        break;
+      }
+      if (wait == WAIT_FAILED)
+        shellError("Wait for editor");
+      const auto nextSize = terminal.size();
+      if (nextSize != dimensions) {
+        if (SUCCEEDED(ResizePseudoConsole(console, coordinate(nextSize))))
+          dimensions = nextSize;
+      }
+    }
+  } catch (...) {
+    close();
+    throw;
+  }
+  close();
+  if (outputError)
+    std::rethrow_exception(outputError);
+  return status;
+}
 
 int runWindowsShell(const std::string &command, std::filesystem::path &directory,
                     const std::atomic<bool> &interrupted,

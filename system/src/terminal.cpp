@@ -174,7 +174,11 @@ void Terminal::screenResize(int w, int h) {
 void Terminal::writeToPty(const std::string &data) {
   if (data.empty())
     return;
-#if !defined(_WIN32) && !defined(FOR_WASM)
+#ifdef _WIN32
+  std::lock_guard lock(inputMutex);
+  if (shellTerminal)
+    shellTerminal->write(data);
+#elif !defined(FOR_WASM)
   if (master_fd >= 0) {
     ssize_t r = ::write(master_fd, data.c_str(), data.size());
     (void)r;
@@ -209,7 +213,7 @@ void Terminal::updatePtySize() {
   // into its logical line and re-split at the new width, so this
   // is idempotent and safe to run on every geometry change (xterm
   // and konsole behave the same way).
-  if (lastReportedCols > 0 && termCols != lastReportedCols) {
+  if (!altScreen && lastReportedCols > 0 && termCols != lastReportedCols) {
     reflowPrimaryBufferToCols(termCols);
     syncAnsiToOutput();
   }
@@ -218,7 +222,14 @@ void Terminal::updatePtySize() {
     return;
   lastReportedRows = termRows;
   lastReportedCols = termCols;
-#ifndef _WIN32
+#ifdef _WIN32
+  {
+    std::lock_guard lock(inputMutex);
+    shellDimensions = {termCols, termRows};
+    if (shellTerminal)
+      shellTerminal->resize(termCols, termRows);
+  }
+#else
   struct winsize ws{};
   ws.ws_row = static_cast<unsigned short>(termRows);
   ws.ws_col = static_cast<unsigned short>(termCols);
@@ -235,12 +246,24 @@ void Terminal::updatePtySize() {
 #endif
   if (altScreen) {
     // Resize alternate-screen grid to match new dimensions.
+#ifdef _WIN32
+    ansiLines.resize(termRows);
+    ansiLineColors.resize(termRows);
+    ansiLineIsAscii.resize(termRows, 1);
+    ansiLineSoftWrap.resize(termRows, 0);
+    ansiCursorRow = std::min(ansiCursorRow, termRows - 1);
+    ansiCursorCol = std::min(ansiCursorCol, termCols - 1);
+    scrollTop = std::min(scrollTop, termRows - 1);
+    scrollBot = termRows - 1;
+    syncAnsiToOutput();
+#else
     if (static_cast<int>(ansiLines.size()) < termRows) {
       ansiLines.resize(termRows);
       ansiLineColors.resize(termRows);
     }
     if (scrollBot >= 0 && scrollBot >= termRows)
       scrollBot = termRows - 1;
+#endif
   }
 #endif
 }
@@ -250,8 +273,11 @@ void Terminal::enterAltScreen() {
     return;
   if (!ansiInitialized)
     initAnsiState();
-  savedLines = ansiLines;
-  savedLineColors = ansiLineColors;
+  savedLines.swap(ansiLines);
+  savedLineColors.swap(ansiLineColors);
+  savedLineIsAscii.swap(ansiLineIsAscii);
+  savedLineSoftWrap.swap(ansiLineSoftWrap);
+  savedAltCols = termCols;
   savedAltRow = ansiCursorRow;
   savedAltCol = ansiCursorCol;
   savedAltFg = ansiCurrentColor;
@@ -260,7 +286,7 @@ void Terminal::enterAltScreen() {
   savedAltUnderline = ansiUnderline;
 
   altScreen = true;
-  ansiLines.assign(std::max(5, termRows), std::string{});
+  ansiLines.assign(termRows, std::string{});
   ansiLineColors.assign(ansiLines.size(), std::vector<CharStyle>{});
   ansiLineIsAscii.assign(ansiLines.size(), 1);
   ansiLineSoftWrap.assign(ansiLines.size(), 0);
@@ -280,20 +306,10 @@ void Terminal::leaveAltScreen() {
   if (!altScreen)
     return;
   altScreen = false;
-  ansiLines = savedLines;
-  ansiLineColors = savedLineColors;
-  ansiLineIsAscii.assign(ansiLines.size(), 0);
-  ansiLineSoftWrap.assign(ansiLines.size(), 0);
-  for (size_t i = 0; i < ansiLines.size(); ++i) {
-    bool ascii = true;
-    for (unsigned char c : ansiLines[i]) {
-      if (c >= 0x80) {
-        ascii = false;
-        break;
-      }
-    }
-    ansiLineIsAscii[i] = ascii ? 1 : 0;
-  }
+  ansiLines.swap(savedLines);
+  ansiLineColors.swap(savedLineColors);
+  ansiLineIsAscii.swap(savedLineIsAscii);
+  ansiLineSoftWrap.swap(savedLineSoftWrap);
   ansiCursorRow = savedAltRow;
   ansiCursorCol = savedAltCol;
   ansiCurrentColor = savedAltFg;
@@ -302,10 +318,14 @@ void Terminal::leaveAltScreen() {
   ansiUnderline = savedAltUnderline;
   savedLines.clear();
   savedLineColors.clear();
+  savedLineIsAscii.clear();
+  savedLineSoftWrap.clear();
   scrollTop = 0;
   scrollBot = -1;
   decckm = false;
   keypadApp = false;
+  if (termCols != savedAltCols)
+    reflowPrimaryBufferToCols(termCols);
   syncAnsiToOutput();
   scroll();
 }
@@ -607,7 +627,24 @@ void Terminal::pasteFromClipboard() {
   char *clipboardText = SDL_GetClipboardText();
   if (clipboardText && clipboardText[0] != '\0') {
     std::string pasteText(clipboardText);
-#if defined(__linux__) || defined(__APPLE__)
+#ifdef _WIN32
+    {
+      std::lock_guard lock(inputMutex);
+      if (shellTerminal) {
+        // Console input uses CR for Enter. Fold CRLF into one keypress.
+        std::string normalized;
+        for (size_t i = 0; i < pasteText.size(); ++i) {
+          const char c = pasteText[i];
+          if (c == '\r' && i + 1 < pasteText.size() && pasteText[i + 1] == '\n')
+            ++i;
+          normalized.push_back(c == '\n' ? '\r' : c);
+        }
+        shellTerminal->write(normalized);
+        SDL_free(clipboardText);
+        return;
+      }
+    }
+#elif defined(__linux__) || defined(__APPLE__)
     // PTY raw mode: send directly to the shell. Normalize CRLF/CR
     // to LF so multi-line pastes are interpreted as Enter presses
     // by the running program (just like xterm/gnome-terminal).
@@ -1604,26 +1641,29 @@ void Terminal::applyAnsiData(const std::string &input) {
     return out;
   };
 
+#ifdef _WIN32
+  const std::string data = shellScreenTerminal
+      ? std::exchange(shellEscapePending, {}) + input : cleanTerminalOutput(input);
+#else
   const std::string data = cleanTerminalOutput(input);
+#endif
   size_t i = 0;
   while (i < data.size()) {
     unsigned char ch = static_cast<unsigned char>(data[i]);
     if (ch == 0x1B) {
+      if (i + 1 == data.size())
+        break;
       if (i + 1 < data.size() && data[i + 1] == ']') {
         // OSC: consume until BEL or ST.
         size_t j = i + 2;
-        while (j < data.size()) {
-          if (data[j] == '\a') {
-            j++;
+        for (; j < data.size(); ++j) {
+          if (data[j] == '\a' ||
+              (data[j] == 0x1B && j + 1 < data.size() && data[j + 1] == '\\'))
             break;
-          }
-          if (data[j] == 0x1B && (j + 1) < data.size() && data[j + 1] == '\\') {
-            j += 2;
-            break;
-          }
-          ++j;
         }
-        i = j;
+        if (j == data.size())
+          break;
+        i = j + (data[j] == '\a' ? 1 : 2);
         continue;
       }
 
@@ -1651,18 +1691,15 @@ void Terminal::applyAnsiData(const std::string &input) {
         case '7': // DECSC - save cursor + attrs
           ansiSavedRow = ansiCursorRow;
           ansiSavedCol = ansiCursorCol;
-          savedAltFg = ansiCurrentColor;
-          savedAltBg = ansiCurrentBg;
-          savedAltBold = ansiBold;
-          savedAltUnderline = ansiUnderline;
+          ansiSavedStyle = {ansiCurrentColor, ansiCurrentBg, ansiBold, ansiUnderline};
           break;
         case '8': // DECRC - restore cursor + attrs
           ansiCursorRow = ansiSavedRow;
           ansiCursorCol = ansiSavedCol;
-          ansiCurrentColor = savedAltFg;
-          ansiCurrentBg = savedAltBg;
-          ansiBold = savedAltBold;
-          ansiUnderline = savedAltUnderline;
+          ansiCurrentColor = ansiSavedStyle.fg;
+          ansiCurrentBg = ansiSavedStyle.bg;
+          ansiBold = ansiSavedStyle.bold;
+          ansiUnderline = ansiSavedStyle.underline;
           ensureRow(ansiCursorRow);
           break;
         case '=':
@@ -1718,7 +1755,7 @@ void Terminal::applyAnsiData(const std::string &input) {
           for (int code : nums) {
             switch (code) {
             case 25:
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
               cursorVisible = set;
 #endif
               break;
@@ -1731,6 +1768,10 @@ void Terminal::applyAnsiData(const std::string &input) {
             case 47:
             case 1047:
             case 1049:
+#ifdef _WIN32
+              if (shellScreenTerminal)
+                break;
+#endif
               if (set)
                 enterAltScreen();
               else
@@ -1749,7 +1790,14 @@ void Terminal::applyAnsiData(const std::string &input) {
               break;
             }
           }
-        } else if (cmd == 'm') {
+        }
+#ifdef _WIN32
+        else if (shellScreenTerminal && cmd == 'n' && !privateMode && nums[0] == 6) {
+          writeToPty("\x1b[" + std::to_string(ansiCursorRow + 1) + ";" +
+                     std::to_string(ansiCursorCol + 1) + "R");
+        }
+#endif
+        else if (cmd == 'm') {
           for (size_t k = 0; k < nums.size(); ++k) {
             int code = nums[k];
             if (code == 0) {
@@ -1884,11 +1932,19 @@ void Terminal::applyAnsiData(const std::string &input) {
           int mode = nums.empty() ? 0 : nums[0];
           ensureRow(ansiCursorRow);
           if (mode == 2) {
-            ansiLines.assign(1, std::string{});
-            ansiLineColors.assign(1, std::vector<CharStyle>{});
-            ansiLineIsAscii.assign(1, 1);
-            ansiCursorRow = 0;
-            ansiCursorCol = 0;
+            bool keepCursor = false;
+#ifdef _WIN32
+            keepCursor = static_cast<bool>(shellScreenTerminal);
+#endif
+            const int rows = keepCursor ? termRows : 1;
+            ansiLines.assign(rows, std::string{});
+            ansiLineColors.assign(rows, std::vector<CharStyle>{});
+            ansiLineIsAscii.assign(rows, 1);
+            ansiLineSoftWrap.assign(rows, 0);
+            if (!keepCursor) {
+              ansiCursorRow = 0;
+              ansiCursorCol = 0;
+            }
           } else if (mode == 0) {
             clearToLineEnd();
             for (size_t r = static_cast<size_t>(ansiCursorRow + 1);
@@ -2031,6 +2087,10 @@ void Terminal::applyAnsiData(const std::string &input) {
     } else if (ch >= 0x80) {
       // UTF-8 multi-byte codepoint: emit as one cell.
       int len = utf8_lead_len(ch);
+#ifdef _WIN32
+      if (shellScreenTerminal && i + len > data.size())
+        break;
+#endif
       if (i + len > data.size())
         len = static_cast<int>(data.size() - i);
       if (len <= 0)
@@ -2044,6 +2104,10 @@ void Terminal::applyAnsiData(const std::string &input) {
     ++i;
   }
 
+#ifdef _WIN32
+  if (shellScreenTerminal && i < data.size())
+    shellEscapePending = data.substr(i);
+#endif
   syncAnsiToOutput();
 }
 
@@ -2593,7 +2657,7 @@ std::vector<std::string> Terminal::splitText(const std::string &text) {
 }
 
 void Terminal::drawCursor(mxApp &app, int x, int y, bool showCursor) {
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
   if (cursorVisible && showCursor) {
 #else
   if (showCursor) {
@@ -2846,6 +2910,10 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   if (!Window::isVisible())
     return false;
 
+#ifdef _WIN32
+  if (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)
+    drainLsCOutput();
+#endif
   // If the built-in text editor is active, route events to it.
   if (editor && editor->isActive()) {
     // Allow the window chrome (drag, close, resize) to still work.
@@ -2872,7 +2940,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     const SDL_Keycode sym = mx::eventKey(e);
     const bool noModifiers =
         (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_SHIFT)) == 0;
-    if (sym == SDLK_F8 && noModifiers) {
+    if (sym == SDLK_F8 && noModifiers && !altScreen) {
       return cycleWallpaper(app);
     }
     const bool ctrlShift = (mod & KMOD_CTRL) && (mod & KMOD_SHIFT);
@@ -2903,16 +2971,19 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     }
   }
 
-  // Pipe every keystroke straight to the PTY so bash's own readline
-  // performs line editing, history, tab completion, and signal
-  // handling -- exactly like a real terminal emulator. We only fall
-  // back to local cooked-mode line editing for built-in input prompts
-  // (input()) and on platforms without a PTY (Windows / WASM).
+  // The foreground terminal application owns its keyboard input.
+  // Built-in input prompts and the REPL use local line editing below.
 #if defined(__linux__) || defined(__APPLE__)
   if (master_fd > 0 && !waitingForInput &&
       (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)) {
     if (handleRawKeyEvent(app, e))
       return true;
+  }
+#elif defined(_WIN32)
+  if (shellScreenTerminal && (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)) {
+    resetCursorBlink();
+    handleRawKeyEvent(app, e);
+    return true;
   }
 #else
   if (altScreen && (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)) {
@@ -3970,6 +4041,35 @@ void Terminal::drawLsCInput(mxApp &app, int x, int y, int lineHeight,
 
 int Terminal::runLsCShell(const std::string &command) {
   auto directory = lsCWorkingDirectory;
+  if (isWindowsTerminalEditor(command)) {
+    auto terminal = std::make_shared<WindowsShellTerminal>();
+    {
+      std::lock_guard lock(inputMutex);
+      terminal->resize(shellDimensions.first, shellDimensions.second);
+      shellOutput.clear();
+      shellTerminal = terminal;
+    }
+    auto finish = [this] {
+      std::lock_guard lock(inputMutex);
+      shellTerminal.reset();
+      shellOutput.clear();
+    };
+    int status;
+    try {
+      status = runWindowsTerminalEditor(command, directory, evaluationInterrupted, *terminal,
+          [this](std::string_view output) {
+            std::lock_guard lock(inputMutex);
+            shellOutput.append(output);
+          });
+    } catch (...) {
+      finish();
+      throw;
+    }
+    finish();
+    if (status == 9009)
+      appendLsCOutput("Editor command not found. Check that it is installed and on PATH.\r\n");
+    return status;
+  }
   const int status = runWindowsShell(command, directory, evaluationInterrupted,
       [this](std::string_view output) { appendLsCOutput(output); });
   std::lock_guard<std::mutex> lock(inputMutex);
@@ -4124,11 +4224,22 @@ void Terminal::appendLsCOutput(std::string_view output) {
 
 void Terminal::drainLsCOutput() {
   std::string output;
+  std::string editorOutput;
   bool directoryChanged = false;
+  std::shared_ptr<WindowsShellTerminal> editorSession;
   {
     std::lock_guard<std::mutex> lock(inputMutex);
     output.swap(consoleOutput);
+    editorOutput.swap(shellOutput);
+    editorSession = shellTerminal;
     directoryChanged = lsCDirectoryChanged;
+  }
+  if (shellScreenTerminal && shellScreenTerminal != editorSession) {
+    shellScreenTerminal.reset();
+    shellEscapePending.clear();
+    cursorVisible = true;
+    decawm = true;
+    leaveAltScreen();
   }
   if (directoryChanged)
     updateLsCPrompt();
@@ -4136,6 +4247,14 @@ void Terminal::drainLsCOutput() {
     applyAnsiData(output);
   else if (directoryChanged)
     scroll();
+  if (editorSession) {
+    if (!shellScreenTerminal) {
+      enterAltScreen();
+      shellScreenTerminal = std::move(editorSession);
+    }
+    if (!editorOutput.empty())
+      applyAnsiData(editorOutput);
+  }
 }
 
 void Terminal::interruptLsCEvaluation() {
@@ -4171,6 +4290,7 @@ void Terminal::submitLsCLine(const std::string &line) {
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"
                   "cstd_shell(\"command\");   run a Windows shell command\r\n"
+                  "cstd_shell(\"vim file\");  open Vim, or use edit for Windows Edit\r\n"
                   "run(\"script.c\", \"arg\");    run an ls-c script with optional string arguments\r\n"
                   "Press Enter on a blank line to submit multiline input.\r\n");
     return;

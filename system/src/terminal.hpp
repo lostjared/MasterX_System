@@ -39,6 +39,7 @@ namespace mx {
 
 #ifdef _WIN32
 class Interpreter;
+class WindowsShellTerminal;
 #endif
 
 // Per-character visual style for ANSI-aware rendering.
@@ -129,9 +130,11 @@ private:
 #endif
 #if !defined(FOR_WASM) && !defined(_WIN32)
   int master_fd, slave_fd;
-  bool cursorVisible = true;
   int is_echo_enabled();
   bool echo_enabled = true;
+#endif
+#if defined(__linux__) || defined(_WIN32)
+  bool cursorVisible = true;
 #endif
   std::string handleBackspaces(const std::string &str);
   std::string inputText;
@@ -234,6 +237,7 @@ private:
   int ansiCursorCol = 0;
   int ansiSavedRow = 0;
   int ansiSavedCol = 0;
+  CharStyle ansiSavedStyle;
   bool ansiInitialized = false;
   SDL_Color ansiCurrentColor{255, 255, 255, 255};
   SDL_Color ansiCurrentBg{0, 0, 0, 0};
@@ -258,6 +262,9 @@ private:
   // Saved primary screen state (restored on alt-screen exit).
   std::vector<std::string> savedLines;
   std::vector<std::vector<CharStyle>> savedLineColors;
+  std::vector<unsigned char> savedLineIsAscii;
+  std::vector<unsigned char> savedLineSoftWrap;
+  int savedAltCols = 80;
   int savedAltRow = 0;
   int savedAltCol = 0;
   SDL_Color savedAltFg{255, 255, 255, 255};
@@ -325,6 +332,11 @@ private:
   std::atomic<bool> evaluationInterrupted{false};
   std::deque<unsigned char> consoleInput;
   std::string consoleOutput;
+  std::shared_ptr<WindowsShellTerminal> shellTerminal;
+  std::pair<int, int> shellDimensions{80, 24};
+  std::string shellOutput;
+  std::string shellEscapePending;
+  std::shared_ptr<WindowsShellTerminal> shellScreenTerminal;
   bool consoleEof = false;
   void configureLsCInterpreter(Interpreter &session);
   void updateLsCPrompt();
