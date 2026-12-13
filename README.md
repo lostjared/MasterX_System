@@ -91,6 +91,30 @@ examples directory. Run a graphics example from mXTerm with
 `sh cd /d C:\acmx\masterx\examples\graphics`, then `using graphics;` and
 `run("tetris.c");`.
 
+#### Dashboard launchers
+
+On Windows, MasterX creates a Dashboard icon for each section in
+`assets/mx.cfg` that has a `program` entry. Use one key per line.
+
+```ini
+[My Tool]
+program=tools/my-tool/my-tool.exe
+path=tools/my-tool/resources
+icon=launcher.png
+```
+
+The section name is the label. MasterX resolves `program` and `path`
+relative to the folder containing `MasterX.exe`. Absolute paths also work.
+`path` sets the program's working directory and defaults to the install
+folder. A relative `icon` names a PNG inside that directory. MasterX uses
+its default icon when the PNG is missing.
+
+Icons appear in config order, from the top down, then in the next column.
+Double-click an icon or select it and press Enter. Scroll over the desktop
+if the icons span several pages. A `.exe` launches as a Windows process.
+An ls-C `.c` launcher opens a new mXTerm tab and runs the script inside
+MasterX. The shipped Notepad and Columns entries use this mode.
+
 Native builds use SDL3 by default. The existing WebAssembly and Flatpak
 recipes use SDL2 for compatibility with their toolchains. Desktop builds can
 select that backend with `-DMASTERX_USE_SDL2=ON`.

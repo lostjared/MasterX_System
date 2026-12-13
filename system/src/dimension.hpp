@@ -10,6 +10,10 @@
 #include <random>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <filesystem>
+#include <optional>
+#endif
 
 namespace mx {
 
@@ -114,6 +118,23 @@ public:
   SystemBar *system_bar;
 
 private:
+#ifdef _WIN32
+  struct DesktopApplication {
+    std::string name;
+    std::filesystem::path program;
+    std::filesystem::path directory;
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> icon{nullptr, SDL_DestroyTexture};
+    SDL_Rect hit{};
+    bool hovered = false;
+  };
+
+  std::vector<DesktopApplication> desktopApplications;
+  std::optional<size_t> selectedApplication;
+  void loadDesktopApplications(mxApp &app);
+  void launchDesktopApplication(mxApp &app, const DesktopApplication &application);
+#endif
+  size_t desktopPage = 0;
+  size_t desktopPageCount = 1;
   Window *welcome_window, *welcome_help;
   Window *about_window, *settings_window;
   Button *about_window_ok, *welcome_ok, *toggle_fullscreen, *toggle_matrix;

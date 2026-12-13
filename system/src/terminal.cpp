@@ -4171,14 +4171,22 @@ void Terminal::resetLsCInterpreter() {
   }
 }
 
-void Terminal::startLsCEvaluation(std::string source, bool shellCommand) {
+void Terminal::launchDesktopScript(const std::filesystem::path &program,
+                                   const std::filesystem::path &directory) {
+  lsCWorkingDirectory = directory;
+  updateLsCPrompt();
+  const auto filename = program.u8string();
+  startLsCEvaluation(std::string(filename.begin(), filename.end()), LsCEvaluation::Kind::script);
+}
+
+void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind) {
   if (!evaluationThread.joinable())
     evaluationThread = std::thread(&Terminal::runLsCEvaluations, this);
   {
     std::lock_guard<std::mutex> lock(inputMutex);
     evaluationInterrupted = false;
     evaluationRunning = true;
-    pendingEvaluation = LsCEvaluation{std::move(source), shellCommand};
+    pendingEvaluation = LsCEvaluation{std::move(source), kind};
   }
   inputCondition.notify_one();
 }
@@ -4196,7 +4204,11 @@ void Terminal::runLsCEvaluations() {
     lock.unlock();
 
     try {
-      if (evaluation.shellCommand) {
+      if (evaluation.kind == LsCEvaluation::Kind::script) {
+        const int status = runLsCScript({evaluation.source});
+        if (status != 0)
+          appendLsCOutput("Script exited with status " + std::to_string(status) + '\n');
+      } else if (evaluation.kind == LsCEvaluation::Kind::shell) {
         const int status = runLsCShell(evaluation.source);
         if (status != 0)
           appendLsCOutput(std::to_string(status) + '\n');
@@ -4327,7 +4339,7 @@ void Terminal::submitLsCLine(const std::string &line) {
   if (pendingSource.empty() &&
       (command.starts_with("sh ") || command.starts_with("sh\t"))) {
     const auto shellStart = command.find_first_not_of(" \t", 2);
-    startLsCEvaluation(line.substr(first + shellStart), true);
+    startLsCEvaluation(line.substr(first + shellStart), LsCEvaluation::Kind::shell);
     return;
   }
 

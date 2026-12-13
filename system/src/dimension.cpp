@@ -17,6 +17,10 @@
 #include <algorithm>
 #include <random>
 #include <unordered_set>
+#ifdef _WIN32
+#include "loadpng.hpp"
+#include <windows.h>
+#endif
 
 namespace mx {
 
@@ -230,6 +234,9 @@ Dimension::Dimension(mxApp &app) {
   cursor_y = (app.height / 2) - (32 / 2);
   wallpaper =
       loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
+#ifdef _WIN32
+  loadDesktopApplications(app);
+#endif
   objects.push_back(std::make_unique<SystemBar>(app));
   system_bar = dynamic_cast<SystemBar *>(objects[0].get());
   if (!system_bar) {
@@ -268,7 +275,7 @@ Dimension::Dimension(mxApp &app) {
   SDL_SetRenderTarget(app.ren, app.tex);
   dash->setMatrix(app, matrix_texture, false);
   settings_window = dash->createWindow(app);
-  settings_window->create(dash, "Settings", 25, 25, 320, 240);
+  settings_window->create(dash, "Settings", std::max(130, app.width - 345), 25, 320, 240);
   dash->events.addWindow(settings_window);
   Menu_ID res_menu =
       settings_window->menu.addHeader(create_header("Resolution"));
@@ -897,41 +904,139 @@ void Dimension::drawDash(mxApp &app) {
   drawIcons(app.ren, app.font, app.icon, app.width, app.height);
 }
 
+#ifdef _WIN32
+namespace {
+std::filesystem::path launcherPath(const std::filesystem::path &base,
+                                   const std::string &value) {
+  return (base / std::filesystem::path(std::u8string(value.begin(), value.end()))).lexically_normal();
+}
+}
+
+void Dimension::loadDesktopApplications(mxApp &app) {
+  const auto executablePath = mx::executableDirectory();
+  const auto root = launcherPath({}, executablePath);
+  for (const auto &section : app.config.sections()) {
+    const auto program = app.config.valueOr(section, "program");
+    if (program.empty())
+      continue;
+
+    DesktopApplication entry;
+    entry.name = section;
+    entry.program = launcherPath(root, program);
+    entry.directory = launcherPath(root, app.config.valueOr(section, "path", "."));
+    const auto icon = app.config.valueOr(section, "icon");
+    if (!icon.empty()) {
+      const auto path = launcherPath(entry.directory, icon).u8string();
+      const std::string filename(path.begin(), path.end());
+      const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> surface(
+          LoadPNG(filename.c_str()), SDL_FreeSurface);
+      if (surface)
+        entry.icon.reset(SDL_CreateTextureFromSurface(app.ren, surface.get()));
+      if (!entry.icon)
+        system_err << "Could not load desktop icon: " << filename << '\n';
+    }
+    desktopApplications.push_back(std::move(entry));
+  }
+}
+
+void Dimension::launchDesktopApplication(mxApp &app, const DesktopApplication &application) {
+  try {
+    if (!std::filesystem::is_regular_file(application.program))
+      throw std::runtime_error("The configured program file does not exist.");
+    if (!std::filesystem::is_directory(application.directory))
+      throw std::runtime_error("The configured resource directory does not exist.");
+
+    const auto extension = application.program.extension().native();
+    if (_wcsicmp(extension.c_str(), L".c") == 0) {
+      termtabs->newTab(app);
+      termtabs->activeTab()->launchDesktopScript(application.program, application.directory);
+      return;
+    }
+    if (_wcsicmp(extension.c_str(), L".exe") != 0)
+      throw std::runtime_error("The launcher needs a Windows executable or an ls-C .c script.");
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    auto command = L"\"" + application.program.native() + L"\"";
+    if (!CreateProcessW(application.program.c_str(), command.data(), nullptr, nullptr,
+                        FALSE, 0, nullptr, application.directory.c_str(), &startup, &process)) {
+      const auto error = GetLastError();
+      throw std::runtime_error("Windows could not start the executable (error " +
+                               std::to_string(error) + ").");
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+  } catch (const std::exception &error) {
+    system_err << application.name << ": " << error.what() << '\n';
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, application.name.c_str(), error.what(), app.win);
+  }
+}
+#endif
+
 void Dimension::drawIconWithText(bool underline, SDL_Renderer *renderer,
                                  TTF_Font *font, const std::string &name,
                                  SDL_Texture *icon, int x, int y) {
   SDL_Rect iconRect = {x, y, 64, 64};
   SDL_RenderCopy(renderer, icon, nullptr, &iconRect);
-  SDL_Color white = {255, 255, 255};
-  SDL_Color blue = {0, 0, 255};
+  const SDL_Color white{255, 255, 255, 255};
   if (underline == true) {
     TTF_SetFontStyle(font, TTF_STYLE_UNDERLINE | TTF_STYLE_BOLD);
     cursor_shown = true;
   }
 
-  SDL_Surface *textSurface = mx::blendedText(
-      font, name.c_str(), underline == false ? white : blue);
-  SDL_Texture *textTexture =
-      SDL_CreateTextureFromSurface(renderer, textSurface);
-  int textW = 0, textH = 0;
-  SDL_QueryTexture(textTexture, nullptr, nullptr, &textW, &textH);
-  SDL_Rect textRect = {x + (64 - textW) / 2, y + 64, textW, textH};
-  SDL_RenderCopy(renderer, textTexture, nullptr, &textRect);
-  SDL_DestroyTexture(textTexture);
-  SDL_FreeSurface(textSurface);
+  if (auto *textSurface = mx::blendedText(font, name.c_str(), white)) {
+    if (auto *textTexture = SDL_CreateTextureFromSurface(renderer, textSurface)) {
+      const int width = std::min(textSurface->w, 104);
+      const SDL_Rect source{0, 0, width, textSurface->h};
+      const SDL_Rect destination{x + (64 - width) / 2, y + 64, width, textSurface->h};
+      SDL_RenderCopy(renderer, textTexture, &source, &destination);
+      SDL_DestroyTexture(textTexture);
+    }
+    SDL_FreeSurface(textSurface);
+  }
   TTF_SetFontStyle(font, TTF_STYLE_NORMAL);
 }
 
 void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
                           SDL_Texture *dicon, int windowW, int windowH) {
-  int padding = 25;
-  int iconSize = 64;
-  int startX = windowW - iconSize - 10;
-  int startY = 60;
+  constexpr int left = 12, top = 52, cellW = 112, cellH = 94;
+  const auto rows = static_cast<size_t>(std::max(1, (windowH - top - 50) / cellH));
+  const auto columns = static_cast<size_t>(std::max(1, (windowW - left) / cellW));
+#ifdef _WIN32
+  const size_t appCount = desktopApplications.size();
+#else
+  constexpr size_t appCount = 0;
+#endif
+  const size_t perPage = rows * columns;
+  const size_t total = appCount + dimensions.size() - 1;
+  desktopPageCount = std::max<size_t>(1, (total + perPage - 1) / perPage);
+  desktopPage = std::min(desktopPage, desktopPageCount - 1);
+  const size_t first = desktopPage * perPage;
+  const auto place = [&](size_t index) {
+    if (index < first || index - first >= perPage)
+      return SDL_Rect{};
+    const auto slot = index - first;
+    return SDL_Rect{left + static_cast<int>(slot / rows) * cellW,
+                    top + static_cast<int>(slot % rows) * cellH, cellW, cellH - 4};
+  };
 
-  int currentX = startX;
-  int currentY = startY;
-
+#ifdef _WIN32
+  for (size_t i = 0; i < appCount; ++i) {
+    auto &application = desktopApplications[i];
+    application.hit = place(i);
+    if (!application.hit.w)
+      continue;
+    if (selectedApplication == i) {
+      SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+      SDL_SetRenderDrawColor(renderer, 51, 114, 177, 175);
+      SDL_RenderFillRect(renderer, &application.hit);
+    }
+    drawIconWithText(application.hovered, renderer, font, application.name,
+                     application.icon ? application.icon.get() : dicon,
+                     application.hit.x + (cellW - 64) / 2, application.hit.y);
+  }
+#endif
   for (size_t i = 1; i < this->dimensions.size(); ++i) {
     DimensionContainer *con =
         dynamic_cast<DimensionContainer *>(dimensions[i].get());
@@ -940,18 +1045,11 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
       mx::system_err.flush();
       exit(EXIT_FAILURE);
     }
-    con->icon_rect.x = currentX;
-    con->icon_rect.y = currentY;
-    con->icon_rect.w = 64;
-    con->icon_rect.h = 75;
-    drawIconWithText(con->underline, renderer, font, con->name,
-                     con->icon ? con->icon : dicon, currentX, currentY);
-    currentX -= (iconSize + padding);
-
-    if (currentX < 0) {
-      currentX = startX;
-      currentY += (iconSize + padding + 20);
-    }
+    con->icon_rect = place(appCount + i - 1);
+    if (con->icon_rect.w)
+      drawIconWithText(con->underline, renderer, font, con->name,
+                       con->icon ? con->icon : dicon,
+                       con->icon_rect.x + (cellW - 64) / 2, con->icon_rect.y);
   }
 }
 
@@ -1002,15 +1100,43 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       return true;
   }
   int cur = getCurrentDimension();
+  bool handled = false;
   if (cur >= 0 && cur < static_cast<int>(dimensions.size())) {
-    dimensions[cur]->event(app, e);
+    handled = dimensions[cur]->event(app, e);
   }
+  if (getCurrentDimension() == 0 && !handled && e.type == SDL_MOUSEWHEEL &&
+      desktopPageCount > 1) {
+    const float delta = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+    if (delta < 0)
+      desktopPage = std::min(desktopPage + 1, desktopPageCount - 1);
+    else if (delta > 0 && desktopPage > 0)
+      --desktopPage;
+#ifdef _WIN32
+    selectedApplication.reset();
+#endif
+    return true;
+  }
+#ifdef _WIN32
+  if (getCurrentDimension() == 0 && !handled && selectedApplication &&
+      e.type == SDL_KEYDOWN && !e.key.repeat && mx::eventKey(e) == SDLK_RETURN) {
+    launchDesktopApplication(app, desktopApplications[*selectedApplication]);
+    return true;
+  }
+#endif
   if (e.type == SDL_MOUSEMOTION) {
     cursor_x = e.motion.x;
     cursor_y = e.motion.y;
 
     if (getCurrentDimension() == 0) {
       bool hovering_icon = false;
+      const SDL_Point p{cursor_x, cursor_y};
+#ifdef _WIN32
+      const bool overWindow = dash->isVisible() && dash->events.checkWindowClick(p.x, p.y);
+      for (auto &application : desktopApplications) {
+        application.hovered = !overWindow && SDL_PointInRect(&p, &application.hit);
+        hovering_icon |= application.hovered;
+      }
+#endif
       for (size_t i = 1; i < dimensions.size(); ++i) {
         DimensionContainer *con =
             dynamic_cast<DimensionContainer *>(dimensions[i].get());
@@ -1019,7 +1145,6 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
           mx::system_err.flush();
           exit(EXIT_FAILURE);
         }
-        SDL_Point p = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
         if (SDL_PointInRect(&p, &con->icon_rect)) {
           con->underline = true;
           hovering_icon = true;
@@ -1048,6 +1173,23 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
   } else if (e.type == SDL_MOUSEBUTTONDOWN &&
              e.button.button == SDL_BUTTON_LEFT) {
     if (getCurrentDimension() == 0) {
+      const SDL_Point p{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
+#ifdef _WIN32
+      selectedApplication.reset();
+#endif
+      if (handled || (dash->isVisible() && dash->events.checkWindowClick(p.x, p.y)))
+        return true;
+#ifdef _WIN32
+      for (size_t i = 0; i < desktopApplications.size(); ++i) {
+        const auto &application = desktopApplications[i];
+        if (SDL_PointInRect(&p, &application.hit)) {
+          selectedApplication = i;
+          if (e.button.clicks >= 2)
+            launchDesktopApplication(app, application);
+          return true;
+        }
+      }
+#endif
       for (size_t i = 1; i < dimensions.size(); ++i) {
         DimensionContainer *con =
             dynamic_cast<DimensionContainer *>(dimensions[i].get());
@@ -1056,9 +1198,9 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
           mx::system_err.flush();
           exit(EXIT_FAILURE);
         }
-        SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
         if (SDL_PointInRect(&p, &con->icon_rect)) {
           system_bar->loadDimension(i);
+          return true;
         }
       }
     }

@@ -116,6 +116,10 @@ public:
   // TerminalTabs to detect when a child shell exited (e.g.
   // user typed `exit`) so the tab can be auto-closed.
   bool sessionAlive() const;
+#ifdef _WIN32
+  void launchDesktopScript(const std::filesystem::path &program,
+                           const std::filesystem::path &directory);
+#endif
 
   // Public access to the prompt string so the owning
   // TerminalTabs can show a meaningful tab title.
@@ -329,8 +333,9 @@ private:
   std::vector<std::pair<std::string, std::string>> importedModules;
   std::thread evaluationThread;
   struct LsCEvaluation {
+    enum class Kind { source, shell, script };
     std::string source;
-    bool shellCommand;
+    Kind kind;
   };
   std::optional<LsCEvaluation> pendingEvaluation;
   std::atomic<bool> evaluationRunning{false};
@@ -353,7 +358,8 @@ private:
   int runLsCScript(const std::vector<std::string> &arguments);
   void resetLsCInterpreter();
   void submitLsCLine(const std::string &line);
-  void startLsCEvaluation(std::string source, bool shellCommand = false);
+  void startLsCEvaluation(std::string source,
+                          LsCEvaluation::Kind kind = LsCEvaluation::Kind::source);
   void runLsCEvaluations();
   int readLsCInput();
   void submitLsCInput();

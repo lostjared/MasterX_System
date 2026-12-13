@@ -102,12 +102,15 @@ if(WIN32)
   else()
     message(WARNING "Set MASTERX_LSC_EXAMPLES_DIR to the MXParser examples directory to install the ls-c examples.")
   endif()
-  install(DIRECTORY examples/masterx DESTINATION examples FILES_MATCHING PATTERN "*.c")
+  install(DIRECTORY examples/masterx DESTINATION examples
+    FILES_MATCHING PATTERN "*.c" PATTERN "*.png")
   install(FILES examples/masterx/masterx-desktop.c DESTINATION examples)
   install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../MasterX_API.md" DESTINATION .)
   add_custom_command(TARGET MasterX POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:MasterX>/assets"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/masterx" "$<TARGET_FILE_DIR:MasterX>/examples/masterx"
     VERBATIM
   )
   install(TARGETS MasterX RUNTIME_DEPENDENCY_SET masterx_runtime RUNTIME DESTINATION .)
@@ -121,7 +124,7 @@ if(WIN32)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
     include(InstallRequiredSystemLibraries)
   endif()
-  install(DIRECTORY assets DESTINATION .)
+  install(DIRECTORY assets DESTINATION . PATTERN "*~" EXCLUDE)
 else()
   find_package(OpenGL REQUIRED COMPONENTS GLES2)
   target_link_libraries(MasterX PRIVATE OpenGL::GLES2)

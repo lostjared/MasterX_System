@@ -16,6 +16,7 @@ public:
 
 class ConfigFile {
   std::unordered_map<std::string, std::unordered_map<std::string, Item>> values;
+  std::vector<std::string> sectionNames;
   std::string filename;
 
 public:
@@ -23,6 +24,9 @@ public:
   ConfigFile(const std::string &filex);
   ~ConfigFile();
   Item itemAtKey(const std::string &section, const std::string &key);
+  std::string valueOr(const std::string &section, const std::string &key,
+                      const std::string &defaultValue = {}) const;
+  const std::vector<std::string> &sections() const { return sectionNames; }
   void setItem(const std::string &section, const std::string &key,
                const std::string value);
   void loadFile(const std::string &f);
