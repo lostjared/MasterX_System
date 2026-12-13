@@ -12,7 +12,6 @@
 #include <vector>
 #ifdef _WIN32
 #include <filesystem>
-#include <optional>
 #endif
 
 namespace mx {
@@ -129,7 +128,6 @@ private:
   };
 
   std::vector<DesktopApplication> desktopApplications;
-  std::optional<size_t> selectedApplication;
   void loadDesktopApplications(mxApp &app);
   void launchDesktopApplication(mxApp &app, const DesktopApplication &application);
 #endif

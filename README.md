@@ -110,7 +110,7 @@ folder. A relative `icon` names a PNG inside that directory. MasterX uses
 its default icon when the PNG is missing.
 
 Icons appear in config order, from the top down, then in the next column.
-Double-click an icon or select it and press Enter. Scroll over the desktop
+Click an icon to launch it. Scroll over the desktop
 if the icons span several pages. A `.exe` launches as a Windows process.
 An ls-C `.c` launcher opens a new mXTerm tab and runs the script inside
 MasterX. The shipped Notepad and Columns entries use this mode.

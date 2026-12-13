@@ -1027,11 +1027,6 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
     application.hit = place(i);
     if (!application.hit.w)
       continue;
-    if (selectedApplication == i) {
-      SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-      SDL_SetRenderDrawColor(renderer, 51, 114, 177, 175);
-      SDL_RenderFillRect(renderer, &application.hit);
-    }
     drawIconWithText(application.hovered, renderer, font, application.name,
                      application.icon ? application.icon.get() : dicon,
                      application.hit.x + (cellW - 64) / 2, application.hit.y);
@@ -1111,18 +1106,8 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       desktopPage = std::min(desktopPage + 1, desktopPageCount - 1);
     else if (delta > 0 && desktopPage > 0)
       --desktopPage;
-#ifdef _WIN32
-    selectedApplication.reset();
-#endif
     return true;
   }
-#ifdef _WIN32
-  if (getCurrentDimension() == 0 && !handled && selectedApplication &&
-      e.type == SDL_KEYDOWN && !e.key.repeat && mx::eventKey(e) == SDLK_RETURN) {
-    launchDesktopApplication(app, desktopApplications[*selectedApplication]);
-    return true;
-  }
-#endif
   if (e.type == SDL_MOUSEMOTION) {
     cursor_x = e.motion.x;
     cursor_y = e.motion.y;
@@ -1174,17 +1159,12 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
              e.button.button == SDL_BUTTON_LEFT) {
     if (getCurrentDimension() == 0) {
       const SDL_Point p{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
-#ifdef _WIN32
-      selectedApplication.reset();
-#endif
       if (handled || (dash->isVisible() && dash->events.checkWindowClick(p.x, p.y)))
         return true;
 #ifdef _WIN32
-      for (size_t i = 0; i < desktopApplications.size(); ++i) {
-        const auto &application = desktopApplications[i];
+      for (const auto &application : desktopApplications) {
         if (SDL_PointInRect(&p, &application.hit)) {
-          selectedApplication = i;
-          if (e.button.clicks >= 2)
+          if (e.button.clicks == 1)
             launchDesktopApplication(app, application);
           return true;
         }
