@@ -204,23 +204,9 @@ SDL_Rect TerminalTabs::tabBarRect() const {
 SDL_Rect TerminalTabs::terminalRect() const {
   SDL_Rect rc;
   const_cast<TerminalTabs *>(this)->Window::getRect(rc);
-  // Terminal subtracts 28 from rc.y / rc.h internally to skip its
-  // own (would-be) title bar. Shift the rect up by 28 so its
-  // content lands flush against the bottom of our tab bar.
-  // Inset left/right by 1px so the window frame borders remain
-  // visible. Reserve 1px at the bottom for the bottom border line.
   const auto bar = tabBarRect();
-  const int desiredContentY = bar.y + bar.h;
-  const int contentHeight = rc.y + rc.h - 1 - desiredContentY;
-  SDL_Rect inner{
-      rc.x + 1,
-      desiredContentY - 28, // Terminal will add 28 back
-      rc.w - 2,
-      contentHeight + 28
-  };
-  if (inner.h < 28 + 1)
-    inner.h = 28 + 1;
-  return inner;
+  const int top = bar.y + bar.h;
+  return {bar.x, top, bar.w, std::max(0, rc.y + rc.h - 1 - top)};
 }
 
 void TerminalTabs::layoutActiveTab() {
@@ -452,24 +438,9 @@ void TerminalTabs::draw(mxApp &app) {
       t->systemBar = this->systemBar;
   }
 
-  // Draw the active terminal first — its shader/wallpaper covers
-  // the entire screen behind our window. We then re-draw chrome
-  // (title bar + tab strip) ON TOP so they remain visible over
-  // the fullscreen effect. Clip to the client rect (below the tab
-  // bar, inside the left/right/bottom border) so terminal content
-  // never overflows the window frame.
-  if (Terminal *t = activeTab()) {
-    SDL_Rect outer;
-    Window::getRect(outer);
-    const auto bar = tabBarRect();
-    const int contentY = bar.y + bar.h;
-    SDL_Rect termClip{bar.x, contentY, bar.w, outer.y + outer.h - contentY - 1};
-    if (termClip.w > 0 && termClip.h > 0) {
-      SDL_RenderSetClipRect(app.ren, &termClip);
-      t->draw(app);
-      SDL_RenderSetClipRect(app.ren, nullptr);
-    }
-  }
+  // Redraw the chrome over the terminal's wallpaper effect.
+  if (Terminal *t = activeTab())
+    t->draw(app);
 
   Window::drawMenubar(app);
   drawTabBar(app);

@@ -514,6 +514,7 @@ Dimension::Dimension(mxApp &app) {
   int windowPosY = (screenHeight - windowHeight) / 2;
   termtabs->create(term, "mXTerm", windowPosX, windowPosY, windowWidth,
                    windowHeight);
+  termtabs->screenResize(screenWidth, screenHeight);
   term->events.addWindow(termtabs);
   term->setIcon(loadTexture(app, "images/term.png"));
   termtabs->setReload(true);

@@ -293,6 +293,7 @@ private:
   int selAnchorCol = 0;
   int selFocusRow = 0;
   int selFocusCol = 0;
+  SDL_Rect contentRect() const;
   SDL_Rect textViewportRect() const;
   bool pointToCell(int px, int py, int &row, int &col) const;
   void normalizedSelection(int &r0, int &c0, int &r1, int &c1) const;
@@ -352,7 +353,7 @@ private:
   int runLsCShell(const std::string &command);
   int lsCInlineInputColumn() const;
   int lsCInputRows() const;
-  void drawLsCInput(mxApp &app, int x, int y, int lineHeight, int initialColumn);
+  void drawLsCInput(mxApp &app, const SDL_Rect &viewport, int y, int lineHeight, int initialColumn);
   void importLsCModulePaths(std::pair<std::string, std::string> paths);
   int runLsCScript(const std::vector<std::string> &arguments);
   void resetLsCInterpreter();

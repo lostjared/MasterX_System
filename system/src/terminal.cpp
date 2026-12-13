@@ -736,8 +736,8 @@ bool Terminal::setFontSize(int size) {
   font = newFont;
   font_size_ = size;
   clearRunCache();
-  scroll();
   updatePtySize();
+  scroll();
   return true;
 }
 
@@ -747,22 +747,21 @@ bool Terminal::adjustFontSize(int delta) {
   return setFontSize(font_size_ + delta);
 }
 
+SDL_Rect Terminal::contentRect() const {
+  SDL_Rect rect;
+  const_cast<Terminal *>(this)->Window::getRect(rect);
+  if (embedded_)
+    return rect;
+
+  const int top = kTitleBarHeight + 1;
+  return {rect.x + 1, rect.y + top, std::max(0, rect.w - 2),
+          std::max(0, rect.h - top - 1)};
+}
+
 SDL_Rect Terminal::textViewportRect() const {
-  SDL_Rect rc;
-  const_cast<Terminal *>(this)->Window::getRect(rc);
-
-  // Terminal content excludes the title strip and keeps a 5px text pad.
-  rc.y += 28;
-  rc.h -= 28;
-  if (rc.h < 0)
-    rc.h = 0;
-
-  SDL_Rect vp{rc.x + 5, rc.y + 5, rc.w - 10 - scrollBarWidth, rc.h - 10};
-  if (vp.w < 1)
-    vp.w = 1;
-  if (vp.h < 1)
-    vp.h = 1;
-  return vp;
+  const auto rect = contentRect();
+  return {rect.x + 5, rect.y + 5, std::max(0, rect.w - 10 - scrollBarWidth),
+          std::max(0, rect.h - 10)};
 }
 
 bool Terminal::pointToCell(int px, int py, int &row, int &col) const {
@@ -2250,18 +2249,14 @@ void Terminal::draw(mxApp &app) {
     return;
   }
 
-  // If the editor is active, render it inside the window content
-  // area (below the title bar) and skip the regular terminal UI.
+  const auto pane = contentRect();
+  if (pane.w <= 0 || pane.h <= 0)
+    return;
+
   if (editor && editor->isActive()) {
-    SDL_Rect rc;
-    Window::getRect(rc);
-    rc.y += 28;
-    rc.h -= 28;
-    if (rc.h < 0)
-      rc.h = 0;
-    if (!embedded_)
-      Window::drawMenubar(app);
-    editor->draw(app, rc);
+    SDL_RenderSetClipRect(app.ren, &pane);
+    editor->draw(app, pane);
+    SDL_RenderSetClipRect(app.ren, nullptr);
     return;
   }
 
@@ -2286,53 +2281,41 @@ void Terminal::draw(mxApp &app) {
     prompt = outputLines.back();
   }
 #endif
-  SDL_Rect outer;
-  Window::getRect(outer);
-  // Make sure the PTY always reflects the current window size; the
-  // initial constructor call ran before the window was sized.
   updatePtySize();
+
+  // The wallpaper effect can cover the desktop, so draw it before clipping the pane.
+  const bool effect = dim && activeEffect_ != TermEffect::None && !dim->getMatrix();
+  const bool matrix = dim && !embedded_ && dim->getMatrix();
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 200);
-  if (activeEffect_ != TermEffect::None && !dim->getMatrix()) {
+  if (effect)
     drawEffectBackground(app);
-  } else if (!embedded_ && dim->getMatrix()) {
+  else if (matrix)
     SDL_RenderCopy(app.ren, dim->matrix_tex, nullptr, nullptr);
-  } else if (dim->wallpaper) {
-    // Fake transparency: blit the portion of the desktop wallpaper
-    // that lies behind this window, then let the dark overlay follow.
-    int wpW = dim->wallpaper->w;
-    int wpH = dim->wallpaper->h;
-    SDL_Rect src = {outer.x * wpW / app.width, outer.y * wpH / app.height,
-                    outer.w * wpW / app.width, outer.h * wpH / app.height};
-    SDL_RenderCopy(app.ren, dim->wallpaper, &src, &outer);
+  if (!embedded_ && (effect || matrix))
+    Window::drawMenubar(app);
+
+  SDL_RenderSetClipRect(app.ren, &pane);
+  if (dim && dim->wallpaper && !effect && !matrix) {
+    const int wpW = dim->wallpaper->w;
+    const int wpH = dim->wallpaper->h;
+    const SDL_Rect src{pane.x * wpW / app.width, pane.y * wpH / app.height,
+                       pane.w * wpW / app.width, pane.h * wpH / app.height};
+    SDL_RenderCopy(app.ren, dim->wallpaper, &src, &pane);
   }
-  // Translucent dark overlay for the terminal content area. When
-  // embedded, the parent draws title bar / tab strip on top of us
-  // afterwards, so restrict the overlay to our content rect to
-  // keep the shader/wallpaper showing through above the chrome.
-  SDL_Rect fillRect = outer;
-  if (embedded_) {
-    fillRect.y += 28;
-    fillRect.h -= 28;
-    if (fillRect.h < 0)
-      fillRect.h = 0;
-  }
-  SDL_RenderFillRect(app.ren, &fillRect);
+  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 200);
+  SDL_RenderFillRect(app.ren, &pane);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
 
-  SDL_Rect contentRect = outer;
-  contentRect.y += 28;
-  contentRect.h -= 28;
-  if (contentRect.h < 0)
-    contentRect.h = 0;
-  SDL_Rect viewport = textViewportRect();
+  const SDL_Rect viewport = textViewportRect();
+  scrollBarHeight = 0;
+  if (viewport.w == 0 || viewport.h == 0) {
+    SDL_RenderSetClipRect(app.ren, nullptr);
+    return;
+  }
 
-  if (!embedded_)
-    Window::drawMenubar(app);
-  // Clip text rendering to the exact viewport used for PTY sizing.
   SDL_RenderSetClipRect(app.ren, &viewport);
-
-  int lineHeight = mx::fontHeight(font);
+  const int lineHeight = std::max(1, mx::fontHeight(font));
+  maxVisibleLines = std::max(1, viewport.h / lineHeight);
   int y = viewport.y;
 
 #ifdef _WIN32
@@ -2376,10 +2359,6 @@ void Terminal::draw(mxApp &app) {
     int cur_y = viewport.y + ansiCursorRow * lineHeight;
     int cur_x = viewport.x + ansiCursorCol * cellW;
     drawCursor(app, cur_x, cur_y, cursorBlinkOn());
-    int totalLinesAlt = static_cast<int>(outputLines.size());
-    if (totalLinesAlt <= maxVisibleLines) {
-      scrollBarHeight = 0;
-    }
     SDL_RenderSetClipRect(app.ren, nullptr);
     return;
   }
@@ -2459,9 +2438,10 @@ void Terminal::draw(mxApp &app) {
   const int inlineColumn = lsCInlineInputColumn();
   if (inlineColumn > 0 && y > viewport.y &&
       outputRow == static_cast<int>(outputLines.size()))
-    drawLsCInput(app, viewport.x, y - lineHeight, lineHeight, inlineColumn);
-  else if (inlineColumn == 0 && (waitingForInput || !evaluationRunning))
-    drawLsCInput(app, viewport.x, y, lineHeight, 0);
+    drawLsCInput(app, viewport, y - lineHeight, lineHeight, inlineColumn);
+  else if ((inlineColumn == 0 && (waitingForInput || !evaluationRunning)) ||
+           (waitingForInput && reservedInputRows >= maxVisibleLines))
+    drawLsCInput(app, viewport, y, lineHeight, 0);
 #endif
 
   int totalLines = static_cast<int>(outputLines.size());
@@ -2474,14 +2454,6 @@ void Terminal::draw(mxApp &app) {
   totalLines += totalWrappedLines;
 #endif
 
-  // Recompute the visible-line capacity from the current content rect
-  // so a window resize (especially a horizontal-only one that doesn't
-  // call scroll()) immediately corrects the scrollbar geometry.
-  if (lineHeight > 0) {
-    maxVisibleLines = viewport.h / lineHeight;
-    if (maxVisibleLines < 1)
-      maxVisibleLines = 1;
-  }
   // scrollOffset indexes outputLines directly. The drawing loop above
   // reserves the bottom reservedInputRows for any locally-rendered input
   // line, so the largest scrollOffset that still fills the output
@@ -2502,29 +2474,11 @@ void Terminal::draw(mxApp &app) {
     scrollOffset = 0;
 
   if (totalLines > maxVisibleLines) {
-    SDL_RenderSetClipRect(app.ren, &contentRect);
-    int offx = contentRect.x + contentRect.w;
-    int offy = contentRect.y;
-    int availableHeight = contentRect.h;
-
-    scrollBarHeight = (maxVisibleLines * availableHeight) / totalLines;
-
-    if (scrollBarHeight < 10) {
-      scrollBarHeight = 10;
-    }
-
-    // Use the same maxScroll that bounds scrollOffset so the bar
-    // reaches the bottom of the track exactly when content does.
-    int denom = maxScroll > 0 ? maxScroll : 1;
-    scrollBarPosY =
-        offy + (scrollOffset * (availableHeight - scrollBarHeight)) / denom;
-
-    if (scrollBarPosY + scrollBarHeight > contentRect.y + contentRect.h) {
-      scrollBarPosY = contentRect.y + contentRect.h - scrollBarHeight;
-    }
-
-    SDL_Rect scrollBarRect = {offx - scrollBarWidth, scrollBarPosY,
-                              scrollBarWidth, scrollBarHeight};
+    SDL_RenderSetClipRect(app.ren, &pane);
+    scrollBarHeight = std::min(pane.h, std::max(10, (maxVisibleLines * pane.h) / totalLines));
+    scrollBarPosY = pane.y + (scrollOffset * (pane.h - scrollBarHeight)) / std::max(1, maxScroll);
+    const SDL_Rect scrollBarRect{pane.x + pane.w - scrollBarWidth, scrollBarPosY,
+                                 scrollBarWidth, scrollBarHeight};
     SDL_SetRenderDrawColor(app.ren, 100, 100, 100, 255);
     SDL_RenderFillRect(app.ren, &scrollBarRect);
   }
@@ -2671,7 +2625,7 @@ void Terminal::drawCursor(mxApp &app, int x, int y, bool showCursor) {
     int textHeight = mx::fontHeight(font);
     SDL_SetRenderDrawColor(app.ren, text_color.r, text_color.g, text_color.b,
                            255);
-    SDL_RenderDrawLine(app.ren, x, y, x, y + textHeight);
+    SDL_RenderDrawLine(app.ren, x, y, x, y + textHeight - 1);
   }
 }
 
@@ -3311,15 +3265,15 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     }
   }
 
-  SDL_Rect rc;
-  Window::getRect(rc);
-  rc.y += 28;
+  const auto rc = contentRect();
   if (e.type == SDL_MOUSEBUTTONDOWN) {
     int mouseX = e.button.x;
     int mouseY = e.button.y;
 
-    if (mouseX >= rc.x + rc.w - scrollBarWidth && mouseY >= scrollBarPosY &&
-        mouseY <= scrollBarPosY + scrollBarHeight) {
+    const SDL_Point pointer{mouseX, mouseY};
+    const SDL_Rect thumb{rc.x + rc.w - scrollBarWidth, scrollBarPosY,
+                         scrollBarWidth, scrollBarHeight};
+    if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&pointer, &thumb)) {
       isScrolling = true;
       scrollBarDragOffset = mouseY - scrollBarPosY;
     } else if (e.button.button == SDL_BUTTON_LEFT) {
@@ -3368,7 +3322,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   if (e.type == SDL_MOUSEMOTION && isScrolling) {
     int mouseY = e.motion.y;
     int newScrollPosY = mouseY - scrollBarDragOffset;
-    int availableHeight = rc.h - 28;
+    int availableHeight = rc.h;
     int scrollableRange = availableHeight - scrollBarHeight;
     // Use the same maxScroll the draw and wheel paths use so the
     // bar's drag range matches what the wheel/draw can reach.
@@ -4021,10 +3975,17 @@ int Terminal::lsCInlineInputColumn() const {
 int Terminal::lsCInputRows() const {
   const int inlineColumn = lsCInlineInputColumn();
   const int prefix = waitingForInput ? inlineColumn : utf8_cell_count(prompt);
-  return (prefix + utf8_cell_count(inputText)) / termCols + (inlineColumn == 0);
+  const int requested = (prefix + utf8_cell_count(inputText)) / termCols + (inlineColumn == 0);
+  const int lineHeight = std::max(1, mx::fontHeight(font));
+  const int paneRows = textViewportRect().h / lineHeight;
+  // A long prompt can wrap across the entire pane at large font sizes.
+  // Leave room for recent output, including a trailing newline.
+  const int outputRows = std::min(2, static_cast<int>(outputLines.size()));
+  const int inputLimit = std::max(1, paneRows - outputRows);
+  return std::min(requested, inputLimit);
 }
 
-void Terminal::drawLsCInput(mxApp &app, int x, int y, int lineHeight,
+void Terminal::drawLsCInput(mxApp &app, const SDL_Rect &viewport, int y, int lineHeight,
                             int initialColumn) {
   const std::string prefix = waitingForInput ? "" : prompt;
   const std::string text = prefix + inputText;
@@ -4034,19 +3995,26 @@ void Terminal::drawLsCInput(mxApp &app, int x, int y, int lineHeight,
   y += (initialColumn / termCols) * lineHeight;
   initialColumn %= termCols;
 
-  for (int offset = 0, column = initialColumn, row = 0; offset < cells;
-       column = 0, ++row) {
+  const int cursor = initialColumn + utf8_cell_count(prefix) +
+                     utf8_cell_count(inputText.substr(0, cursorPosition));
+  const int cursorRow = cursor / termCols;
+  const int visibleRows = std::max(1, (viewport.y + viewport.h - y) / lineHeight);
+  const int firstRow = std::max(0, cursorRow - visibleRows + 1);
+  int column = firstRow == 0 ? initialColumn : 0;
+  int offset = std::max(0, firstRow * termCols - initialColumn);
+
+  for (int row = 0; row < visibleRows && offset < cells; ++row) {
     const int end = std::min(cells, offset + termCols - column);
     const auto beginByte = utf8_cell_to_byte(text, offset);
     const auto endByte = utf8_cell_to_byte(text, end);
     renderText(app, text.substr(beginByte, endByte - beginByte),
-               x + column * cellWidth, y + row * lineHeight);
+               viewport.x + column * cellWidth, y + row * lineHeight);
     offset = end;
+    column = 0;
   }
-  const int cursor = initialColumn + utf8_cell_count(prefix) +
-                     utf8_cell_count(inputText.substr(0, cursorPosition));
-  drawCursor(app, x + (cursor % termCols) * cellWidth,
-             y + (cursor / termCols) * lineHeight, cursorBlinkOn());
+
+  drawCursor(app, viewport.x + (cursor % termCols) * cellWidth,
+             y + (cursorRow - firstRow) * lineHeight, cursorBlinkOn());
 }
 
 int Terminal::runLsCShell(const std::string &command) {
