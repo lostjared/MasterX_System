@@ -3,10 +3,18 @@
 #include "mx_window.hpp"
 #include <fstream>
 #include <stdexcept>
+#ifdef _WIN32
 #include <windows.h>
 #include <commdlg.h>
 #ifndef MASTERX_SDL3
 #include <SDL_syswm.h>
+#endif
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <future>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace mx {
@@ -14,6 +22,7 @@ namespace {
 
 constexpr size_t maxTextBytes = 8 * 1024 * 1024;
 
+#ifdef _WIN32
 HWND hostWindow(SDL_Window *window) {
 #ifdef MASTERX_SDL3
   return static_cast<HWND>(SDL_GetPointerProperty(
@@ -24,11 +33,25 @@ HWND hostWindow(SDL_Window *window) {
   return SDL_GetWindowWMInfo(window, &info) ? info.info.win.window : nullptr;
 #endif
 }
+#endif
 
 bool validText(std::string_view text) {
-  return text.size() <= maxTextBytes && text.find('\0') == std::string_view::npos &&
-      (text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                                           static_cast<int>(text.size()), nullptr, 0) > 0);
+  if (text.size() > maxTextBytes || text.find('\0') != std::string_view::npos)
+    return false;
+#ifdef _WIN32
+  return text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+                                            static_cast<int>(text.size()), nullptr, 0) > 0;
+#else
+  const char *next = text.data();
+  size_t remaining = text.size();
+  while (remaining) {
+    const auto before = remaining;
+    if (SDL_StepUTF8(&next, &remaining) == SDL_INVALID_UNICODE_CODEPOINT &&
+        before - remaining != 3)
+      return false;
+  }
+  return true;
+#endif
 }
 
 } // namespace
@@ -71,8 +94,8 @@ bool ScriptTextView::load(const std::filesystem::path &path) {
   if (hasBom)
     content.erase(0, 3);
   const auto firstBreak = content.find_first_of("\r\n");
-  const bool useCrLf = firstBreak == std::string::npos ||
-                       content.compare(firstBreak, 2, "\r\n") == 0;
+  const bool useCrLf = firstBreak == std::string::npos
+      ? defaultCrLf : content.compare(firstBreak, 2, "\r\n") == 0;
   editor.setBuffer(content, false);
   bom = hasBom;
   crlf = useCrLf;
@@ -93,6 +116,7 @@ bool ScriptTextView::save(const std::filesystem::path &path) {
     return false;
 
   // Write beside the destination and replace it only after a successful flush.
+#ifdef _WIN32
   static unsigned sequence = 0;
   const auto temp = path.parent_path() / (L".masterx-edit-" +
       std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++sequence) + L".tmp");
@@ -110,10 +134,35 @@ bool ScriptTextView::save(const std::filesystem::path &path) {
     DeleteFileW(temp.c_str());
     return false;
   }
+#else
+  auto temp = (path.parent_path() / ".masterx-edit-XXXXXX").native();
+  const int file = mkostemp(temp.data(), O_CLOEXEC);
+  if (file < 0)
+    return false;
+  size_t offset = 0;
+  while (offset < output.size()) {
+    const auto count = write(file, output.data() + offset, output.size() - offset);
+    if (count < 0 && errno == EINTR)
+      continue;
+    if (count <= 0)
+      break;
+    offset += static_cast<size_t>(count);
+  }
+  struct stat existing{};
+  const bool havePermissions = stat(path.c_str(), &existing) != 0 ||
+      fchmod(file, existing.st_mode & 0777) == 0;
+  const bool complete = offset == output.size() && havePermissions && fsync(file) == 0;
+  const bool closed = close(file) == 0;
+  if (!complete || !closed || rename(temp.c_str(), path.c_str()) != 0) {
+    unlink(temp.c_str());
+    return false;
+  }
+#endif
   editor.markSaved();
   return true;
 }
 
+#ifdef _WIN32
 std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial) {
   std::wstring filename(32768, L'\0');
   const bool directory = initial.filename().empty() || std::filesystem::is_directory(initial);
@@ -142,7 +191,43 @@ std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &ini
   return {path.begin(), path.end()};
 }
 
+#else
+namespace {
+struct FileDialog {
+  std::promise<std::string> result;
+  std::string location;
+};
+
+void SDLCALL finishFileDialog(void *userdata, const char *const *files, int) {
+  const std::unique_ptr<FileDialog> dialog(static_cast<FileDialog *>(userdata));
+  try {
+    if (!files)
+      throw std::runtime_error(std::string("Could not open the file dialog: ") + SDL_GetError());
+    dialog->result.set_value(*files ? *files : "");
+  } catch (...) {
+    dialog->result.set_exception(std::current_exception());
+  }
+}
+}
+
+std::future<std::string> pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial) {
+  auto dialog = std::make_unique<FileDialog>();
+  dialog->location = initial.string();
+  if (std::filesystem::is_directory(initial) && !dialog->location.ends_with('/'))
+    dialog->location += '/';
+  auto result = dialog->result.get_future();
+  const char *location = dialog->location.c_str();
+  static constexpr SDL_DialogFileFilter filters[] = {{"Text documents", "txt"}, {"All files", "*"}};
+  if (save)
+    SDL_ShowSaveFileDialog(finishFileDialog, dialog.release(), app.win, filters, 2, location);
+  else
+    SDL_ShowOpenFileDialog(finishFileDialog, dialog.release(), app.win, filters, 2, location, false);
+  return result;
+}
+#endif
+
 int showTextDialog(mxApp &app, bool confirm, const std::string &title, const std::string &message) {
+#ifdef _WIN32
   const auto wideTitle = std::filesystem::path(std::u8string(title.begin(), title.end())).native();
   const auto wideMessage = std::filesystem::path(std::u8string(message.begin(), message.end())).native();
   const auto flags = confirm ? MB_YESNOCANCEL | MB_ICONQUESTION : MB_OK | MB_ICONINFORMATION;
@@ -150,6 +235,17 @@ int showTextDialog(mxApp &app, bool confirm, const std::string &title, const std
   if (result == IDYES || result == IDOK)
     return 1;
   return result == IDNO ? 0 : -1;
+#else
+  const SDL_MessageBoxButtonData choices[] = {
+      {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, confirm ? "Yes" : "OK"},
+      {0, 0, "No"}, {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, -1, "Cancel"}};
+  const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, app.win, title.c_str(),
+      message.c_str(), confirm ? 3 : 1, choices, nullptr};
+  int result = -1;
+  if (!SDL_ShowMessageBox(&dialog, &result))
+    throw std::runtime_error(std::string("Could not open the message dialog: ") + SDL_GetError());
+  return result;
+#endif
 }
 
 } // namespace mx

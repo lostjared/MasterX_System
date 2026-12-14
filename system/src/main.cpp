@@ -19,6 +19,7 @@
 #include "splash.hpp"
 #include "window.hpp"
 #include <iostream>
+#include "runtime_paths.hpp"
 #include <limits.h>
 #include <memory>
 #include <mutex>
@@ -222,7 +223,7 @@ void eventProc() {
   while (SDL_PollEvent(&e))
     handleEvent(e);
 #endif
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (p_app->active)
     p_app->scriptDesktop.process(*p_app, static_cast<mx::Dimension &>(*(*screens)[ID_DIM]));
 #endif
@@ -325,6 +326,7 @@ SDL_Texture *loadTexture(mx::mxApp &app, const std::string &name, int &w,
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
+  SDL_FreeSurface(surf);
   return tex;
 }
 
@@ -340,8 +342,7 @@ void quit() {
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
-  const auto executableDir = mx::executableDirectory();
-  mx::addBundledBinToPath(std::u8string(executableDir.begin(), executableDir.end()));
+  mx::addBundledBinToPath(mx::utf8Path(mx::executableDirectory()));
 #endif
 
   Argz<std::string> argz(argc, argv);
@@ -400,44 +401,32 @@ int main(int argc, char **argv) {
     mx::system_err << "Syntax Error: " << e.text() << "\n";
   }
 
-  if (path.length() > 0) {
-#ifdef _WIN32
-    auto hasConfig = [](const std::string &directory) {
-      auto *config = mx::openFile((directory + "/mx.cfg").c_str(), "rb");
-      if (!config)
-        return false;
-      mx::closeFile(config);
-      return true;
-    };
-    if (!hasConfig(path)) {
-      if (hasConfig(path + "/assets")) {
-        path += "/assets";
-      } else {
-        mx::system_err << "MasterX System: Could not find mx.cfg under " << path
-                       << ". Use the assets folder or omit --path to use the "
-                          "assets beside MasterX.exe.\n";
-        mx::system_err.flush();
-        return EXIT_FAILURE;
-      }
-    }
+#ifndef FOR_WASM
+  const auto hasConfig = [](const std::string &directory) {
+    auto *config = mx::openFile((directory + "/mx.cfg").c_str(), "rb");
+    if (!config)
+      return false;
+    mx::closeFile(config);
+    return true;
+  };
+  if (path.empty()) {
+    const auto assets = (mx::desktopInstallRoot() / "assets").u8string();
+    path.assign(assets.begin(), assets.end());
+  } else if (!hasConfig(path) && hasConfig(path + "/assets")) {
+    path += "/assets";
+  }
+  if (!hasConfig(path)) {
+    mx::system_err << "MasterX System: Could not find mx.cfg under " << path
+                   << ". Use --path to select the assets folder.\n";
+    return EXIT_FAILURE;
+  }
 #endif
-    mx::system_out << "MasterX System: path set to: " << path << "\n";
+  if (!path.empty()) {
+    mx::system_out << "MasterX System: path set to: " << path << '\n';
     cur_path = path;
-  } else {
-#if defined(_WIN32)
-    if (!executableDir.empty())
-      cur_path = executableDir + "assets";
-#elif !defined(FOR_WASM)
-    argz.help(std::cout);
-    std::cout.flush();
-    exit(EXIT_FAILURE);
-#endif
   }
 
-  mx::mxApp app;
-  p_app = &app;
-
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   // Keep the desktop visible behind graphics windows opened by ls-c scripts.
   SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 #endif
@@ -457,10 +446,21 @@ int main(int argc, char **argv) {
   if (TTF_Init() < 0) {
 #endif
     mx::system_err << "Error initializing SDL_ttf: " << SDL_GetError() << "\n";
+    SDL_Quit();
     return 1;
   }
 
+#ifdef FOR_WASM
   atexit(quit);
+#else
+  // Shut SDL down before the process runs graphics-driver exit callbacks.
+  struct SdlSession {
+    ~SdlSession() { quit(); }
+  } sdlSession;
+#endif
+
+  mx::mxApp app;
+  p_app = &app;
 
   // Show the OS cursor: the system uses real SDL cursors (arrow / hand /
   // resize) rather than a software-drawn cursor texture.
@@ -494,7 +494,7 @@ int main(int argc, char **argv) {
 
   if (full) {
     app.set_fullscreen(app.win, true);
-#if defined(_WIN32) && defined(MASTERX_SDL3)
+#ifdef MASTERX_SDL3
     SDL_SyncWindow(app.win);
 #endif
     int width = 0, height = 0;
@@ -534,6 +534,10 @@ int main(int argc, char **argv) {
   while (app.active == true) {
     eventProc();
   }
+#ifdef MASTERX_SDL3
+  SDL_SetEventFilter(nullptr, nullptr);
+  SDL_StopTextInput(app.win);
+#endif
 #else
   emscripten_set_main_loop(eventProc, 0, 1);
 #endif

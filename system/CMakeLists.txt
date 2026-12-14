@@ -8,8 +8,8 @@ if(MASTERX_USE_SDL2)
   find_package(SDL2 CONFIG REQUIRED)
   find_package(SDL2_ttf CONFIG REQUIRED)
 else()
-  find_package(SDL3 CONFIG REQUIRED)
-  find_package(SDL3_ttf CONFIG REQUIRED)
+  find_package(SDL3 3.2 CONFIG REQUIRED)
+  find_package(SDL3_ttf 3.2 CONFIG REQUIRED)
 endif()
 find_package(PNG REQUIRED)
 
@@ -38,7 +38,7 @@ if(WIN32)
   list(PREPEND CMAKE_PREFIX_PATH "${MASTERX_MXPARSER_ROOT}")
   find_package(MXParser CONFIG REQUIRED)
   set_target_properties(MasterX PROPERTIES WIN32_EXECUTABLE TRUE)
-  target_compile_definitions(MasterX PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
+  target_compile_definitions(MasterX PRIVATE MASTERX_DESKTOP_LAUNCHERS MASTERX_LSC NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
   target_link_libraries(MasterX PRIVATE OpenGL::GL mxparser::mxparser ole32 uuid comdlg32 crypt32)
   target_sources(MasterX PRIVATE src/windows_shell.cpp src/ls_c_desktop.cpp
     src/ls_c_text_view.cpp windows/MasterX.rc)
@@ -126,11 +126,127 @@ if(WIN32)
   endif()
   install(DIRECTORY assets DESTINATION . PATTERN "*~" EXCLUDE)
 else()
+  include(GNUInstallDirs)
   find_package(OpenGL REQUIRED COMPONENTS GLES2)
   target_link_libraries(MasterX PRIVATE OpenGL::GLES2)
-  install(TARGETS MasterX RUNTIME DESTINATION bin)
-  install(DIRECTORY assets DESTINATION share/applications/MasterX)
-  install(FILES MasterX_System.desktop DESTINATION share/applications)
+  set(masterx_data_dir "${CMAKE_INSTALL_DATADIR}/applications/MasterX")
+  file(RELATIVE_PATH masterx_data_from_bin "${CMAKE_INSTALL_FULL_BINDIR}"
+    "${CMAKE_INSTALL_FULL_DATADIR}/applications/MasterX")
+  target_compile_definitions(MasterX PRIVATE "MASTERX_DATA_FROM_BIN=\"${masterx_data_from_bin}\"")
+  install(TARGETS MasterX RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  install(DIRECTORY assets DESTINATION "${masterx_data_dir}" PATTERN "*~" EXCLUDE)
+  install(FILES MasterX_System.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+  install(FILES assets/images/xicon.png
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"
+    RENAME MasterX_System.png)
+
+  add_custom_command(TARGET MasterX POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:MasterX>/assets"
+    VERBATIM)
+
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(MasterX PRIVATE MASTERX_DESKTOP_LAUNCHERS)
+    find_library(MASTERX_UTIL_LIBRARY util)
+    if(MASTERX_UTIL_LIBRARY)
+      target_link_libraries(MasterX PRIVATE "${MASTERX_UTIL_LIBRARY}")
+    endif()
+    set(MASTERX_LSC "AUTO" CACHE STRING "Enable ls-C desktop scripting (AUTO, ON, OFF)")
+    set_property(CACHE MASTERX_LSC PROPERTY STRINGS AUTO ON OFF)
+    set(MASTERX_MXPARSER_ROOT "" CACHE PATH "Linux MXParser and MXLex SDK installation")
+    if(NOT MASTERX_LSC MATCHES "^(AUTO|ON|OFF)$")
+      message(FATAL_ERROR "MASTERX_LSC must be AUTO, ON or OFF")
+    endif()
+    if(NOT MASTERX_LSC STREQUAL "OFF" AND NOT MASTERX_USE_SDL2)
+      if(MASTERX_MXPARSER_ROOT)
+        file(REAL_PATH "${MASTERX_MXPARSER_ROOT}" mxparser_prefix)
+        list(PREPEND CMAKE_PREFIX_PATH "${mxparser_prefix}")
+        # A previous configure may have found packages in a different SDK.
+        foreach(package IN ITEMS MXParser MXLex)
+          if(${package}_DIR)
+            file(REAL_PATH "${${package}_DIR}" cached_package_dir)
+            cmake_path(IS_PREFIX mxparser_prefix "${cached_package_dir}" NORMALIZE in_sdk)
+            if(NOT in_sdk)
+              unset(${package}_DIR CACHE)
+            endif()
+          endif()
+        endforeach()
+        find_package(MXParser CONFIG QUIET PATHS "${mxparser_prefix}" NO_DEFAULT_PATH)
+      else()
+        find_package(MXParser CONFIG QUIET)
+      endif()
+      # Resolve the modules and their matching declarations from the same SDK.
+      get_filename_component(mxparser_lib_dir "${MXParser_DIR}/../.." ABSOLUTE)
+      if(NOT MASTERX_MXPARSER_ROOT)
+        get_filename_component(mxparser_prefix "${mxparser_lib_dir}/.." ABSOLUTE)
+        if(NOT EXISTS "${mxparser_prefix}/share/ls-c/cstd.ls-h")
+          get_filename_component(mxparser_prefix "${mxparser_prefix}/.." ABSOLUTE)
+        endif()
+      endif()
+      set(mxparser_import_dir "${mxparser_prefix}/share/ls-c")
+      if(MXParser_FOUND AND EXISTS "${mxparser_lib_dir}/libcstd.so"
+          AND EXISTS "${mxparser_import_dir}/cstd.ls-h")
+        find_package(Threads REQUIRED)
+        target_compile_definitions(MasterX PRIVATE MASTERX_LSC)
+        target_link_libraries(MasterX PRIVATE mxparser::mxparser Threads::Threads)
+        target_sources(MasterX PRIVATE src/linux_shell.cpp src/ls_c_desktop.cpp src/ls_c_text_view.cpp)
+
+        set(mxparser_modules "${mxparser_lib_dir}/libcstd.so" "${mxparser_import_dir}/cstd.ls-h")
+        foreach(module IN ITEMS graphics mxvk)
+          if(EXISTS "${mxparser_lib_dir}/libls-${module}.so" AND
+              EXISTS "${mxparser_import_dir}/${module}.ls-h")
+            list(APPEND mxparser_modules "${mxparser_lib_dir}/libls-${module}.so"
+              "${mxparser_import_dir}/${module}.ls-h")
+          endif()
+        endforeach()
+        set(mxparser_examples "${mxparser_import_dir}/examples")
+        if(NOT IS_DIRECTORY "${mxparser_examples}" AND
+            IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/examples")
+          get_filename_component(mxparser_examples
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/examples" ABSOLUTE)
+        endif()
+        set(MASTERX_LSC_EXAMPLES_DIR "${mxparser_examples}" CACHE PATH "Path to the ls-C examples")
+        add_custom_target(MasterXLinuxModules
+          COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MasterX>/modules"
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different ${mxparser_modules} "$<TARGET_FILE_DIR:MasterX>/modules"
+          COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/examples/masterx"
+            "$<TARGET_FILE_DIR:MasterX>/examples/masterx"
+          VERBATIM)
+        add_dependencies(MasterX MasterXLinuxModules)
+        if(IS_DIRECTORY "${mxparser_prefix}/bin/data")
+          add_custom_command(TARGET MasterXLinuxModules POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${mxparser_prefix}/bin/data"
+              "$<TARGET_FILE_DIR:MasterX>/data" VERBATIM)
+        endif()
+        install(FILES ${mxparser_modules} DESTINATION "${masterx_data_dir}/modules")
+        install(DIRECTORY "${mxparser_prefix}/bin/data" DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
+        if(IS_DIRECTORY "${MASTERX_LSC_EXAMPLES_DIR}")
+          install(DIRECTORY "${MASTERX_LSC_EXAMPLES_DIR}/" DESTINATION "${masterx_data_dir}/examples"
+            FILES_MATCHING PATTERN "*.c" PATTERN "*.ls-h" PATTERN "*.md" PATTERN "*.bmp"
+            PATTERN "*.png" PATTERN "*.ttf" PATTERN "*.spv" PATTERN "*.obj" PATTERN "*.txt"
+            PATTERN "*.vert" PATTERN "*.frag" PATTERN "CMakeLists.txt" EXCLUDE
+            PATTERN "module.ls-h" EXCLUDE)
+        endif()
+        install(DIRECTORY "${mxparser_prefix}/bin/darkside"
+          DESTINATION "${masterx_data_dir}/examples/mxvk" OPTIONAL)
+        install(DIRECTORY examples/masterx DESTINATION "${masterx_data_dir}/examples"
+          FILES_MATCHING PATTERN "*.c" PATTERN "*.png")
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../MasterX_API.md" DESTINATION "${masterx_data_dir}")
+        message(STATUS "MasterX ls-C scripting enabled")
+      elseif(MASTERX_LSC STREQUAL "ON" OR MASTERX_MXPARSER_ROOT)
+        message(FATAL_ERROR
+          "MasterX ls-C scripting requires the Linux MXParser/MXLex SDK with cstd. "
+          "MASTERX_MXPARSER_ROOT='${MASTERX_MXPARSER_ROOT}', MXParser_DIR='${MXParser_DIR}'. "
+          "Install MXParser with WITH_NATIVE_MODULES=ON, then set MASTERX_MXPARSER_ROOT to its install prefix. "
+          "See the Linux build section in README.md.")
+      else()
+        message(STATUS "MXParser SDK with cstd not found. MasterX will use the Bash terminal.")
+      endif()
+    elseif(MASTERX_LSC STREQUAL "ON")
+      message(FATAL_ERROR "MasterX ls-C scripting on Linux requires SDL3")
+    endif()
+  endif()
+
 endif()
 
 target_link_libraries(MasterX PRIVATE PNG::PNG)

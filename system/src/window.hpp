@@ -8,7 +8,7 @@
 
 #include "cfg.hpp"
 #include "tee_stream.hpp"
-#ifdef _WIN32
+#ifdef MASTERX_LSC
 #include "ls_c_desktop.hpp"
 #endif
 #include <iostream>
@@ -24,7 +24,7 @@ enum { ID_LOAD = 0, ID_DIM };
 namespace mx {
 
 struct mxApp {
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   LsCDesktop scriptDesktop;
 #endif
   SDL_Window *win;

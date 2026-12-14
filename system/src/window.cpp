@@ -97,7 +97,6 @@ bool mxApp::init(const std::string &name, int w, int h) {
 #endif
   if (win == nullptr) {
     mx::system_err << "SDL_CreateWindow Error: " << SDL_GetError() << std::endl;
-    SDL_Quit();
     return false;
   }
 
@@ -107,7 +106,6 @@ bool mxApp::init(const std::string &name, int w, int h) {
     delete ren;
     ren = nullptr;
     SDL_DestroyWindow(win);
-    SDL_Quit();
     return false;
   }
 
@@ -117,7 +115,6 @@ bool mxApp::init(const std::string &name, int w, int h) {
     delete ren;
     ren = nullptr;
     SDL_DestroyWindow(win);
-    SDL_Quit();
     return false;
   }
   init_ = true;
@@ -216,7 +213,10 @@ void mxApp::set_fullscreen(SDL_Window *window, bool fullscreen) {
   }
   updateTaskbarFullscreen(window, fullscreen);
 #elif defined(MASTERX_SDL3)
-  SDL_SetWindowFullscreen(window, fullscreen);
+  if (!SDL_SetWindowFullscreen(window, fullscreen)) {
+    system_err << "Could not change fullscreen mode: " << SDL_GetError() << '\n';
+    return;
+  }
 #else
   if (fullscreen) {
 #ifdef __EMSCRIPTEN__
@@ -294,6 +294,9 @@ TTF_Font *mxApp::loadFont(const std::string &font, const int size) {
 }
 
 mxApp::~mxApp() {
+#ifdef MASTERX_LSC
+  scriptDesktop.shutdown();
+#endif
   release();
   TTF_CloseFont(font);
   TTF_CloseFont(matrix_font_);

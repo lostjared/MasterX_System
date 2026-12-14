@@ -4,7 +4,11 @@
 #include "mx_controls.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
+#ifdef _WIN32
 #include "windows_shell.hpp"
+#else
+#include "linux_shell.hpp"
+#endif
 #include <MXParser/interpreter.hpp>
 #include <algorithm>
 #include <chrono>
@@ -297,13 +301,17 @@ void LsCDesktop::Run::wait(int milliseconds) {
                          [this] { return interrupted.load(); });
 }
 
-LsCDesktop::~LsCDesktop() {
+LsCDesktop::~LsCDesktop() { shutdown(); }
+
+void LsCDesktop::shutdown() {
   for (const auto &run : runs)
     run->cancel();
   for (const auto &run : runs) {
     if (run->worker.joinable())
       run->worker.join();
   }
+  runs.clear();
+  commands.clear();
 }
 
 std::shared_ptr<LsCDesktop::Run> LsCDesktop::beginTerminalRun(std::function<void()> interrupt) {
@@ -327,7 +335,12 @@ void LsCDesktop::launch(const std::filesystem::path &program,
           script.set_interrupt_handler([run] { return run->interrupted.load(); });
           bind(script, workingDirectory, [run] { return run; });
           script.register_function("cstd_shell", NativeCallback([&](const auto &args) {
-            return ExecutionValue{static_cast<int64_t>(runWindowsShell(
+            return ExecutionValue{static_cast<int64_t>(
+#ifdef _WIN32
+                runWindowsShell(
+#else
+                runLinuxShell(
+#endif
                 args.at(0).string(), workingDirectory, run->interrupted, [](std::string_view) {}))};
           }));
           script.submit("int cstd_shell(const char *command);");
@@ -677,13 +690,30 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         const int capacity = args.at(3).as<int>();
         if (capacity <= 0)
           throw std::runtime_error("MasterX file dialog needs an output buffer");
+        const auto run = currentRun();
+#ifdef _WIN32
         const auto chosen = std::make_shared<std::string>();
         const int result = submit(Command([save, initial, chosen](mxApp &app, Dimension &) {
           *chosen = pickTextFile(app, save, initial);
           return chosen->empty() ? 0 : 1;
-        }), currentRun());
+        }), run);
         writeString(args.at(2), capacity, *chosen);
         return static_cast<int64_t>(result);
+#else
+        const auto chosen = std::make_shared<std::future<std::string>>();
+        submit(Command([save, initial, chosen](mxApp &app, Dimension &) {
+          *chosen = pickTextFile(app, save, initial);
+          return 0;
+        }), run);
+        while (!run->interrupted) {
+          if (chosen->wait_for(std::chrono::milliseconds(10)) == std::future_status::ready) {
+            const auto path = chosen->get();
+            writeString(args.at(2), capacity, path);
+            return int64_t{!path.empty()};
+          }
+        }
+        throw std::runtime_error("MasterX file dialog interrupted");
+#endif
       }));
   interpreter.submit("int mx_dialog_file(int save, const char *initial, char *path, int capacity);");
   bindCommand("mx_dialog_message", "const char *title, const char *message, int confirm",

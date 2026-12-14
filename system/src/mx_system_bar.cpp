@@ -435,7 +435,7 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
     const int index = button->dimension;
     if (SDL_PointInRect(&pointer, &button->close)) {
       auto *dimension = static_cast<DimensionContainer *>((*dimensions)[index].get());
-#ifdef _WIN32
+#ifdef MASTERX_LSC
       if (app.scriptDesktop.closeRunningDimension(*dimension, index))
         return true;
 #endif

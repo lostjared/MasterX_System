@@ -3,6 +3,7 @@
 #include "mx_abstract_control.hpp"
 #include "mx_editor.hpp"
 #include <filesystem>
+#include <future>
 #include <memory>
 
 namespace mx {
@@ -22,11 +23,20 @@ public:
   TextEditor editor;
 
 private:
-  bool crlf = true;
+#ifdef _WIN32
+  static constexpr bool defaultCrLf = true;
+#else
+  static constexpr bool defaultCrLf = false;
+#endif
+  bool crlf = defaultCrLf;
   bool bom = false;
 };
 
+#ifdef _WIN32
 std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial);
+#else
+std::future<std::string> pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial);
+#endif
 int showTextDialog(mxApp &app, bool confirm, const std::string &title, const std::string &message);
 
 } // namespace mx

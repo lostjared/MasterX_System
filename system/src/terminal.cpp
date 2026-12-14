@@ -13,14 +13,20 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#ifdef MASTERX_LSC
+#include "shell_terminal.hpp"
+#include "runtime_paths.hpp"
 #ifdef _WIN32
 #include "windows_shell.hpp"
+#include <windows.h>
+#else
+#include "linux_shell.hpp"
+#endif
 #include <MXLex/scanner.hpp>
 #include <MXParser/interpreter.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
-#include <windows.h>
 #endif
 #ifdef FOR_WASM
 #include "apps/cmd/cmd_shell.h"
@@ -117,7 +123,7 @@ static size_t utf8_cell_to_byte(const std::string &s, int col) {
 
 namespace mx {
 
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
 int Terminal::is_echo_enabled() {
   struct termios tty;
   tcgetattr(slave_fd, &tty);
@@ -175,7 +181,7 @@ void Terminal::screenResize(int w, int h) {
 void Terminal::writeToPty(const std::string &data) {
   if (data.empty())
     return;
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   std::lock_guard lock(inputMutex);
   if (shellTerminal)
     shellTerminal->write(data);
@@ -191,7 +197,7 @@ void Terminal::updatePtySize() {
 #ifndef FOR_WASM
   if (!font)
     return;
-#ifndef _WIN32
+#ifndef MASTERX_LSC
   if (master_fd < 0)
     return;
 #endif
@@ -223,7 +229,7 @@ void Terminal::updatePtySize() {
     return;
   lastReportedRows = termRows;
   lastReportedCols = termCols;
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   {
     std::lock_guard lock(inputMutex);
     shellDimensions = {termCols, termRows};
@@ -247,7 +253,7 @@ void Terminal::updatePtySize() {
 #endif
   if (altScreen) {
     // Resize alternate-screen grid to match new dimensions.
-#ifdef _WIN32
+#ifdef MASTERX_LSC
     ansiLines.resize(termRows);
     ansiLineColors.resize(termRows);
     ansiLineIsAscii.resize(termRows, 1);
@@ -465,7 +471,7 @@ bool Terminal::handleRawKeyEvent(mxApp &app, SDL_Event &e) {
 }
 
 Terminal::Terminal(mxApp &app) : Window(app)
-#ifdef _WIN32
+#ifdef MASTERX_LSC
     , lsCDesktop(app.scriptDesktop)
 #endif
 {
@@ -491,7 +497,7 @@ Terminal::Terminal(mxApp &app) : Window(app)
   SDL_Rect rc;
   Window::getRect(rc);
   scroll();
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   lsCWorkingDirectory = std::filesystem::current_path();
   updateLsCPrompt();
   applyAnsiData("ls-c REPL. Enter :help for commands.\r\n");
@@ -632,7 +638,7 @@ void Terminal::pasteFromClipboard() {
   char *clipboardText = SDL_GetClipboardText();
   if (clipboardText && clipboardText[0] != '\0') {
     std::string pasteText(clipboardText);
-#ifdef _WIN32
+#ifdef MASTERX_LSC
     {
       std::lock_guard lock(inputMutex);
       if (shellTerminal) {
@@ -649,7 +655,7 @@ void Terminal::pasteFromClipboard() {
         return;
       }
     }
-#elif defined(__linux__) || defined(__APPLE__)
+#elif !defined(MASTERX_LSC) && !defined(FOR_WASM)
     // PTY raw mode: send directly to the shell. Normalize CRLF/CR
     // to LF so multi-line pastes are interpreted as Enter presses
     // by the running program (just like xterm/gnome-terminal).
@@ -1108,7 +1114,7 @@ std::string Terminal::getInput() {
 }
 
 void Terminal::sendCommand(const std::string &cmd) {
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   int bytes = 0;
   while (bytes < static_cast<int>(cmd.size())) {
     int wrote = write(master_fd, cmd.c_str(), cmd.size());
@@ -1481,7 +1487,7 @@ void Terminal::syncAnsiToOutput() {
     if (i + 1 < outputLines.size())
       oss << '\n';
   }
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   // The Windows prompt is drawn separately. Use the fresh cursor row
   // for that prompt instead of also drawing it as blank scrollback.
   if (!altScreen && !outputLines.empty() && outputLines.back().empty() &&
@@ -1717,7 +1723,7 @@ void Terminal::applyAnsiData(const std::string &input) {
     return out;
   };
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   const std::string data = std::exchange(ansiPending, {}) + input;
 #else
   const std::string data = std::exchange(ansiPending, {}) + cleanTerminalOutput(input);
@@ -1855,7 +1861,7 @@ void Terminal::applyAnsiData(const std::string &input) {
             case 47:
             case 1047:
             case 1049:
-#ifdef _WIN32
+#ifdef MASTERX_LSC
               if (shellScreenTerminal)
                 break;
 #endif
@@ -1878,7 +1884,7 @@ void Terminal::applyAnsiData(const std::string &input) {
             }
           }
         }
-#ifdef _WIN32
+#ifdef MASTERX_LSC
         else if (shellScreenTerminal && cmd == 'n' && !privateMode && nums[0] == 6) {
           writeToPty("\x1b[" + std::to_string(ansiCursorRow + 1) + ";" +
                      std::to_string(ansiCursorCol + 1) + "R");
@@ -1926,7 +1932,7 @@ void Terminal::applyAnsiData(const std::string &input) {
           ensureRow(ansiCursorRow);
           if (mode == 2) {
             bool keepCursor = false;
-#ifdef _WIN32
+#ifdef MASTERX_LSC
             keepCursor = static_cast<bool>(shellScreenTerminal);
 #endif
             const int rows = keepCursor ? termRows : 1;
@@ -2118,7 +2124,7 @@ std::string Terminal::parseTerminalData(const std::string &input) {
 
 Terminal::~Terminal() {
   active = false;
-#if defined(_WIN32)
+#if defined(MASTERX_LSC)
   interruptLsCEvaluation();
   if (evaluationThread.joinable())
     evaluationThread.join();
@@ -2219,7 +2225,7 @@ void Terminal::draw(mxApp &app) {
   if (!isVisible())
     return;
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   drainLsCOutput();
 #endif
 
@@ -2249,12 +2255,12 @@ void Terminal::draw(mxApp &app) {
     return;
   }
 
-#if !defined(_WIN32) && !defined(FOR_WASM)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (newData == true) {
     std::lock_guard<std::mutex> lock(outputMutex);
     std::string temp = new_data;
     parseTerminalData(temp);
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
     if (temp.find("password for") != std::string::npos ||
         temp.find("Password:") != std::string::npos) {
       echo_enabled = false;
@@ -2265,7 +2271,7 @@ void Terminal::draw(mxApp &app) {
   }
 #endif
 
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (!altScreen && !outputLines.empty()) {
     prompt = outputLines.back();
   }
@@ -2307,7 +2313,7 @@ void Terminal::draw(mxApp &app) {
   maxVisibleLines = std::max(1, viewport.h / lineHeight);
   int y = viewport.y;
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   int reservedInputRows = lsCInputRows();
 #else
   int maxWidth = viewport.w;
@@ -2319,7 +2325,7 @@ void Terminal::draw(mxApp &app) {
     requiredInputLines = 1;
   }
   int reservedInputRows = requiredInputLines;
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (!waitingForInput) {
     // In PTY mode bash/readline owns the prompt and input line; reserving
     // cooked-mode input rows leaves a visible blank gap at the bottom.
@@ -2371,7 +2377,7 @@ void Terminal::draw(mxApp &app) {
     drawSelection(app, viewport, lineHeight, cellW);
   }
 
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   // PTY-driven session: bash already echoes typed characters and
   // draws its own prompt as part of its output stream, so all we
   // need to do here is place a blinking cursor at bash's reported
@@ -2423,7 +2429,7 @@ void Terminal::draw(mxApp &app) {
     std::string displayPrompt = waitingForInput ? "" : prompt;
     renderTextWrapped(app, displayPrompt, inputText, cx, cy, maxWidth);
   }
-#elif defined(_WIN32)
+#elif defined(MASTERX_LSC)
   const int inlineColumn = lsCInlineInputColumn();
   if (inlineColumn > 0 && y > viewport.y &&
       outputRow == static_cast<int>(outputLines.size()))
@@ -2435,7 +2441,7 @@ void Terminal::draw(mxApp &app) {
 
   int totalLines = static_cast<int>(outputLines.size());
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   totalLines += reservedInputRows;
 #else
   int totalWrappedLines = calculateWrappedLinesForText(
@@ -2745,7 +2751,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
   int prompt_w = 0;
   mx::textSize(font, prompt.c_str(), &prompt_w, nullptr);
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   y -= lineHeight;
 #endif
 
@@ -2780,7 +2786,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
       }
     }
 
-#if !defined(__linux__) && !defined(__APPLE__)
+#if defined(FOR_WASM) || defined(MASTERX_LSC)
     renderText(app, promptLineToRender, x, y);
 #endif
 
@@ -2859,7 +2865,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   if (!Window::isVisible())
     return false;
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)
     drainLsCOutput();
 #endif
@@ -2922,13 +2928,13 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
   // The foreground terminal application owns its keyboard input.
   // Built-in input prompts and the REPL use local line editing below.
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (master_fd > 0 && !waitingForInput &&
       (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)) {
     if (handleRawKeyEvent(app, e))
       return true;
   }
-#elif defined(_WIN32)
+#elif defined(MASTERX_LSC)
   if (shellScreenTerminal && (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT)) {
     resetCursorBlink();
     handleRawKeyEvent(app, e);
@@ -2941,7 +2947,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   }
 #endif
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (evaluationRunning && e.type == SDL_KEYDOWN &&
       (mx::eventKeyModifiers(e) & KMOD_CTRL)) {
     const auto key = mx::eventKey(e);
@@ -2982,7 +2988,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
       if (altPressed && (keycode == SDLK_d)) {
 
-#if !defined(_WIN32) && !defined(FOR_WASM)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
         char eofChar = 0x04;
         if (write(master_fd, &eofChar, 1) < 0) {
           mx::system_err << "MasterX System: Error could not write...\n";
@@ -3010,7 +3016,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
           cursorPosition = 0;
           print(prompt);
         }
-#elif !defined(_WIN32)
+#elif !defined(MASTERX_LSC)
         echo_enabled = true;
         pid_t fg_pgid = tcgetpgrp(master_fd);
         if (fg_pgid == -1) {
@@ -3074,7 +3080,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       break;
 
     case SDLK_UP:
-#ifdef _WIN32
+#ifdef MASTERX_LSC
       if (waitingForInput)
         break;
 #endif
@@ -3110,7 +3116,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       break;
 
     case SDLK_DOWN:
-#ifdef _WIN32
+#ifdef MASTERX_LSC
       if (waitingForInput)
         break;
 #endif
@@ -3143,7 +3149,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     case SDLK_KP_ENTER:
     case SDLK_RETURN:
       if (waitingForInput) {
-#ifdef _WIN32
+#ifdef MASTERX_LSC
         submitLsCInput();
 #else
         print(inputText + "\n");
@@ -3230,7 +3236,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
         scroll();
       }
 #else
-#ifdef _WIN32
+#ifdef MASTERX_LSC
       processCommand(app, std::exchange(inputText, {}));
       store_offset = static_cast<int>(stored_commands.size());
       cyclingThroughHistory = false;
@@ -3316,7 +3322,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     // Use the same maxScroll the draw and wheel paths use so the
     // bar's drag range matches what the wheel/draw can reach.
     int outputCount = static_cast<int>(outputLines.size());
-#ifdef _WIN32
+#ifdef MASTERX_LSC
     int reservedInputRows = lsCInputRows();
 #else
     int promptW = 0;
@@ -3328,7 +3334,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     if (reqInput < 1)
       reqInput = 1;
     int reservedInputRows = reqInput;
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
     if (!waitingForInput) {
       reservedInputRows = 0;
     }
@@ -3366,7 +3372,7 @@ void Terminal::handleScrolling(int direction) {
   // wrapped) input echo, so the user can scroll until the last
   // output line sits at the bottom of that area.
   int outputCount = static_cast<int>(outputLines.size());
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   int reservedInputRows = lsCInputRows();
 #else
   SDL_Rect rc;
@@ -3380,7 +3386,7 @@ void Terminal::handleScrolling(int direction) {
   if (reqInput < 1)
     reqInput = 1;
   int reservedInputRows = reqInput;
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (!waitingForInput) {
     reservedInputRows = 0;
   }
@@ -3396,14 +3402,14 @@ void Terminal::handleScrolling(int direction) {
 }
 
 void Terminal::processCommand(mxApp &app, std::string command) {
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (evaluationRunning)
     return;
   drainLsCOutput();
   evaluationInterrupted = false;
 #endif
   if (command.empty()) {
-#ifdef _WIN32
+#ifdef MASTERX_LSC
     submitLsCLine(command);
 #endif
     return;
@@ -3412,17 +3418,17 @@ void Terminal::processCommand(mxApp &app, std::string command) {
   bool clear = false;
 #endif
 
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (echo_enabled) {
     stored_commands.push_back(command);
     store_offset = stored_commands.size() - 1;
   }
   echo_enabled = true;
-#elif defined(_WIN32)
+#elif defined(MASTERX_LSC)
   stored_commands.push_back(command);
 #endif
 
-#if defined(_WIN32)
+#if defined(MASTERX_LSC)
   const auto first = command.find_first_not_of(" \t\r\n");
   if (first != std::string::npos) {
     const auto name = std::string_view(command).substr(
@@ -3456,6 +3462,12 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     if (words.size() >= 2)
       fname = words[1];
     print(command + "\n");
+#ifdef MASTERX_LSC
+    if (!fname.empty()) {
+      const auto path = (lsCWorkingDirectory / utf8Path(fname)).u8string();
+      fname.assign(path.begin(), path.end());
+    }
+#endif
     launchEditor(fname);
     return;
   }
@@ -3484,7 +3496,7 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     print(command + "\nMasterX System written by Jared Bruni\n(C) 2026 "
                     "LostSideDead Software.\nhttps://lostsidedead.biz\n");
     command.clear();
-#ifndef _WIN32
+#ifndef MASTERX_LSC
   } else if (words.size() == 1 && words[0] == prefix + "clear") {
     orig_text = "";
     sendCommand("\n");
@@ -3497,7 +3509,7 @@ void Terminal::processCommand(mxApp &app, std::string command) {
 #endif
   }
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (!command.empty())
     submitLsCLine(command);
 #elif !defined(FOR_WASM)
@@ -3628,7 +3640,7 @@ void Terminal::print(const std::string &s) {
   ansiBold = false;
   ansiUnderline = false;
   ansiInitialized = true;
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (orig_text.empty()) {
     outputLines.clear();
     outputLineColors.clear();
@@ -3746,10 +3758,10 @@ int Terminal::calculateTotalWrappedLines() {
 
 int Terminal::total_Lines() {
   int totalLines = static_cast<int>(outputLines.size());
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   return totalLines + lsCInputRows();
 #else
-#if defined(__linux__) || defined(__APPLE__)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   if (!waitingForInput) {
     return totalLines;
   }
@@ -3804,7 +3816,7 @@ void Terminal::stateChanged(bool min, bool max, bool closed) {
 }
 
 bool Terminal::sessionAlive() const {
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   return interpreter != nullptr;
 #elif !defined(FOR_WASM)
   if (bashPID <= 0)
@@ -3818,7 +3830,7 @@ bool Terminal::sessionAlive() const {
 #endif
 }
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
 namespace {
 
 bool hasOpenLsCDelimiter(const std::string &source) {
@@ -3864,6 +3876,7 @@ void importLsCModule(Interpreter &interpreter, const std::string &module,
   }
 
   path = std::filesystem::absolute(path);
+#ifdef _WIN32
   // Resolve DLL dependencies beside the selected module before MXParser
   // acquires its own reference via LoadLibraryW.
   HMODULE library = LoadLibraryExW(path.c_str(), nullptr,
@@ -3873,25 +3886,28 @@ void importLsCModule(Interpreter &interpreter, const std::string &module,
                              " (Windows error " + std::to_string(GetLastError()) + ")");
   const std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>
       loadedModule(library, FreeLibrary);
+#endif
   auto absolutePath = path.u8string();
   interpreter.import_module(std::string(absolutePath.begin(), absolutePath.end()),
                             declarations);
 }
 
 std::pair<std::string, std::string> findLsCModule(const std::string &name) {
-  const auto basePath = mx::executableDirectory();
-  if (basePath.empty())
-    throw std::runtime_error("Could not locate the MasterX modules directory");
-  const auto directory =
-      std::filesystem::path(std::u8string(basePath.begin(), basePath.end())) / "modules";
+  const auto directory = desktopInstallRoot() / "modules";
   const auto header = directory / (name + ".ls-h");
+#ifdef _WIN32
   auto library = directory / (name + ".dll");
   if (!std::filesystem::is_regular_file(library))
     library = directory / ("ls-" + name + ".dll");
+#else
+  auto library = directory / ("lib" + name + ".so");
+  if (!std::filesystem::is_regular_file(library))
+    library = directory / ("libls-" + name + ".so");
+#endif
   if (!std::filesystem::is_regular_file(library) ||
       !std::filesystem::is_regular_file(header)) {
-    throw std::runtime_error("Module '" + name + "' needs a DLL and " + name +
-                             ".ls-h in the MasterX modules folder");
+    throw std::runtime_error("Module '" + name + "' needs a shared library and " + name +
+                             ".ls-h in " + directory.string());
   }
 
   const auto libraryPath = library.u8string();
@@ -4008,17 +4024,19 @@ void Terminal::drawLsCInput(mxApp &app, const SDL_Rect &viewport, int y, int lin
 
 int Terminal::runLsCShell(const std::string &command) {
   auto directory = lsCWorkingDirectory;
-  if (command == "--wsl" || command.starts_with("--wsl ") || command.starts_with("--wsl\t")) {
+  const auto output = [this](std::string_view text) { appendLsCOutput(text); };
+  const auto option = std::string_view(command).substr(0, command.find_first_of(" \t"));
+  const bool powerShell = option == "--powershell" || option == "--ps";
+#ifdef _WIN32
+  if (option == "--wsl") {
     const auto start = command.find_first_not_of(" \t", 5);
     if (start == std::string::npos) {
       appendLsCOutput("Usage: sh --wsl <Bash command>\r\n");
       return 2;
     }
     return runWindowsWslBash(std::string_view(command).substr(start), directory, evaluationInterrupted,
-        [this](std::string_view output) { appendLsCOutput(output); });
+        output);
   }
-  const std::string_view option = std::string_view(command).substr(0, command.find_first_of(" \t"));
-  const bool powerShell = option == "--powershell" || option == "--ps";
   if (option == "--color" || powerShell) {
     const auto start = command.find_first_not_of(" \t", option.size());
     if (start == std::string::npos) {
@@ -4030,15 +4048,48 @@ int Terminal::runLsCShell(const std::string &command) {
       std::lock_guard lock(inputMutex);
       dimensions = shellDimensions;
     }
-    const auto output = [this](std::string_view text) { appendLsCOutput(text); };
     if (powerShell)
       return runWindowsPowerShell(std::string_view(command).substr(start), directory,
                                   evaluationInterrupted, dimensions, output);
     return runWindowsColorCommand(command.substr(start), directory, evaluationInterrupted, dimensions,
                                   output);
   }
-  if (isWindowsTerminalEditor(command)) {
-    auto terminal = std::make_shared<WindowsShellTerminal>();
+  const auto editorCommand = isWindowsTerminalEditor(command);
+  const auto &shellCommand = command;
+#else
+  const bool interactive = option == "--interactive";
+  const bool color = option == "--color";
+  const bool transientBash = option == "--wsl";
+  const bool explicitMode = interactive || powerShell || color || transientBash || option == "--bash";
+  std::string shellCommand = command;
+  if (explicitMode) {
+    const auto start = command.find_first_not_of(" \t", option.size());
+    if (start == std::string::npos) {
+      appendLsCOutput("Usage: sh " + std::string(option) + " <command>\r\n");
+      return 2;
+    }
+    shellCommand = command.substr(start);
+  }
+  const bool editorCommand = interactive || (!explicitMode && isLinuxTerminalEditor(shellCommand));
+  if (!explicitMode && (option == "edit")) {
+    const auto editor = std::getenv("EDITOR");
+    const std::string program = editor && *editor ? editor : "nano";
+    shellCommand.replace(0, option.size(), program);
+  }
+  if (color || powerShell) {
+    ShellTerminal terminal;
+    {
+      std::lock_guard lock(inputMutex);
+      terminal.resize(shellDimensions.first, shellDimensions.second);
+    }
+    return runLinuxShell(shellCommand, directory, evaluationInterrupted,
+        output, powerShell ? LinuxShellMode::powershell : LinuxShellMode::color, &terminal);
+  }
+  if (transientBash)
+    return runLinuxShell(shellCommand, directory, evaluationInterrupted, output);
+#endif
+  if (editorCommand) {
+    auto terminal = std::make_shared<ShellTerminal>();
     {
       std::lock_guard lock(inputMutex);
       terminal->resize(shellDimensions.first, shellDimensions.second);
@@ -4051,23 +4102,32 @@ int Terminal::runLsCShell(const std::string &command) {
       shellOutput.clear();
     };
     int status;
+    const auto terminalOutput = [this](std::string_view text) {
+      std::lock_guard lock(inputMutex);
+      shellOutput.append(text);
+    };
     try {
-      status = runWindowsTerminalEditor(command, directory, evaluationInterrupted, *terminal,
-          [this](std::string_view output) {
-            std::lock_guard lock(inputMutex);
-            shellOutput.append(output);
-          });
+#ifdef _WIN32
+      status = runWindowsTerminalEditor(shellCommand, directory, evaluationInterrupted, *terminal,
+                                        terminalOutput);
+#else
+      status = runLinuxShell(shellCommand, directory, evaluationInterrupted, terminalOutput,
+                             LinuxShellMode::interactive, terminal.get());
+#endif
     } catch (...) {
       finish();
       throw;
     }
     finish();
-    if (status == 9009)
-      appendLsCOutput("Editor command not found. Check that it is installed and on PATH.\r\n");
+    if (status == 9009 || status == 127)
+      appendLsCOutput("Terminal command not found. Check that it is installed and on PATH.\r\n");
     return status;
   }
-  const int status = runWindowsShell(command, directory, evaluationInterrupted,
-      [this](std::string_view output) { appendLsCOutput(output); });
+#ifdef _WIN32
+  const int status = runWindowsShell(shellCommand, directory, evaluationInterrupted, output);
+#else
+  const int status = runLinuxShell(shellCommand, directory, evaluationInterrupted, output);
+#endif
   std::lock_guard<std::mutex> lock(inputMutex);
   if (directory != lsCWorkingDirectory) {
     lsCWorkingDirectory = std::move(directory);
@@ -4242,7 +4302,7 @@ void Terminal::drainLsCOutput() {
   std::string output;
   std::string editorOutput;
   bool directoryChanged = false;
-  std::shared_ptr<WindowsShellTerminal> editorSession;
+  std::shared_ptr<ShellTerminal> editorSession;
   {
     std::lock_guard<std::mutex> lock(inputMutex);
     output.swap(consoleOutput);
@@ -4316,14 +4376,27 @@ void Terminal::submitLsCLine(const std::string &line) {
     applyAnsiData(":quit / exit()  close the REPL\r\n"
                   ":reset          start a fresh session\r\n"
                   ":cancel         discard incomplete input\r\n"
+#ifdef _WIN32
                   "sh --color CMD  run a command with Windows console colors\r\n"
                   "sh --wsl CMD    run a Bash command in the default WSL distribution\r\n"
                   "sh --powershell CMD or sh --ps CMD  run a PowerShell command with colors\r\n"
+#else
+                  "sh --color CMD  run Bash with terminal colors\r\n"
+                  "sh --bash CMD   run a Bash command\r\n"
+                  "sh --wsl CMD    run a local Bash command for WSL compatibility\r\n"
+                  "sh --interactive CMD  run an interactive terminal program\r\n"
+                  "sh --powershell CMD or sh --ps CMD  run pwsh when installed\r\n"
+#endif
                   "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"
+#ifdef _WIN32
                   "sh command      run a Windows shell command\r\n"
                   "sh vim file     open Vim, or use sh edit for Windows Edit\r\n"
+#else
+                  "sh command      run Bash in the tab's working directory\r\n"
+                  "sh vim file     open Vim, or use sh edit for your editor\r\n"
+#endif
                   "run(\"script.c\", \"arg\");    run an ls-c script with optional string arguments\r\n"
                   "mx_dimension_create, mx_window_create, mx_label_create, mx_button_create\r\n"
                   "Press Enter on a blank line to submit multiline input.\r\n");
@@ -4333,7 +4406,8 @@ void Terminal::submitLsCLine(const std::string &line) {
   if (pendingSource.empty() &&
       (command.starts_with("sh ") || command.starts_with("sh\t"))) {
     const auto shellStart = command.find_first_not_of(" \t", 2);
-    startLsCEvaluation(line.substr(first + shellStart), LsCEvaluation::Kind::shell);
+    if (shellStart != std::string_view::npos)
+      startLsCEvaluation(line.substr(first + shellStart), LsCEvaluation::Kind::shell);
     return;
   }
 

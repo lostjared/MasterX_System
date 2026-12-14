@@ -17,9 +17,17 @@
 #include <algorithm>
 #include <random>
 #include <unordered_set>
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
 #include "loadpng.hpp"
+#include "runtime_paths.hpp"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <spawn.h>
+#include <sys/wait.h>
+#include <system_error>
+extern char **environ;
+#endif
 #endif
 
 namespace mx {
@@ -243,7 +251,7 @@ Dimension::Dimension(mxApp &app) {
   cursor_y = (app.height / 2) - (32 / 2);
   wallpaper =
       loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
   loadDesktopApplications(app);
 #endif
   objects.push_back(std::make_unique<SystemBar>(app));
@@ -934,7 +942,7 @@ void Dimension::drawDash(mxApp &app) {
   drawIcons(app.ren, app.font, app.icon, app.width, app.height);
 }
 
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
 namespace {
 std::filesystem::path launcherPath(const std::filesystem::path &base,
                                    const std::string &value) {
@@ -943,8 +951,7 @@ std::filesystem::path launcherPath(const std::filesystem::path &base,
 }
 
 void Dimension::loadDesktopApplications(mxApp &app) {
-  const auto executablePath = mx::executableDirectory();
-  const auto root = launcherPath({}, executablePath);
+  const auto root = desktopInstallRoot();
   for (const auto &section : app.config.sections()) {
     const auto program = app.config.valueOr(section, "program");
     if (program.empty())
@@ -953,6 +960,10 @@ void Dimension::loadDesktopApplications(mxApp &app) {
     DesktopApplication entry;
     entry.name = section;
     entry.program = launcherPath(root, program);
+#ifndef MASTERX_LSC
+    if (entry.program.extension() == ".c")
+      continue;
+#endif
     entry.directory = launcherPath(root, app.config.valueOr(section, "path", "."));
     const auto icon = app.config.valueOr(section, "icon");
     if (!icon.empty()) {
@@ -976,6 +987,7 @@ void Dimension::launchDesktopApplication(mxApp &app, const DesktopApplication &a
     if (!std::filesystem::is_directory(application.directory))
       throw std::runtime_error("The configured resource directory does not exist.");
 
+#ifdef _WIN32
     const auto extension = application.program.extension().native();
     if (_wcsicmp(extension.c_str(), L".c") == 0) {
       app.scriptDesktop.launch(application.program, application.directory);
@@ -996,6 +1008,28 @@ void Dimension::launchDesktopApplication(mxApp &app, const DesktopApplication &a
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+#else
+#ifdef MASTERX_LSC
+    if (application.program.extension() == ".c") {
+      app.scriptDesktop.launch(application.program, application.directory);
+      return;
+    }
+#endif
+    const char *argv[] = {application.program.c_str(), nullptr};
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error)
+      throw std::system_error(error, std::generic_category(), "Set up desktop launcher");
+    error = posix_spawn_file_actions_addchdir_np(&actions, application.directory.c_str());
+    pid_t child = 0;
+    if (!error)
+      error = posix_spawn(&child, application.program.c_str(), &actions, nullptr,
+                          const_cast<char *const *>(argv), environ);
+    posix_spawn_file_actions_destroy(&actions);
+    if (error)
+      throw std::system_error(error, std::generic_category(), "Start desktop application");
+    desktopChildren.push_back(child);
+#endif
   } catch (const std::exception &error) {
     system_err << application.name << ": " << error.what() << '\n';
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, application.name.c_str(), error.what(), app.win);
@@ -1032,7 +1066,7 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
   constexpr int left = 12, top = 52, cellW = 112, cellH = 94;
   const auto rows = static_cast<size_t>(std::max(1, (windowH - top - 50) / cellH));
   const auto columns = static_cast<size_t>(std::max(1, (windowW - left) / cellW));
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
   const size_t appCount = desktopApplications.size();
 #else
   constexpr size_t appCount = 0;
@@ -1051,7 +1085,7 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
                     top + static_cast<int>(slot % rows) * cellH, cellW, cellH - 4};
   };
 
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
   for (size_t i = 0; i < appCount; ++i) {
     auto &application = desktopApplications[i];
     application.hit = place(i);
@@ -1076,6 +1110,12 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
 }
 
 void Dimension::draw(mxApp &app) {
+#if defined(MASTERX_DESKTOP_LAUNCHERS) && !defined(_WIN32)
+  std::erase_if(desktopChildren, [](pid_t child) {
+    const auto result = waitpid(child, nullptr, WNOHANG);
+    return result == child || (result < 0 && errno == ECHILD);
+  });
+#endif
   cursor_shown = false;
   int cur = getCurrentDimension();
   if (cur >= 0 && cur < static_cast<int>(dimensions.size())) {
@@ -1122,7 +1162,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       return true;
   }
   int cur = getCurrentDimension();
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   if (e.type == SDL_KEYDOWN && mx::eventKey(e) == SDLK_c) {
     const auto modifiers = mx::eventKeyModifiers(e);
     if ((modifiers & KMOD_CTRL) && !(modifiers & (KMOD_ALT | KMOD_GUI | KMOD_SHIFT)) &&
@@ -1150,7 +1190,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
     if (getCurrentDimension() == 0) {
       bool hovering_icon = false;
       const SDL_Point p{cursor_x, cursor_y};
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
       const bool overWindow = dash->isVisible() && dash->events.checkWindowClick(p.x, p.y);
       for (auto &application : desktopApplications) {
         application.hovered = !overWindow && SDL_PointInRect(&p, &application.hit);
@@ -1188,7 +1228,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       const SDL_Point p{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
       if (handled || (dash->isVisible() && dash->events.checkWindowClick(p.x, p.y)))
         return true;
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
       for (const auto &application : desktopApplications) {
         if (SDL_PointInRect(&p, &application.hit)) {
           if (e.button.clicks == 1)

@@ -5,7 +5,7 @@
 #include "mx_window.hpp"
 #include "window.hpp"
 #include <memory>
-#if !defined(_WIN32) && !defined(FOR_WASM)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
 #include <signal.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -28,7 +28,7 @@
 #include <regex>
 #include <thread>
 #include <unordered_map>
-#ifdef _WIN32
+#ifdef MASTERX_LSC
 #include <deque>
 #include <filesystem>
 #include <string_view>
@@ -37,9 +37,9 @@
 
 namespace mx {
 
-#ifdef _WIN32
+#ifdef MASTERX_LSC
 class Interpreter;
-class WindowsShellTerminal;
+class ShellTerminal;
 #endif
 
 // Per-character visual style for ANSI-aware rendering.
@@ -116,8 +116,6 @@ public:
   // TerminalTabs to detect when a child shell exited (e.g.
   // user typed `exit`) so the tab can be auto-closed.
   bool sessionAlive() const;
-#ifdef _WIN32
-#endif
 
   // Public access to the prompt string so the owning
   // TerminalTabs can show a meaningful tab title.
@@ -125,12 +123,12 @@ public:
 
 private:
   bool embedded_ = false;
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   std::string prompt = "ls-c> ";
 #else
   std::string prompt = "$ ";
 #endif
-#if !defined(FOR_WASM) && !defined(_WIN32)
+#if !defined(FOR_WASM) && !defined(MASTERX_LSC)
   int master_fd, slave_fd;
   int is_echo_enabled();
   bool echo_enabled = true;
@@ -218,7 +216,7 @@ private:
   bool render_text = true;
   void requestCurrentDirectory();
   std::string new_output;
-#if !defined(_WIN32) && !defined(FOR_WASM)
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
   std::string new_data;
   std::atomic<bool> newData{false};
 #endif
@@ -324,7 +322,7 @@ private:
   int blockDepth = 0;
   std::string continuationPrompt = ".. ";
 #endif
-#ifdef _WIN32
+#ifdef MASTERX_LSC
   std::unique_ptr<Interpreter> interpreter;
   LsCDesktop &lsCDesktop;
   std::filesystem::path lsCWorkingDirectory;
@@ -344,10 +342,10 @@ private:
   std::atomic<bool> evaluationInterrupted{false};
   std::deque<unsigned char> consoleInput;
   std::string consoleOutput;
-  std::shared_ptr<WindowsShellTerminal> shellTerminal;
+  std::shared_ptr<ShellTerminal> shellTerminal;
   std::pair<int, int> shellDimensions{80, 24};
   std::string shellOutput;
-  std::shared_ptr<WindowsShellTerminal> shellScreenTerminal;
+  std::shared_ptr<ShellTerminal> shellScreenTerminal;
   bool consoleEof = false;
   void configureLsCInterpreter(Interpreter &session);
   void updateLsCPrompt();

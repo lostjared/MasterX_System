@@ -31,9 +31,73 @@ or run
 
 ```bash
 
-./compile-arch.sh
+./system/compile-arch.sh
 
 ```
+
+## Linux build
+
+The native desktop uses SDL 3.2 or newer, SDL3_ttf 3.2 or newer, OpenGL ES 2,
+and libpng. Build with CMake, Ninja and a recent C++ compiler. The ls-C SDK
+requires C++23, libffi, and PCRE2. On Arch, install the desktop dependencies
+listed above along with `ninja`, `libffi`, and `pcre2`.
+
+With MXLex and MXParser checked out beside MasterX_System, run
+`./build-linux.sh` to build the SDL3 desktop and its ls-C SDK. Add
+`--install` to install MasterX under `~/.local`, or set
+`MASTERX_INSTALL_PREFIX` to select a different install directory.
+
+Build MXLex and MXParser into the same Linux SDK prefix. Run these commands
+from the MasterX_System repository root with both repositories checked out
+beside it.
+
+```bash
+cmake -S ../MXLex -B build/linux-mxlex -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build/linux-sdk" -DBUILD_TESTING=OFF &&
+cmake --build build/linux-mxlex &&
+cmake --install build/linux-mxlex &&
+cmake -S ../MXParser -B build/linux-mxparser -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build/linux-sdk" \
+  -DMXLex_DIR="$PWD/build/linux-sdk/lib/cmake/MXLex" \
+  -DBUILD_TESTING=OFF -DWITH_NATIVE_MODULES=ON -DWITH_SDL3_DEMO=ON &&
+cmake --build build/linux-mxparser &&
+cmake --install build/linux-mxparser &&
+cmake -S system -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DMASTERX_LSC=ON \
+  -DMASTERX_MXPARSER_ROOT="$PWD/build/linux-sdk" \
+  -DMASTERX_LSC_EXAMPLES_DIR="$PWD/../MXParser/examples" &&
+cmake --build build/linux &&
+./build/linux/MasterX --terminal
+```
+
+To include the MXVK module, build MXParser with `-DWITH_MXVK_DEMO=ON`
+and a sibling MXVK checkout. That module requires Vulkan development files
+and `glslc` to build, plus a Vulkan-capable driver at runtime. The MasterX
+build picks up `cstd`, `graphics`, and `mxvk` from the SDK when present.
+Run `cmake --install build/linux` to install the desktop in `~/.local`, then
+launch it with `~/.local/bin/MasterX --terminal`. The installed
+ls-C examples live under `share/applications/MasterX/examples` in the
+install prefix. To use the Bash terminal on startup, build with
+`-DMASTERX_LSC=OFF`. The default `AUTO` enables ls-C when CMake finds the
+Linux SDK and its `cstd` module.
+
+In the Linux ls-C REPL, `sh <command>` (or `sh --bash <command>`) runs Bash
+and captures stdout and stderr. A standalone `sh cd <directory>` changes
+the working directory for that tab. Use `sh --color <command>` for programs
+that need a TTY to print colors, and `sh --interactive bash` for an
+interactive Bash session. `sh vim`, `sh nano`, and `sh edit` open a terminal
+editor. `sh edit` uses `$EDITOR` or Nano. Ctrl+C interrupts the foreground
+command or ls-C script. Existing `sh --wsl` commands run in local Bash on Linux.
+`sh --ps` and `sh --powershell` use `pwsh` when it
+is installed. The same command options work through `cstd_shell()` in mXTerm.
+
+Use `using graphics;` or `using mxvk;` to import installed modules. Linux
+module libraries use `libname.so` or `libls-name.so`, with a matching
+`name.ls-h` in `modules` beside the build executable or under the installed
+MasterX data directory. The Dashboard launches native Linux executables
+and ls-C `.c` scripts. For an installed build, resolve relative launcher
+paths under `share/applications/MasterX` in the install prefix. The shipped
+Notepad and Columns launchers work from the Dashboard with ls-C enabled.
 
 ## Windows build
 
@@ -93,8 +157,8 @@ examples directory. Run a graphics example from mXTerm with
 
 #### Dashboard launchers
 
-On Windows, MasterX creates a Dashboard icon for each section in
-`assets/mx.cfg` that has a `program` entry. Use one key per line.
+MasterX creates a Dashboard icon for each section in `assets/mx.cfg` with
+a `program` entry. Use one key per line.
 
 ```ini
 [My Tool]
@@ -187,8 +251,8 @@ and the extra strings as `argv[1]` and `argv[2]`. Use
 
 ### Scripted MasterX windows
 
-The Windows mXTerm REPL and scripts launched with `run()` can create native
-MasterX dimensions, windows, controls, and canvases. From the install
+The ls-C REPL on Windows and Linux can create MasterX dimensions, windows,
+controls, and canvases directly or through scripts launched with `run()`. From the install
 directory, run `run("examples/masterx/masterx-desktop.c");` for the click
 counter or `run("examples/masterx/columns.c");` to play Columns inside
 MasterX. Run `run("examples/masterx/notepad.c");` for a multi-document editor

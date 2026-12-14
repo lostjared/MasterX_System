@@ -10,7 +10,7 @@
 #include <random>
 #include <string>
 #include <vector>
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
 #include <filesystem>
 #endif
 
@@ -118,7 +118,7 @@ public:
   SystemBar *system_bar;
 
 private:
-#ifdef _WIN32
+#ifdef MASTERX_DESKTOP_LAUNCHERS
   struct DesktopApplication {
     std::string name;
     std::filesystem::path program;
@@ -128,6 +128,9 @@ private:
     bool hovered = false;
   };
 
+#ifndef _WIN32
+  std::vector<int> desktopChildren;
+#endif
   std::vector<DesktopApplication> desktopApplications;
   void loadDesktopApplications(mxApp &app);
   void launchDesktopApplication(mxApp &app, const DesktopApplication &application);

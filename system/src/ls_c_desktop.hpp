@@ -41,6 +41,7 @@ public:
   using CurrentRun = std::function<std::shared_ptr<Run>()>;
 
   ~LsCDesktop();
+  void shutdown();
   std::shared_ptr<Run> beginTerminalRun(std::function<void()> interrupt);
   void launch(const std::filesystem::path &program, const std::filesystem::path &directory);
   bool interruptTerminalDimension(int dimension);

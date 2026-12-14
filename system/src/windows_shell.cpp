@@ -325,30 +325,6 @@ void addBundledBinToPath(const std::filesystem::path &executableDirectory) {
   _wputenv_s(L"PATH", path.c_str());
 }
 
-void WindowsShellTerminal::write(std::string_view bytes) {
-  {
-    std::lock_guard lock(mutex);
-    input.append(bytes);
-  }
-  inputReady.notify_one();
-}
-
-std::string WindowsShellTerminal::read(std::stop_token stop) {
-  std::unique_lock lock(mutex);
-  inputReady.wait(lock, stop, [this] { return !input.empty(); });
-  return stop.stop_requested() ? std::string{} : std::exchange(input, {});
-}
-
-void WindowsShellTerminal::resize(int cols, int rows) {
-  std::lock_guard lock(mutex);
-  dimensions = {std::clamp(cols, 1, 32767), std::clamp(rows, 1, 32767)};
-}
-
-std::pair<int, int> WindowsShellTerminal::size() {
-  std::lock_guard lock(mutex);
-  return dimensions;
-}
-
 bool isWindowsTerminalEditor(std::string_view command) {
   const auto first = command.find_first_not_of(" \t");
   if (first == std::string_view::npos)
@@ -389,7 +365,7 @@ bool isWindowsTerminalEditor(std::string_view command) {
 
 static int runConsoleCommand(const std::filesystem::path &executable, std::wstring commandLine,
                              const std::filesystem::path &directory, const std::atomic<bool> &interrupted,
-                             WindowsShellTerminal &terminal, bool interactive,
+                             ShellTerminal &terminal, bool interactive,
                              const std::function<void(std::string_view)> &output) {
   auto job = createCommandJob();
   HANDLE readEnd = nullptr;
@@ -517,7 +493,7 @@ static int runConsoleCommand(const std::filesystem::path &executable, std::wstri
 int runWindowsTerminalEditor(const std::string &command,
                              const std::filesystem::path &directory,
                              const std::atomic<bool> &interrupted,
-                             WindowsShellTerminal &terminal,
+                             ShellTerminal &terminal,
                              const std::function<void(std::string_view)> &output) {
   const auto wide = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
   return runConsoleCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wide), directory, interrupted,
@@ -528,7 +504,7 @@ static int runColorTranscript(const std::filesystem::path &executable, std::wstr
                               const std::filesystem::path &directory, const std::atomic<bool> &interrupted,
                               std::pair<int, int> dimensions,
                               const std::function<void(std::string_view)> &output) {
-  WindowsShellTerminal terminal;
+  ShellTerminal terminal;
   terminal.resize(dimensions.first, dimensions.second);
   std::string pending;
   const auto status = runConsoleCommand(executable, std::move(commandLine), directory, interrupted,

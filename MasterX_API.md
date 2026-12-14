@@ -1,6 +1,6 @@
 # MasterX ls-C desktop API
 
-The Windows build of MasterX exposes these functions in the mXTerm REPL and
+The Windows and Linux builds of MasterX with ls-C enabled expose these functions in the mXTerm REPL and
 in ls-C scripts launched through `run()`. The functions are built into
 MasterX and are available at the start of every REPL session and script.
 They create objects inside the MasterX desktop, where they use the standard
@@ -8,7 +8,9 @@ title bars, window focus, clipping, minimize and maximize controls, and taskbar.
 
 ## Getting started
 
-Run these commands in mXTerm. Adjust the path if you installed MasterX elsewhere.
+Run these commands in mXTerm. Use your install directory on Windows. On
+Linux, use the build directory or the installed MasterX data directory, such
+as `/usr/local/share/applications/MasterX`, and enter `sh cd <directory>`.
 
 ```text
 sh cd /d C:\acmx\masterx
@@ -28,7 +30,7 @@ int main(void) {
 ```
 
 You can also call individual API functions at the REPL prompt. The standalone
-`ls-c.exe` interpreter does not provide the MasterX desktop. Run desktop
+`ls-c` interpreter does not provide the MasterX desktop. Run desktop
 scripts from mXTerm.
 
 ## Handles, coordinates, and lifetime
@@ -122,7 +124,7 @@ while (mx_window_is_open(window)) {
 
 A TextView fills a window's client area and resizes with it. It provides
 multiline editing, a caret and line/column status, mouse and Shift selection,
-scrolling, and Windows clipboard operations. Create one TextView per
+scrolling, and system clipboard operations. Create one TextView per
 window. Keyboard input follows the focused MasterX window.
 
 ```c
@@ -194,7 +196,7 @@ int mx_dialog_file(int save, const char *initial, char *path, int capacity);
 int mx_dialog_message(const char *title, const char *message, int confirm);
 ```
 
-`mx_dialog_file` opens a Windows Open dialog when `save` is 0, or a Save As
+`mx_dialog_file` opens the system Open dialog when `save` is 0, or a Save As
 dialog when it is 1. Set `initial` to an empty string to start in the tab's
 working directory, or pass a starting directory or suggested save path.
 On selection it returns 1 and writes the full UTF-8 path to `path`. On cancel
@@ -295,8 +297,9 @@ while ((key = mx_window_next_key(window)) != 0) {
 
 ## Installed examples
 
-The Windows install puts these programs in `examples/masterx`. It also
-installs this reference beside `MasterX.exe`.
+These programs are in `examples/masterx` under the Windows install directory
+or the Linux MasterX data directory. This reference is installed in the same
+directory that contains `examples`.
 
 | Program | What it demonstrates |
 | --- | --- |
