@@ -22,6 +22,13 @@ add_executable(MasterX
   src/pac_window.cpp src/pong_window.cpp
 )
 
+add_custom_target(MasterXShaders
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"
+  VERBATIM
+)
+add_dependencies(MasterX MasterXShaders)
+
 if(MSVC)
   target_compile_options(MasterX PRIVATE /W3 /utf-8)
 else()
@@ -125,6 +132,8 @@ if(WIN32)
     include(InstallRequiredSystemLibraries)
   endif()
   install(DIRECTORY assets DESTINATION . PATTERN "*~" EXCLUDE)
+  install(DIRECTORY system_shaders DESTINATION assets
+    FILES_MATCHING PATTERN "*.glsl" PATTERN "*.frag")
 else()
   include(GNUInstallDirs)
   find_package(OpenGL REQUIRED COMPONENTS GLES2)
@@ -135,6 +144,8 @@ else()
   target_compile_definitions(MasterX PRIVATE "MASTERX_DATA_FROM_BIN=\"${masterx_data_from_bin}\"")
   install(TARGETS MasterX RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(DIRECTORY assets DESTINATION "${masterx_data_dir}" PATTERN "*~" EXCLUDE)
+  install(DIRECTORY system_shaders DESTINATION "${masterx_data_dir}/assets"
+    FILES_MATCHING PATTERN "*.glsl" PATTERN "*.frag")
   install(FILES MasterX_System.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
   install(FILES assets/images/xicon.png
     DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"

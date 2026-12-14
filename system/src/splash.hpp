@@ -13,8 +13,10 @@ public:
   virtual bool event(mxApp &app, SDL_Event &e) override;
 
 private:
-  SDL_Texture *bg = 0;
-  TTF_Font *font = 0;
+  SDL_Texture *bg = nullptr;
+  SDL_Texture *title = nullptr;
+  unsigned int shader = 0;
+  decltype(SDL_GetTicks()) started = 0;
 };
 
 } // namespace mx

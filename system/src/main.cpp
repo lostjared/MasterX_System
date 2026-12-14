@@ -254,9 +254,13 @@ void forceFrameRender() {
 }
 #endif
 
-void init(mx::mxApp &app) {
+void init(mx::mxApp &app, bool startTerminal) {
   if (screens != nullptr) {
-    screens->push_back(std::make_unique<mx::Splash>(app));
+    screens->push_back(startTerminal ? nullptr : std::make_unique<mx::Splash>(app));
+    if (startTerminal)
+      draw_loading(app);
+    else
+      draw(app);
     screens->push_back(std::make_unique<mx::Dimension>(*p_app));
   }
 }
@@ -503,8 +507,7 @@ int main(int argc, char **argv) {
     if (width > 0 && height > 0)
       app.resize(width, height);
   }
-  draw_loading(app);
-  init(app);
+  init(app, start_terminal);
   if (start_terminal) {
     setScreen(ID_DIM);
     if (screens != nullptr && static_cast<int>(screens->size()) > ID_DIM) {

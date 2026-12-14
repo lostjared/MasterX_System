@@ -20,7 +20,8 @@ CMD_LIB_SOURCES = $(CMD_PATH)/src/command.cpp $(CMD_PATH)/src/scanner.cpp $(CMD_
 OBJECTS = $(SOURCES:.cpp=.o)
 CMD_OBJECTS = $(CMD_SOURCES:.cpp=.o)
 CMD_LIB_OBJECTS = $(CMD_LIB_SOURCES:.cpp=.o)
-PRELOAD = --preload-file assets
+PRELOAD = --preload-file assets --preload-file system_shaders@/assets/system_shaders
+SYSTEM_SHADERS = $(wildcard system_shaders/*.glsl system_shaders/*.frag)
 
 all: $(OUTPUT)
 
@@ -30,7 +31,7 @@ src/%.o: src/%.cpp
 $(CMD_PATH)/src/%.o: $(CMD_PATH)/src/%.cpp
 	$(CXX) $(CXXFLAGS) $(CMD_INCLUDE) $(ZLIB_INCLUDE) $(PNG_INCLUDE) -c $< -o $@
 
-$(OUTPUT): $(OBJECTS) $(CMD_OBJECTS) $(CMD_LIB_OBJECTS)
+$(OUTPUT): $(OBJECTS) $(CMD_OBJECTS) $(CMD_LIB_OBJECTS) $(SYSTEM_SHADERS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(OBJECTS) $(CMD_OBJECTS) $(CMD_LIB_OBJECTS) -o $(OUTPUT) $(PRELOAD) -s USE_SDL=2 -s USE_SDL_TTF=2 $(PNG_LIB) $(ZLIB_LIB) -s ALLOW_MEMORY_GROWTH -s ASSERTIONS -s ENVIRONMENT=web -s NO_DISABLE_EXCEPTION_CATCHING -s EXPORTED_FUNCTIONS="['_main','_forceFrameRender']" -s EXPORTED_RUNTIME_METHODS="['ccall','cwrap']"
 
 clean:

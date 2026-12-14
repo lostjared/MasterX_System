@@ -1,72 +1,94 @@
 #include "splash.hpp"
 #include "loadpng.hpp"
+#include "runtime_paths.hpp"
+#include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <random>
 
 namespace mx {
+namespace {
+
+std::vector<std::filesystem::path> splashShaders(const std::filesystem::path &directory) {
+  std::vector<std::filesystem::path> paths;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(directory, error), end;
+       !error && it != end; it.increment(error)) {
+    const auto &path = it->path();
+    if (path.extension() == ".glsl" || path.extension() == ".frag") {
+      std::error_code status;
+      if (it->is_regular_file(status))
+        paths.push_back(path);
+    }
+  }
+  return paths;
+}
+
+} // namespace
 
 Splash::Splash(mxApp &app) {
-  std::vector<std::string> logos = app.config.splitByComma(
-      app.config.itemAtKey("desktop", "backgrounds").value);
-  std::random_device rd;
-  std::mt19937 gen(rd());
-  std::uniform_int_distribution<> dis(0, logos.size() - 1);
+  std::mt19937 random(std::random_device{}());
+  const auto logos = app.config.splitByComma(app.config.itemAtKey("desktop", "backgrounds").value);
+  const auto index = std::uniform_int_distribution<size_t>(0, logos.size() - 1)(random);
+  std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
+      LoadPNG(getPath(logos[index]).c_str()), SDL_FreeSurface);
+  if (!image)
+    image.reset(LoadPNG(getPath("images/startup.png").c_str()));
+  if (image)
+    bg = SDL_CreateTextureFromSurface(app.ren, image.get());
 
-  int random_index = dis(gen);
+  // These effects sample the startup image. Keep the image-only screen
+  // available if the shader directory is unavailable or compilation fails.
+  if (bg) {
+    auto candidates = splashShaders(utf8Path(getPath("system_shaders")));
+    if (candidates.empty())
+      candidates = splashShaders(utf8Path(getPath("../system_shaders")));
+    std::shuffle(candidates.begin(), candidates.end(), random);
+    for (const auto &path : candidates) {
+      std::ifstream input(path, std::ios::binary);
+      if (!input)
+        continue;
+      std::string source{std::istreambuf_iterator<char>(input), {}};
+      if (source.starts_with("\xef\xbb\xbf"))
+        source.erase(0, 3);
+      shader = app.ren->buildEffectShader(source.c_str());
+      if (shader) {
+        const auto filename = path.filename().u8string();
+        system_out << "MasterX: Startup shader: "
+                   << std::string(filename.begin(), filename.end()) << '\n';
+        break;
+      }
+    }
+  }
 
-  SDL_Surface *temp = mx::LoadPNG(getPath(logos[random_index]).c_str());
-  if (!temp) {
-    mx::system_err << "Error loading bitmap: " << getPath("images/startup.png")
-                   << "\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  bg = SDL_CreateTextureFromSurface(app.ren, temp);
-  if (!bg) {
-    mx::system_err << "Error creating texture...\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  font = TTF_OpenFont(getPath("fonts/Nunito-ExtraBold.ttf").c_str(), 120);
-  if (!font) {
-    mx::system_err << "Error could not load font: "
-                   << getPath("fonts/Nunito-ExtraBold.ttf") << "\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  const std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font(
+      app.loadFont("fonts/Nunito-ExtraBold.ttf", 120), TTF_CloseFont);
+  image.reset(mx::blendedText(font.get(), "MasterX", {0xBD, 0, 0, 255}));
+  if (image)
+    title = SDL_CreateTextureFromSurface(app.ren, image.get());
+  started = SDL_GetTicks();
 }
 
 Splash::~Splash() {
   mx::system_out << "MasterX: Releasing Splash..\n";
+  GLContext::deleteEffectShader(shader);
   SDL_DestroyTexture(bg);
-  TTF_CloseFont(font);
+  SDL_DestroyTexture(title);
 }
 
 void Splash::draw(mxApp &app) {
   SDL_SetRenderTarget(app.ren, app.tex);
-  Uint32 elapsed = SDL_GetTicks();
-  float progress = (elapsed % 5000) / 5000.0f;
-
-  SDL_Color textColor = {0xBD, 0, 0, 255};
-  SDL_Surface *textSurface = mx::blendedText(font, "MasterX", textColor);
-  if (!textSurface) {
-    mx::system_err << "MasterX: Error rendering text: " << SDL_GetError()
-                   << "\n";
-    return;
-  }
-  int tw = textSurface->w;
-  int th = textSurface->h;
-  SDL_Texture *tex1 = SDL_CreateTextureFromSurface(app.ren, textSurface);
-  if (!tex1) {
-    mx::system_err << "MasterX: Error creating texture..\n";
-    return;
-  }
-  SDL_SetRenderTarget(app.ren, app.tex);
-  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 0);
+  const float elapsed = static_cast<float>(SDL_GetTicks() - started) * 0.001f;
+  const float progress = std::min(elapsed / 5.0f, 1.0f);
+  SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
+  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 255);
   SDL_RenderClear(app.ren);
-  SDL_RenderCopy(app.ren, bg, nullptr, nullptr);
-  int padding = 50;
-  int window_width = app.width;
-  int available_width = window_width - 2 * padding;
+  if (shader)
+    app.ren->applyEffect(bg, shader, elapsed);
+  else if (bg)
+    SDL_RenderCopy(app.ren, bg, nullptr, nullptr);
+  const int padding = std::min(50, app.width / 4);
+  int available_width = app.width - 2 * padding;
   int bar_width = static_cast<int>(available_width * progress);
   int bar_height = 50;
   int bar_x = padding;
@@ -86,14 +108,13 @@ void Splash::draw(mxApp &app) {
     SDL_RenderDrawLine(app.ren, bar_x + i, bar_y, bar_x + i,
                        bar_y + bar_height);
   }
-  int text_x = (app.width - tw) / 2;
-  int text_y = bar_y - th - 20;
-  SDL_Rect textRect = {text_x, text_y, tw, th};
-  SDL_RenderCopy(app.ren, tex1, nullptr, &textRect);
+  if (title) {
+    const SDL_Rect textRect{(app.width - title->w) / 2, bar_y - title->h - 20,
+                            title->w, title->h};
+    SDL_RenderCopy(app.ren, title, nullptr, &textRect);
+  }
   SDL_SetRenderTarget(app.ren, nullptr);
-  SDL_DestroyTexture(tex1);
-  SDL_FreeSurface(textSurface);
-  if (progress >= 0.95f) {
+  if (progress >= 1.0f) {
     setScreen(ID_DIM);
     mx::system_out << "MasterX: Screen Dimension\n";
   }
