@@ -482,7 +482,10 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                 run->previousDimension = desktop.getCurrentDimension();
               run->dimensions.push_back(static_cast<int>(desktop.dimensions.size()));
               auto *wallpaper = loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
-              desktop.createDimension(app, name, false, false, wallpaper, nullptr);
+              auto *dimension = desktop.createDimension(app, name, false, false, wallpaper, nullptr);
+              // Keep a launcher’s workspace off the Dashboard while the script builds its UI.
+              if (!run->interruptTerminal)
+                dimension->deferDashboardIcon();
               return static_cast<int>(desktop.dimensions.size());
             }), run);
         return static_cast<int64_t>(result);

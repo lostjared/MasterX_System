@@ -204,7 +204,11 @@ bool DimensionContainer::event(mxApp &app, SDL_Event &e) {
   return false;
 }
 
-void DimensionContainer::setVisible(bool v) { visible = v; }
+void DimensionContainer::setVisible(bool v) {
+  visible = v;
+  if (visible)
+    dashboardIconPending = false;
+}
 
 std::string Dimension::selectRandomImage(std::vector<std::string> &logos,
                                          std::mt19937 &gen) {
@@ -1073,7 +1077,10 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
 #endif
   const size_t perPage = rows * columns;
   const size_t total = appCount + std::ranges::count_if(
-      dimensions, [](const auto &dimension) { return dimension != nullptr; }) - 1;
+      dimensions, [](const auto &dimension) {
+        const auto *container = static_cast<const DimensionContainer *>(dimension.get());
+        return container && container->hasDashboardIcon();
+      }) - 1;
   desktopPageCount = std::max<size_t>(1, (total + perPage - 1) / perPage);
   desktopPage = std::min(desktopPage, desktopPageCount - 1);
   const size_t first = desktopPage * perPage;
@@ -1099,7 +1106,7 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
   size_t index = appCount;
   for (size_t i = 1; i < dimensions.size(); ++i) {
     auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
-    if (!con)
+    if (!con || !con->hasDashboardIcon())
       continue;
     con->icon_rect = place(index++);
     if (con->icon_rect.w)
