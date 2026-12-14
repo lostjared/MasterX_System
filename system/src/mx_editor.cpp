@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <tuple>
+#include <unordered_set>
 
 namespace mx {
 
@@ -34,6 +35,37 @@ int byteAtCell(std::string_view text, int column) {
   while (column-- > 0 && byte < static_cast<int>(text.size()))
     byte = nextCharacter(text, byte);
   return byte;
+}
+
+bool digit(char byte) {
+  return byte >= '0' && byte <= '9';
+}
+
+bool identifierStart(char byte) {
+  return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
+         byte == '_' || static_cast<unsigned char>(byte) >= 0x80;
+}
+
+bool identifierByte(char byte) {
+  return identifierStart(byte) || digit(byte);
+}
+
+bool horizontalSpace(char byte) {
+  return byte == ' ' || byte == '\t' || byte == '\v' || byte == '\f';
+}
+
+bool cKeyword(std::string_view word) {
+  static const std::unordered_set<std::string_view> keywords{
+      "alignas", "alignof", "auto", "bool", "break", "case", "char", "const",
+      "constexpr", "continue", "default", "do", "double", "else", "enum", "extern",
+      "false", "float", "for", "goto", "if", "inline", "int", "long", "nullptr",
+      "register", "restrict", "return", "short", "signed", "sizeof", "static",
+      "static_assert", "struct", "switch", "thread_local", "true", "typedef",
+      "typeof", "typeof_unqual", "union", "unsigned", "void", "volatile", "while",
+      "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Decimal32",
+      "_Decimal64", "_Decimal128", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert",
+      "_Thread_local"};
+  return keywords.contains(word);
 }
 }
 
@@ -65,10 +97,27 @@ void TextEditor::setBuffer(std::string_view text, bool dirty) {
   }
   replacement.emplace_back(text.substr(start));
   lines = std::move(replacement);
+  highlightedLines.clear();
   cursorRow = cursorCol = topRow = leftCol = 0;
   selectionAnchor.reset();
   selecting = false;
   modified = dirty;
+}
+
+void TextEditor::setFilename(std::string_view name) {
+  const bool useC = name.ends_with(".c") || name.ends_with(".h") ||
+                    name.ends_with(".C") || name.ends_with(".H");
+  filename = name;
+  if (highlightC != useC) {
+    highlightC = useC;
+    highlightedLines.clear();
+  }
+}
+
+void TextEditor::markEdited(size_t row) {
+  if (row < highlightedLines.size())
+    highlightedLines.resize(row);
+  modified = true;
 }
 
 bool TextEditor::hasSelection() const {
@@ -106,7 +155,7 @@ bool TextEditor::deleteSelection() {
   lines.erase(lines.begin() + start.first + 1, lines.begin() + end.first + 1);
   std::tie(cursorRow, cursorCol) = start;
   selectionAnchor.reset();
-  modified = true;
+  markEdited(start.first);
   return true;
 }
 
@@ -139,8 +188,9 @@ void TextEditor::edit(TextEditAction action) {
 }
 
 bool TextEditor::open(const std::string &fname) {
-  filename = fname;
+  setFilename(fname);
   lines.clear();
+  highlightedLines.clear();
   cursorRow = cursorCol = 0;
   topRow = leftCol = 0;
   modified = false;
@@ -182,7 +232,7 @@ bool TextEditor::saveAs(const std::string &name) {
       out << '\n';
   }
   out.close();
-  filename = name;
+  setFilename(name);
   modified = false;
   setStatus("Wrote " + std::to_string(lines.size()) + " lines");
   return true;
@@ -230,7 +280,7 @@ void TextEditor::insertChar(char c) {
   clampCursor();
   lines[cursorRow].insert(lines[cursorRow].begin() + cursorCol, c);
   cursorCol++;
-  modified = true;
+  markEdited(cursorRow);
 }
 
 void TextEditor::insertString(const std::string &s) {
@@ -252,14 +302,14 @@ void TextEditor::backspace() {
     const int previous = embedded ? previousCharacter(lines[cursorRow], cursorCol) : cursorCol - 1;
     lines[cursorRow].erase(previous, cursorCol - previous);
     cursorCol = previous;
-    modified = true;
+    markEdited(cursorRow);
   } else if (cursorRow > 0) {
     int prevLen = static_cast<int>(lines[cursorRow - 1].size());
     lines[cursorRow - 1] += lines[cursorRow];
     lines.erase(lines.begin() + cursorRow);
     cursorRow--;
     cursorCol = prevLen;
-    modified = true;
+    markEdited(cursorRow);
   }
 }
 
@@ -268,11 +318,11 @@ void TextEditor::deleteChar() {
   if (cursorCol < static_cast<int>(lines[cursorRow].size())) {
     const int next = embedded ? nextCharacter(lines[cursorRow], cursorCol) : cursorCol + 1;
     lines[cursorRow].erase(cursorCol, next - cursorCol);
-    modified = true;
+    markEdited(cursorRow);
   } else if (cursorRow + 1 < static_cast<int>(lines.size())) {
     lines[cursorRow] += lines[cursorRow + 1];
     lines.erase(lines.begin() + cursorRow + 1);
-    modified = true;
+    markEdited(cursorRow);
   }
 }
 
@@ -281,9 +331,9 @@ void TextEditor::newline() {
   std::string tail = lines[cursorRow].substr(cursorCol);
   lines[cursorRow].erase(cursorCol);
   lines.insert(lines.begin() + cursorRow + 1, tail);
+  markEdited(cursorRow);
   cursorRow++;
   cursorCol = 0;
-  modified = true;
 }
 
 void TextEditor::moveLeft() {
@@ -331,11 +381,17 @@ void TextEditor::fillRect(mxApp &app, const SDL_Rect &r, Uint8 r8, Uint8 g8,
 }
 
 void TextEditor::renderLine(mxApp &app, const std::string &text, int x, int y) {
+  renderText(app, text, x, y, color);
+}
+
+int TextEditor::renderText(mxApp &app, const std::string &text, int x, int y,
+                           SDL_Color ink) {
   if (text.empty())
-    return;
-  SDL_Surface *surf = mx::blendedText(font, text.c_str(), color);
+    return 0;
+  SDL_Surface *surf = mx::blendedText(font, text.c_str(), ink);
   if (!surf)
-    return;
+    return 0;
+  const int width = surf->w;
   SDL_Texture *tex = SDL_CreateTextureFromSurface(app.ren, surf);
   if (tex) {
     SDL_Rect dst = {x, y, surf->w, surf->h};
@@ -343,6 +399,129 @@ void TextEditor::renderLine(mxApp &app, const std::string &text, int x, int y) {
     SDL_DestroyTexture(tex);
   }
   SDL_FreeSurface(surf);
+  return width;
+}
+
+TextEditor::HighlightedLine TextEditor::highlightLine(std::string_view text,
+                                                       SyntaxState state) {
+  HighlightedLine result{{}, SyntaxState::Code};
+  bool atLineStart = state == SyntaxState::Code || state == SyntaxState::BlockComment;
+  size_t pos = text.starts_with("\xef\xbb\xbf") ? 3 : 0;
+  while (pos < text.size()) {
+    const size_t begin = pos;
+    const char byte = text[pos];
+    const auto tail = text.substr(pos);
+
+    if (state == SyntaxState::BlockComment || tail.starts_with("/*")) {
+      const auto end = text.find("*/", pos + (state == SyntaxState::BlockComment ? 0 : 2));
+      state = end == std::string_view::npos ? SyntaxState::BlockComment : SyntaxState::Code;
+      pos = end == std::string_view::npos ? text.size() : end + 2;
+      result.spans.push_back({begin, pos, SyntaxKind::Comment});
+      continue;
+    }
+    if (state == SyntaxState::LineComment || tail.starts_with("//")) {
+      state = SyntaxState::LineComment;
+      pos = text.size();
+      result.spans.push_back({begin, pos, SyntaxKind::Comment});
+      break;
+    }
+    if (state == SyntaxState::Code && horizontalSpace(byte)) {
+      ++pos;
+      continue;
+    }
+
+    if (state != SyntaxState::Code || byte == '"' || byte == '\'') {
+      if (state == SyntaxState::Code) {
+        state = byte == '"' ? SyntaxState::String : SyntaxState::Character;
+        ++pos;
+      }
+      const char quote = state == SyntaxState::String ? '"' : '\'';
+      while (pos < text.size()) {
+        const char current = text[pos++];
+        if (current == quote) {
+          state = SyntaxState::Code;
+          break;
+        }
+        if (current == '\\' && pos < text.size())
+          ++pos;
+      }
+      result.spans.push_back({begin, pos, SyntaxKind::Literal});
+    } else if (byte == '#' && atLineStart) {
+      ++pos;
+      while (pos < text.size() && horizontalSpace(text[pos]))
+        ++pos;
+      if (pos < text.size() && identifierStart(text[pos])) {
+        while (pos < text.size() && identifierByte(text[pos]))
+          ++pos;
+      }
+      result.spans.push_back({begin, pos, SyntaxKind::Directive});
+    } else if (digit(byte) || (byte == '.' && pos + 1 < text.size() && digit(text[pos + 1]))) {
+      ++pos;
+      // Scan a preprocessing number so incomplete literals also get color.
+      while (pos < text.size()) {
+        const char next = text[pos];
+        const char previous = text[pos - 1];
+        const bool exponentSign = (next == '+' || next == '-') &&
+            (previous == 'e' || previous == 'E' || previous == 'p' || previous == 'P');
+        const bool separator = next == '\'' && pos + 1 < text.size() &&
+            identifierByte(text[pos + 1]);
+        if (!identifierByte(next) && next != '.' && !exponentSign && !separator)
+          break;
+        ++pos;
+      }
+      result.spans.push_back({begin, pos, SyntaxKind::Number});
+    } else if (identifierStart(byte)) {
+      do {
+        ++pos;
+      } while (pos < text.size() && identifierByte(text[pos]));
+      if (cKeyword(text.substr(begin, pos - begin)))
+        result.spans.push_back({begin, pos, SyntaxKind::Keyword});
+    } else {
+      ++pos;
+    }
+    atLineStart = false;
+  }
+  if (state == SyntaxState::BlockComment || text.ends_with('\\'))
+    result.nextState = state;
+  return result;
+}
+
+void TextEditor::renderSourceLine(mxApp &app, size_t row, size_t first, size_t last,
+                                  int x, int y) {
+  const auto &source = lines[row];
+  if (!highlightC) {
+    renderLine(app, source.substr(first, last - first), x, y);
+    return;
+  }
+
+  while (highlightedLines.size() <= row) {
+    const auto state = highlightedLines.empty() ? SyntaxState::Code
+                                                : highlightedLines.back().nextState;
+    highlightedLines.push_back(highlightLine(lines[highlightedLines.size()], state));
+  }
+
+  static constexpr SDL_Color lightInk[] = {
+      {104, 0, 172, 255}, {155, 54, 0, 255}, {174, 0, 52, 255},
+      {0, 100, 48, 255}, {0, 72, 192, 255}};
+  static constexpr SDL_Color darkInk[] = {
+      {200, 157, 250, 255}, {255, 195, 127, 255}, {251, 156, 163, 255},
+      {143, 204, 151, 255}, {133, 188, 255, 255}};
+  const auto &ink = embedded ? lightInk : darkInk;
+  int nextX = x;
+  size_t offset = first;
+  for (const auto &span : highlightedLines[row].spans) {
+    if (span.end <= first)
+      continue;
+    if (span.begin >= last)
+      break;
+    const auto begin = std::max(span.begin, first);
+    const auto end = std::min(span.end, last);
+    nextX += renderText(app, source.substr(offset, begin - offset), nextX, y, color);
+    nextX += renderText(app, source.substr(begin, end - begin), nextX, y,
+                        ink[static_cast<size_t>(span.kind)]);
+    offset = end;
+  }
+  renderLine(app, source.substr(offset, last - offset), nextX, y);
 }
 
 void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
@@ -376,7 +555,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
       }
       const int first = byteAtCell(source, leftCol);
       const int last = byteAtCell(source, leftCol + viewCols + 1);
-      renderLine(app, source.substr(first, last - first), editArea.x, y);
+      renderSourceLine(app, row, first, last, editArea.x, y);
     }
     const int column = cells(std::string_view(lines[cursorRow]).substr(0, cursorCol));
     if (focused && cursorRow >= topRow && cursorRow < topRow + viewRows &&
@@ -389,7 +568,8 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     SDL_RenderSetClipRect(app.ren, &area);
     fillRect(app, status, 235, 235, 235, 255);
     renderLine(app, "Ln " + std::to_string(cursorRow + 1) + "   Col " +
-                    std::to_string(column + 1) + (modified ? "   Modified" : ""),
+                    std::to_string(column + 1) + (modified ? "   Modified" : "") +
+                    (highlightC ? "   C syntax" : ""),
                area.x + margin, status.y + 2);
     return;
   }
@@ -414,7 +594,8 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   fillRect(app, title, 40, 40, 80, 255);
   std::string tname = filename.empty() ? std::string("[New Buffer]") : filename;
   std::string titleText =
-      " MX Editor   File: " + tname + (modified ? "  [Modified]" : "");
+      " MX Editor   File: " + tname + (modified ? "  [Modified]" : "") +
+      (highlightC ? "  [C syntax]" : "");
   renderLine(app, titleText, area.x + margin, area.y + 2);
 
   // Help bar at bottom: nano-style hints.
@@ -464,11 +645,10 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     int rowIndex = topRow + r;
     if (rowIndex >= static_cast<int>(lines.size()))
       break;
-    const std::string &full = lines[rowIndex];
-    std::string visible;
-    if (leftCol < static_cast<int>(full.size()))
-      visible = full.substr(leftCol, viewCols);
-    renderLine(app, visible, edit.x + margin, edit.y + r * lineH);
+    const auto size = lines[rowIndex].size();
+    const auto first = std::min(static_cast<size_t>(leftCol), size);
+    const auto last = std::min(first + viewCols, size);
+    renderSourceLine(app, rowIndex, first, last, edit.x + margin, edit.y + r * lineH);
   }
 
   // Cursor (only when no prompt is active).
@@ -743,6 +923,7 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
         return true;
       case SDLK_k: // Cut current line
         clampCursor();
+        markEdited(cursorRow);
         if (lines.size() == 1) {
           lines[0].clear();
           cursorCol = 0;
@@ -752,7 +933,6 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
             cursorRow = static_cast<int>(lines.size()) - 1;
           cursorCol = 0;
         }
-        modified = true;
         return true;
       case SDLK_a:
         cursorCol = 0;

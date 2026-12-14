@@ -157,7 +157,7 @@ void draw(mx::mxApp &app) {
 }
 
 void draw_loading(mx::mxApp &app) {
-  TTF_Font *fnt = app.loadFont("fonts/arial.ttf", 36);
+  TTF_Font *fnt = app.loadFont("fonts/Nunito-ExtraBold.ttf", 36);
   SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 255);
   SDL_RenderClear(app.ren);
   SDL_SetRenderTarget(app.ren, app.tex);

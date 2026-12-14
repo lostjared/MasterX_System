@@ -4,6 +4,7 @@
 #include "window.hpp"
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,6 +44,7 @@ public:
   const std::string &getFilename() const { return filename; }
   std::string buffer() const;
   void setBuffer(std::string_view text, bool dirty);
+  void setFilename(std::string_view name);
   void markSaved() { modified = false; }
   void edit(TextEditAction action);
 
@@ -59,6 +61,20 @@ private:
   bool embedded;
   std::string filename;
   std::vector<std::string> lines;
+  enum class SyntaxKind { Keyword, Number, Literal, Comment, Directive };
+  enum class SyntaxState { Code, BlockComment, LineComment, String, Character };
+  struct SyntaxSpan {
+    size_t begin;
+    size_t end;
+    SyntaxKind kind;
+  };
+  struct HighlightedLine {
+    std::vector<SyntaxSpan> spans;
+    SyntaxState nextState;
+  };
+  bool highlightC = false;
+  // Cache a contiguous prefix so lines below the viewport inherit comment state.
+  std::vector<HighlightedLine> highlightedLines;
   int cursorRow = 0;
   int cursorCol = 0; // UTF-8 byte offset in the line
   int topRow = 0;    // first visible row
@@ -86,6 +102,7 @@ private:
 
   // Helpers.
   void setStatus(const std::string &msg);
+  void markEdited(size_t row);
   void clampCursor();
   void ensureVisible();
   void insertChar(char c);
@@ -107,6 +124,9 @@ private:
   bool embeddedEvent(SDL_Event &event);
 
   void renderLine(mxApp &app, const std::string &text, int x, int y);
+  int renderText(mxApp &app, const std::string &text, int x, int y, SDL_Color ink);
+  void renderSourceLine(mxApp &app, size_t row, size_t first, size_t last, int x, int y);
+  static HighlightedLine highlightLine(std::string_view text, SyntaxState state);
   void fillRect(mxApp &app, const SDL_Rect &r, Uint8 r8, Uint8 g8, Uint8 b8,
                 Uint8 a8);
 };

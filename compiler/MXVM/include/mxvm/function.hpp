@@ -6,8 +6,9 @@
 #ifndef __FUNCTION_H__
 #define __FUNCTION_H__
 
-#include <dlfcn.h>
+#include "mxvm/dynamic_library.hpp"
 #include <stdexcept>
+#include <utility>
 
 namespace mxvm {
 
@@ -33,13 +34,14 @@ namespace mxvm {
          * @throws std::runtime_error if dlopen or dlsym fails
          */
         Function(char const *lib, char const *name) {
-            handle = dlopen(lib, RTLD_LAZY);
+            handle = dynamic_library::open(lib);
             if (!handle)
-                throw std::runtime_error(dlerror());
-            void *sym = dlsym(handle, name);
+                throw std::runtime_error(dynamic_library::error());
+            void *sym = dynamic_library::symbol(handle, name);
             if (!sym) {
-                dlclose(handle);
-                throw std::runtime_error(dlerror());
+                const auto message = dynamic_library::error();
+                dynamic_library::close(handle);
+                throw std::runtime_error(message);
             }
             fn = reinterpret_cast<Fn>(sym);
         }
@@ -50,20 +52,21 @@ namespace mxvm {
          * @throws std::runtime_error if dlsym fails
          */
         Function(char const *name) {
-            handle = dlopen(nullptr, RTLD_LAZY);
+            handle = dynamic_library::open(nullptr);
             if (!handle)
-                throw std::runtime_error(dlerror());
-            void *sym = dlsym(handle, name);
+                throw std::runtime_error(dynamic_library::error());
+            void *sym = dynamic_library::symbol(handle, name);
             if (!sym) {
-                dlclose(handle);
-                throw std::runtime_error(dlerror());
+                const auto message = dynamic_library::error();
+                dynamic_library::close(handle);
+                throw std::runtime_error(message);
             }
             fn = reinterpret_cast<Fn>(sym);
         }
 
         ~Function() {
             if (handle)
-                dlclose(handle);
+                dynamic_library::close(handle);
         }
 
         Function(const Function &) = delete;
@@ -76,7 +79,7 @@ namespace mxvm {
         Function &operator=(Function &&other) noexcept {
             if (this != &other) {
                 if (handle)
-                    dlclose(handle);
+                    dynamic_library::close(handle);
                 handle = other.handle;
                 fn = other.fn;
                 other.handle = nullptr;

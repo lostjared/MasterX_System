@@ -124,19 +124,18 @@ cmake --build build --config Release
 cmake --install build --config Release
 ```
 
-Build the bundled MXVM and its SDL2 module with an x64 MinGW-w64 toolchain.
-Put its `bin` directory on `PATH` and run the following commands in the same
-PowerShell session.
+Build the bundled MXVM and its SDL2 module from the same x64 MSVC
+developer PowerShell session.
 
 ```powershell
-& "$vcpkgRoot\vcpkg.exe" install dlfcn-win32:x64-mingw-static sdl2:x64-mingw-static sdl2-ttf:x64-mingw-static
-cmake -S compiler/MXVM -B build/mxvm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-mingw-static "-DCMAKE_INSTALL_PREFIX=$installRoot" -DWITH_SDL=ON
-cmake --build build/mxvm --config Release
-cmake --install build/mxvm --config Release
+& "$vcpkgRoot/vcpkg.exe" install sdl2:x64-windows sdl2-ttf:x64-windows
+cmake -S compiler/MXVM -B build/mxvm-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_INSTALL_PREFIX=$installRoot" -DWITH_SDL=ON
+cmake --build build/mxvm-msvc --config Release
+cmake --install build/mxvm-msvc --config Release
 ```
 
 MXVM installs `mxvmc.exe`, `mxx.exe`, and `mxvm-html.exe` under `$installRoot\bin`.
-The VM uses the configured install prefix to find its modules. Import `sdl`
+The VM finds its modules in the adjacent install tree. Import `sdl`
 from MXVM bytecode with `section module { sdl }`.
 MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
 In mXTerm, run `sh where mxvmc` to check which executable it finds.
@@ -147,6 +146,36 @@ declarations and SDK dependencies in `modules`, and the Visual C++ runtime
 DLLs beside `MasterX.exe`. MXVK graphics examples require a Vulkan-capable
 graphics driver. Pass `--terminal` to skip the intro or `--path <directory>`
 to use a different assets folder or its parent.
+
+#### Build the Windows release ZIP
+
+Run from an x64 Visual Studio Developer PowerShell with Python 3.11 or newer,
+CMake, Ninja, vcpkg, and the Vulkan SDK. Keep the `MXLex`, `MXParser`, and `MXVK`
+checkouts beside this repository. The release build uses the `x64-windows`
+vcpkg triplet, SDL2/SDL2_ttf for MXVM, and the SDL3, PNG, libffi, PCRE2, GLM,
+and GPL-enabled FFmpeg dependencies for the desktop and scripting modules.
+Use the FFmpeg features recorded in the source bundle's `provenance.json`.
+
+```powershell
+$env:VULKAN_SDK = 'C:\VulkanSDK\1.4.357.0'
+py -3 .\build-windows-release.py
+```
+
+The script rebuilds the current checkouts and installs into a clean staging
+directory. It includes source snapshots, the verified FFmpeg/x264 source
+bundle, and license notices. It checks the archive and runs the extracted
+desktop help and MXVM tools before replacing the output. Upload
+`build/release/MasterX-Windows-x64-MSVC.zip` and its `.sha256` file.
+Add new top-level source files or directories to Git before packaging so the
+source snapshot can distinguish them from local build outputs.
+
+The default license input is `../masterx/licenses`, and the FFmpeg source input
+is `build/release/MasterX-FFmpeg-x264-source.zip`. Keep both for future releases.
+Use `--licenses`, `--ffmpeg-source`, `--projects-root`, `--vcpkg`, or `--output`
+to use other locations. If the FFmpeg DLLs change, supply a matching source
+bundle with its upstream archives, build recipes, and DLL checksums. Update the
+license input when the shipped dependencies or assets change. Run
+`py -3 .\build-windows-release.py --help` for the full options.
 
 The ls-c scripts and their assets are installed under `examples`. CMake uses
 the SDK's `share/ls-c/examples` folder if available, then the sibling

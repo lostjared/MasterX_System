@@ -7,12 +7,18 @@
 #define _EXCEPTION_H_1
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <errno.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#ifdef _WIN32
+#include <cstdio>
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace mx {
 
@@ -86,7 +92,11 @@ namespace mx {
     } // namespace Color
     /** @brief Check whether stdout is a TTY that supports ANSI color */
     inline bool terminal_supports_color() {
-        return isatty(STDOUT_FILENO) && getenv("TERM") != nullptr;
+#ifdef _WIN32
+        return _isatty(_fileno(stdout)) && std::getenv("TERM") != nullptr;
+#else
+        return isatty(STDOUT_FILENO) && std::getenv("TERM") != nullptr;
+#endif
     }
     inline bool color_ = terminal_supports_color(); ///< cached color support flag
 } // namespace mx

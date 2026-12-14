@@ -6,6 +6,7 @@
 #ifndef __INSTRUCT_HPP_X_
 #define __INSTRUCT_HPP_X_
 
+#include "mxvm/exports.hpp"
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -198,7 +199,7 @@ namespace mxvm {
         KEY_SECTION
     };
     /** @brief String representations of Keywords enum values */
-    extern std::vector<std::string> keywords;
+    extern MXVM_DATA_API std::vector<std::string> keywords;
     // const char *keywords[] = {"program", "object", "module", "data" , "code", "section" };
 
     /**

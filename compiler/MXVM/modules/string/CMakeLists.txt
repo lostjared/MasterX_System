@@ -11,10 +11,10 @@ target_link_libraries(mxvm_string
     PUBLIC
         mxvm
 )
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
 add_library(mxvm_string_static STATIC cstring.c)
 
 include(CheckFunctionExists)
+include(CheckSymbolExists)
 
 check_function_exists(strlen HAVE_STRLEN)
 if(NOT HAVE_STRLEN)
@@ -36,8 +36,8 @@ if(NOT HAVE_STRNCAT)
     message(FATAL_ERROR "Required function 'strncat' not found.")
 endif()
 
-check_function_exists(snprintf HAVE_SNPRINTF)
-if(NOT HAVE_SNPRINTF)
+check_symbol_exists(snprintf "stdio.h" HAVE_STDIO_SNPRINTF)
+if(NOT HAVE_STDIO_SNPRINTF)
     message(FATAL_ERROR "Required function 'snprintf' not found.")
 endif()
 

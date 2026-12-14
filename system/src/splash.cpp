@@ -26,10 +26,10 @@ Splash::Splash(mxApp &app) {
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-  font = TTF_OpenFont(getPath("fonts/arial.ttf").c_str(), 120);
+  font = TTF_OpenFont(getPath("fonts/Nunito-ExtraBold.ttf").c_str(), 120);
   if (!font) {
     mx::system_err << "Error could not load font: "
-                   << getPath("fonts/arial.ttf") << "\n";
+                   << getPath("fonts/Nunito-ExtraBold.ttf") << "\n";
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }

@@ -6,6 +6,7 @@
 #ifndef ICODE_HPP_
 #define ICODE_HPP_
 
+#include "mxvm/exports.hpp"
 #include "mxvm/instruct.hpp"
 #include "mxvm/parser.hpp"
 #include "scanner/exception.hpp"
@@ -108,7 +109,7 @@ namespace mxvm {
         void *handle = nullptr;  ///< dlopen handle
         std::string mod_name;    ///< module name
         std::string fname;       ///< function symbol name
-        static std::unordered_map<std::string, void *> handles; ///< cached library handles
+        static MXVM_DATA_API std::unordered_map<std::string, void *> handles; ///< cached library handles
     };
 
     /**
@@ -194,11 +195,11 @@ namespace mxvm {
         std::unordered_map<std::string, std::pair<uint64_t, bool>> labels; ///< label -> (address, is_function)
         std::vector<ExternalFunction> external;                      ///< declared external function imports
         std::unordered_map<std::string, RuntimeFunction> external_functions; ///< resolved runtime function bindings
-        static Base *base;                                           ///< pointer to the main program base
-        static std::string root_name;
-        static std::vector<std::string> filenames;
-        static std::unordered_map<std::string, Variable> allocated;  ///< heap-allocated variables
-        static std::unordered_map<std::string, Program *> object_map; ///< object name -> Program mapping
+        static MXVM_DATA_API Base *base;                                           ///< pointer to the main program base
+        static MXVM_DATA_API std::string root_name;
+        static MXVM_DATA_API std::vector<std::string> filenames;
+        static MXVM_DATA_API std::unordered_map<std::string, Variable> allocated;  ///< heap-allocated variables
+        static MXVM_DATA_API std::unordered_map<std::string, Program *> object_map; ///< object name -> Program mapping
         std::string assembly_code;                                   ///< generated assembly output for objects
     };
 

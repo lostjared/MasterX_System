@@ -8,7 +8,7 @@
 #include "scanner/exception.hpp"
 #include <algorithm>
 #include <cstdint>
-#include <dlfcn.h>
+#include "mxvm/dynamic_library.hpp"
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -159,16 +159,12 @@ namespace mxvm {
 
         for (auto &h : RuntimeFunction::handles) {
             if (h.second) {
-                dlclose(h.second);
-                h.second = nullptr;
-                char *errf = dlerror();
-                if (errf != nullptr) {
-                    std::cerr << "Error releaseing module: " << errf << "\n";
-                } else {
-                    if (mxvm::debug_mode) {
-                        std::cout << "Released module: " << h.first << "\n";
-                    }
+                if (!dynamic_library::close(h.second)) {
+                    std::cerr << "Error releasing module: " << dynamic_library::error() << "\n";
+                } else if (mxvm::debug_mode) {
+                    std::cout << "Released module: " << h.first << "\n";
                 }
+                h.second = nullptr;
             }
         }
     }
@@ -200,24 +196,17 @@ namespace mxvm {
 
     RuntimeFunction::RuntimeFunction(const std::string &mod, const std::string &name) {
         fname = name;
-        handle = nullptr;
-        if (handles.find(mod) == handles.end()) {
-            handle = dlopen(mod.c_str(), RTLD_LAZY);
-            handles[mod] = handle;
-        } else {
-            handle = handles[mod];
+        auto &module_handle = handles[mod];
+        if (module_handle == nullptr) {
+            module_handle = dynamic_library::open(mod.c_str());
         }
+        handle = module_handle;
         if (handle == nullptr) {
             throw mx::Exception("Error could not open module: " + mod + " try using --path to point to module path");
         }
-        func = (void *)dlsym(handle, name.c_str());
+        func = dynamic_library::symbol(handle, name.c_str());
         if (func == nullptr) {
-            char *dl_e = dlerror();
-            throw mx::Exception("Error could not find symbol: " + name + " in: " + mod + " Error: " + ((dl_e != nullptr) ? dl_e : ""));
-        }
-        char *dl_err = dlerror();
-        if (dl_err != nullptr) {
-            throw mx::Exception("Error: " + std::string(dl_err));
+            throw mx::Exception("Error could not find symbol: " + name + " in: " + mod + " Error: " + dynamic_library::error());
         }
     }
 

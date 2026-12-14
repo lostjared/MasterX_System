@@ -6,6 +6,7 @@
 #ifndef _PARSER_H_X
 #define _PARSER_H_X
 
+#include "mxvm/exports.hpp"
 #include "mxvm/instruct.hpp"
 #include "mxvm/valid.hpp"
 #include "scanner/scanner.hpp"
@@ -28,9 +29,9 @@ namespace mxvm {
     struct Variable;
     struct Operand;
 
-    extern bool debug_mode;     ///< enable verbose debug output during parsing
-    extern bool instruct_mode;   ///< enable instruction trace mode
-    extern bool html_mode;       ///< enable HTML debug output
+    extern MXVM_DATA_API bool debug_mode;     ///< enable verbose debug output during parsing
+    extern MXVM_DATA_API bool instruct_mode;   ///< enable instruction trace mode
+    extern MXVM_DATA_API bool html_mode;       ///< enable HTML debug output
 
     /** @brief Execution mode: interpretation or native compilation */
     enum class Mode {

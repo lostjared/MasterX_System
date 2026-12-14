@@ -6,7 +6,7 @@
 #include "version_info.hpp"
 #include "argz.hpp"
 #include <csignal>
-#include <dlfcn.h>
+#include "mxvm/dynamic_library.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -111,6 +111,18 @@ Args proc_args(int argc, char **argv) {
     std::string p = "linux";
 #ifdef _WIN32
     p = "windows";
+    std::wstring executable(32768, L'\0');
+    const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+    if (length != 0 && length < executable.size()) {
+        executable.resize(length);
+        const auto prefix = std::filesystem::path(executable).parent_path().parent_path();
+        const auto modules = prefix / "lib" / "modules";
+        const auto includes = prefix / "include" / "mxvm" / "modules";
+        if (std::filesystem::is_directory(modules) && std::filesystem::is_directory(includes)) {
+            args.module_path = (prefix / "lib").generic_string();
+            args.include_path = includes.generic_string();
+        }
+    }
 #endif
 #ifdef __APPLE__
     p = "macos";
@@ -357,7 +369,13 @@ int process_arguments(Args *args) {
                     }
 
                     for (auto &m : arch) {
-                        modules_archives << args->module_path << "/modules/" << m << "/libmxvm_" << m << "_static.a ";
+                        modules_archives << '"' << args->module_path << "/modules/" << m;
+#ifdef _MSC_VER
+                        modules_archives << "/mxvm_" << m << "_static.lib";
+#else
+                        modules_archives << "/libmxvm_" << m << "_static.a";
+#endif
+                        modules_archives << "\" ";
                     }
 
                     std::ostringstream cc_cmd;
@@ -637,7 +655,7 @@ int action_interpret(bool only_test, std::string_view include_path, std::string_
                     c_argv.push_back(arg.c_str());
                 }
 
-                void *set_args = (void *)dlsym(handle, "set_program_args");
+                void *set_args = mxvm::dynamic_library::symbol(handle, "set_program_args");
                 using set_program_args_t = void (*)(int, const char **);
                 if (set_args) {
                     auto func = reinterpret_cast<set_program_args_t>(set_args);
@@ -647,7 +665,9 @@ int action_interpret(bool only_test, std::string_view include_path, std::string_
                 }
             }
             ~ArgsRaii() {
-                void *free_args = (void *)dlsym(handle_, "free_program_args");
+                if (handle_ == nullptr)
+                    return;
+                void *free_args = mxvm::dynamic_library::symbol(handle_, "free_program_args");
                 using set_program_args_t = void (*)();
                 if (free_args) {
                     auto func = reinterpret_cast<set_program_args_t>(free_args);

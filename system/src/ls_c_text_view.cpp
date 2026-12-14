@@ -96,6 +96,8 @@ bool ScriptTextView::load(const std::filesystem::path &path) {
   const auto firstBreak = content.find_first_of("\r\n");
   const bool useCrLf = firstBreak == std::string::npos
       ? defaultCrLf : content.compare(firstBreak, 2, "\r\n") == 0;
+  const auto name = path.filename().u8string();
+  editor.setFilename(std::string(name.begin(), name.end()));
   editor.setBuffer(content, false);
   bom = hasBom;
   crlf = useCrLf;
@@ -158,6 +160,8 @@ bool ScriptTextView::save(const std::filesystem::path &path) {
     return false;
   }
 #endif
+  const auto name = path.filename().u8string();
+  editor.setFilename(std::string(name.begin(), name.end()));
   editor.markSaved();
   return true;
 }

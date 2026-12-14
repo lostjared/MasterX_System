@@ -58,8 +58,23 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/sdl.mxvm
     RENAME sdl.mxvm
 )
 
+if(MSVC)
+    set(mxvm_sdl_install RUNTIME_DEPENDENCY_SET mxvm_sdl_runtime)
+endif()
 install(TARGETS mxvm_sdl mxvm_sdl_static
+    ${mxvm_sdl_install}
     LIBRARY DESTINATION lib/modules/sdl
     ARCHIVE DESTINATION lib/modules/sdl
     RUNTIME DESTINATION lib/modules/sdl
 )
+if(MSVC)
+    if(POLICY CMP0207)
+        cmake_policy(SET CMP0207 NEW)
+    endif()
+    install(RUNTIME_DEPENDENCY_SET mxvm_sdl_runtime
+        DIRECTORIES "$<TARGET_FILE_DIR:mxvm_sdl>" "$<TARGET_FILE_DIR:SDL2::SDL2>"
+        PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^mxvm[.]dll$"
+        POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
+        RUNTIME DESTINATION bin
+    )
+endif()

@@ -2,9 +2,11 @@ cmake_minimum_required(VERSION 3.10)
 project(mxvm_std)
 set(SOURCES std.cpp)
 add_library(mxvm_std SHARED ${SOURCES})
+if(MSVC)
+    target_link_options(mxvm_std PRIVATE /EXPORT:set_program_args /EXPORT:free_program_args)
+endif()
 add_library(mxvm_std_static STATIC std.c)
 set_target_properties(mxvm_std_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
 include(CheckFunctionExists)
 target_include_directories(mxvm_std
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
