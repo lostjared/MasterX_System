@@ -469,7 +469,7 @@ int columns_frame(void) {
 
 int main(void) {
     int previous = mx_dimension_current();
-    int dimension = mx_dimension_create("Columns");
+    int dimension = mx_dimension_create("Columns", "default", "random");
     columns_window = mx_window_create(dimension, "ls-C Columns", 70, 55, 546, 648);
     columns_canvas = mx_canvas_create(columns_window, 1, 1, 544, 616);
     columns_reset((unsigned int)mx_ui_ticks());

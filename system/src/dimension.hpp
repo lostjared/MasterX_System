@@ -50,13 +50,15 @@ public:
   void deferDashboardIcon() { dashboardIconPending = true; }
   bool hasDashboardIcon() const { return !dashboardIconPending; }
   void startTransition(SDL_Texture *);
+  void finishTransition();
   void forgetTransition(SDL_Texture *);
+  void retainClosingWallpaper(mxApp &app, DimensionContainer &closing);
   void replaceWallpaper(SDL_Texture *texture);
-  void updateTransition();
+  void setWallpaperShader(unsigned int program);
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
   void setIcon(SDL_Texture *icon);
-  SDL_Texture *wallpaper, *nextWallpaper, *icon = nullptr;
+  SDL_Texture *wallpaper, *nextWallpaper = nullptr, *icon = nullptr;
   EventHandler events;
   void setMatrix(mxApp &app, SDL_Texture *t, bool m);
   bool getMatrix() const;
@@ -72,10 +74,12 @@ private:
   bool active = false;
   bool visible = false;
   bool dashboardIconPending = false;
-  bool transitioning = false;
   int transitionAlpha = 255;
-  int transitionSpeed = 3;
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> closingWallpaper{
+      nullptr, SDL_DestroyTexture};
   bool matrix_on = false;
+  unsigned int wallpaperShader = 0;
+  Uint64 wallpaperShaderStarted = 0;
   int mx = 0, my = 0;
 };
 
@@ -97,7 +101,7 @@ public:
                                       SDL_Texture *icon);
   void setCurrentDimension(int dim);
   int getCurrentDimension() const;
-  void removeScriptDimension(int index, int previous);
+  void removeScriptDimension(mxApp &app, int index, int previous);
   virtual void draw(mxApp &app) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
   void drawDash(mxApp &app);

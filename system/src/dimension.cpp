@@ -40,6 +40,7 @@ DimensionContainer::DimensionContainer(mxApp &app)
 
 DimensionContainer::~DimensionContainer() {
   mx::system_out << "MasterX: Releasing Dimension: " << name << "\n";
+  GLContext::deleteEffectShader(wallpaperShader);
   if (wallpaper) {
     SDL_DestroyTexture(wallpaper);
   }
@@ -128,32 +129,33 @@ void DimensionContainer::draw(mxApp &app) {
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
 
   if (wallpaper != nullptr) {
-    if (transitioning && nextWallpaper != nullptr) {
-      SDL_SetTextureBlendMode(wallpaper, SDL_BLENDMODE_BLEND);
-      SDL_SetTextureBlendMode(nextWallpaper, SDL_BLENDMODE_BLEND);
-      SDL_SetTextureAlphaMod(wallpaper, 255 - transitionAlpha);
-      SDL_SetTextureAlphaMod(nextWallpaper, transitionAlpha);
-      SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
-      SDL_RenderCopy(app.ren, nextWallpaper, nullptr, nullptr);
-      transitionAlpha -= 5;
-      if (transitionAlpha <= 0) {
-        transitioning = false;
-        SDL_SetTextureBlendMode(wallpaper, SDL_BLENDMODE_NONE);
-      }
+    SDL_SetTextureBlendMode(wallpaper, SDL_BLENDMODE_NONE);
+    if (matrix_on == true && matrix_tex != nullptr) {
+      SDL_SetRenderTarget(app.ren, matrix_tex);
+      int textureWidth, textureHeight;
+      SDL_QueryTexture(matrix_tex, NULL, NULL, &textureWidth, &textureHeight);
+      mx::createMatrixRainTexture(app.ren, matrix_tex, app.matrix_font_,
+                                  textureWidth, textureHeight);
+      SDL_SetRenderTarget(app.ren, app.tex);
+      SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);
+    } else if (wallpaperShader) {
+      const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) * 0.001f;
+      app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
     } else {
-      SDL_SetTextureBlendMode(wallpaper, SDL_BLENDMODE_NONE);
-      if (matrix_on == true && matrix_tex != nullptr) {
-        SDL_SetRenderTarget(app.ren, matrix_tex);
-        int textureWidth, textureHeight;
-        SDL_QueryTexture(matrix_tex, NULL, NULL, &textureWidth, &textureHeight);
-        mx::createMatrixRainTexture(app.ren, matrix_tex, app.matrix_font_,
-                                    textureWidth, textureHeight);
-        SDL_SetRenderTarget(app.ren, app.tex);
-        SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);
-      } else {
-        SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
-      }
+      SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
     }
+  }
+  if (nextWallpaper) {
+    const auto blend = nextWallpaper->blend;
+    const auto alpha = nextWallpaper->aMod;
+    SDL_SetTextureBlendMode(nextWallpaper, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureAlphaMod(nextWallpaper, transitionAlpha);
+    SDL_RenderCopy(app.ren, nextWallpaper, nullptr, nullptr);
+    SDL_SetTextureAlphaMod(nextWallpaper, alpha);
+    SDL_SetTextureBlendMode(nextWallpaper, blend);
+    transitionAlpha -= 5;
+    if (transitionAlpha <= 0)
+      finishTransition();
   }
 
   if (dim != nullptr) {
@@ -167,20 +169,53 @@ void DimensionContainer::draw(mxApp &app) {
 
 void DimensionContainer::setDimension(Dimension *d) { dim = d; }
 
-void DimensionContainer::startTransition(SDL_Texture *nextWp) {
-  if (!transitioning) {
-    nextWallpaper = nextWp;
-    transitionAlpha = 255;
-    transitioning = true;
-  }
+void DimensionContainer::setWallpaperShader(unsigned int program) {
+  GLContext::deleteEffectShader(wallpaperShader);
+  wallpaperShader = program;
+  wallpaperShaderStarted = SDL_GetTicks();
 }
+
+void DimensionContainer::startTransition(SDL_Texture *nextWp) {
+  finishTransition();
+  nextWallpaper = nextWp;
+}
+
+void DimensionContainer::finishTransition() {
+  nextWallpaper = nullptr;
+  closingWallpaper.reset();
+  transitionAlpha = 255;
+}
+
 void DimensionContainer::forgetTransition(SDL_Texture *texture) {
-  if (transitioning && nextWallpaper == texture) {
-    nextWallpaper = nullptr;
-    transitioning = false;
-    transitionAlpha = 255;
-    SDL_SetTextureAlphaMod(wallpaper, 255);
+  if (nextWallpaper == texture)
+    finishTransition();
+}
+
+void DimensionContainer::retainClosingWallpaper(mxApp &app, DimensionContainer &closing) {
+  if (!nextWallpaper || nextWallpaper != closing.wallpaper)
+    return;
+
+  if (closing.wallpaperShader) {
+    // Keep the rendered effect after the closing dimension releases its shader.
+    auto *target = SDL_GetRenderTarget(app.ren);
+    closingWallpaper.reset(app.ren->createTarget(app.width, app.height));
+    if (closingWallpaper) {
+      SDL_SetRenderTarget(app.ren, closingWallpaper.get());
+      const auto blend = closing.wallpaper->blend;
+      SDL_SetTextureBlendMode(closing.wallpaper, SDL_BLENDMODE_NONE);
+      SDL_RenderCopy(app.ren, closing.wallpaper, nullptr, nullptr);
+      SDL_SetTextureBlendMode(closing.wallpaper, blend);
+      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
+      const auto elapsed =
+          static_cast<float>(SDL_GetTicks() - closing.wallpaperShaderStarted) * 0.001f;
+      app.ren->applyEffect(closing.wallpaper, closing.wallpaperShader, elapsed);
+      SDL_SetRenderTarget(app.ren, target);
+      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
+    }
   }
+  if (!closingWallpaper)
+    closingWallpaper.reset(std::exchange(closing.wallpaper, nullptr));
+  nextWallpaper = closingWallpaper.get();
 }
 
 void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {
@@ -189,14 +224,6 @@ void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {
   if (wallpaper && system_bar)
     system_bar->forgetWallpaperTransitions(wallpaper);
   SDL_DestroyTexture(std::exchange(wallpaper, texture));
-}
-
-void DimensionContainer::updateTransition() {
-  transitionAlpha -= transitionSpeed;
-  if (transitionAlpha <= 0) {
-    transitionAlpha = 255;
-    transitioning = false;
-  }
 }
 
 void DimensionContainer::setIcon(SDL_Texture *icon) { this->icon = icon; }
@@ -244,18 +271,15 @@ DimensionContainer *Dimension::createDimension(mxApp &app,
                                                bool active, bool visible,
                                                SDL_Texture *wallpaper,
                                                SDL_Texture *icon) {
-  dimensions.push_back(std::make_unique<DimensionContainer>(app));
-  if (auto cont = dynamic_cast<DimensionContainer *>(getDimension())) {
-    cont->init(this->system_bar, name, wallpaper);
-    cont->setActive(active);
-    cont->setVisible(visible);
-    cont->setIcon(icon);
-    return cont;
-  }
-  mx::system_err << "MasterX System: Bad cast..\n";
-  mx::system_err.flush();
-  exit(EXIT_FAILURE);
-  return nullptr;
+  auto container = std::make_unique<DimensionContainer>(app);
+  container->init(system_bar, name, nullptr);
+  container->setActive(active);
+  container->setVisible(visible);
+  auto *dimension = container.get();
+  dimensions.push_back(std::move(container));
+  dimension->wallpaper = wallpaper;
+  dimension->setIcon(icon);
+  return dimension;
 }
 
 Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
@@ -856,7 +880,7 @@ int Dimension::getCurrentDimension() const {
   return system_bar->getCurrentDimension();
 }
 
-void Dimension::removeScriptDimension(int index, int previous) {
+void Dimension::removeScriptDimension(mxApp &app, int index, int previous) {
   if (index <= 0 || static_cast<size_t>(index) >= dimensions.size() || !dimensions[index])
     return;
 
@@ -868,10 +892,12 @@ void Dimension::removeScriptDimension(int index, int previous) {
   system_bar->deactivateDimension(index);
 
   auto *closing = static_cast<DimensionContainer *>(dimensions[index].get());
-  for (const auto &screen : dimensions) {
-    if (auto *dimension = static_cast<DimensionContainer *>(screen.get()))
-      dimension->forgetTransition(closing->wallpaper);
-  }
+  auto *outgoingWallpaper = closing->wallpaper;
+  auto *current = static_cast<DimensionContainer *>(dimensions[getCurrentDimension()].get());
+  current->retainClosingWallpaper(app, *closing);
+  for (const auto &screen : dimensions)
+    if (auto *dimension = static_cast<DimensionContainer *>(screen.get()); dimension && dimension != current)
+      dimension->forgetTransition(outgoingWallpaper);
   // Keep other script dimension handles stable while releasing this workspace.
   dimensions[index].reset();
 }

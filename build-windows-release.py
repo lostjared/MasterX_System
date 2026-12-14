@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 
@@ -234,6 +235,17 @@ MODULE_SMOKE = """program modules_smoke {
 """
 
 
+def publish_file(source, destination):
+    for delay in (0.25, 0.5, 1, 2, None):
+        try:
+            source.replace(destination)
+            return
+        except OSError as error:
+            if delay is None or getattr(error, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(delay)
+
+
 def package_release(options, projects, package, scratch):
     verify_video_sources(options.ffmpeg_source, package / "modules")
     add_notices(package, options, projects)
@@ -248,8 +260,10 @@ def package_release(options, projects, package, scratch):
 
     options.output.parent.mkdir(parents=True, exist_ok=True)
     # Write beside the destination so an existing release survives a failed build or verification.
-    with tempfile.TemporaryDirectory(prefix="masterx-archive-", dir=options.output.parent) as temp:
-        pending = Path(temp) / options.output.name
+    temp = Path(tempfile.mkdtemp(prefix="masterx-archive-", dir=options.output.parent))
+    keep_archive = False
+    try:
+        pending = temp / options.output.name
         checksums = {relative.as_posix(): sha256(path) for relative, path in files.items()}
         with ZipFile(pending, "w", ZIP_DEFLATED, compresslevel=5) as archive:
             for relative, path in sorted(files.items()):
@@ -284,8 +298,24 @@ def package_release(options, projects, package, scratch):
         checksum = sha256(pending)
         checksum_file = pending.with_suffix(pending.suffix + ".sha256")
         checksum_file.write_text(f"{checksum}  {options.output.name}\n", encoding="ascii")
-        pending.replace(options.output)
-        checksum_file.replace(options.output.with_suffix(options.output.suffix + ".sha256"))
+        checksum_output = options.output.with_suffix(options.output.suffix + ".sha256")
+        source, destination = pending, options.output
+        try:
+            publish_file(source, destination)
+            source, destination = checksum_file, checksum_output
+            publish_file(source, destination)
+        except OSError as error:
+            keep_archive = True
+            raise OSError(
+                f"The release ZIP passed verification, but publishing failed: {error}\n"
+                "If the destination is open in another program, close it and check that "
+                "you have permission to replace it.\n"
+                f"Move the remaining verified release file(s) from '{temp}' to "
+                f"'{options.output.parent}' to finish without rebuilding."
+            ) from error
+    finally:
+        if not keep_archive:
+            shutil.rmtree(temp)
     print(f"Verified release ZIP {options.output}\nSHA-256 {checksum}")
 
 

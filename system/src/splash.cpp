@@ -7,24 +7,6 @@
 #include <random>
 
 namespace mx {
-namespace {
-
-std::vector<std::filesystem::path> splashShaders(const std::filesystem::path &directory) {
-  std::vector<std::filesystem::path> paths;
-  std::error_code error;
-  for (std::filesystem::directory_iterator it(directory, error), end;
-       !error && it != end; it.increment(error)) {
-    const auto &path = it->path();
-    if (path.extension() == ".glsl" || path.extension() == ".frag") {
-      std::error_code status;
-      if (it->is_regular_file(status))
-        paths.push_back(path);
-    }
-  }
-  return paths;
-}
-
-} // namespace
 
 Splash::Splash(mxApp &app) {
   std::mt19937 random(std::random_device{}());
@@ -40,9 +22,7 @@ Splash::Splash(mxApp &app) {
   // These effects sample the startup image. Keep the image-only screen
   // available if the shader directory is unavailable or compilation fails.
   if (bg) {
-    auto candidates = splashShaders(utf8Path(getPath("system_shaders")));
-    if (candidates.empty())
-      candidates = splashShaders(utf8Path(getPath("../system_shaders")));
+    auto candidates = systemShaderPaths(utf8Path(getPath(".")));
     std::shuffle(candidates.begin(), candidates.end(), random);
     for (const auto &path : candidates) {
       std::ifstream input(path, std::ios::binary);

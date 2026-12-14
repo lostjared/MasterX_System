@@ -80,6 +80,7 @@ private:
   std::vector<std::unique_ptr<Screen>> *dimensions = nullptr;
   std::unique_ptr<MenuBar> menu;
   int cur_dim = 0;
+  int previousDimension = 0;
   SDL_Point pointer{-1, -1};
   size_t bar_offset = 0;
   std::vector<int> activeDimensionsStack;

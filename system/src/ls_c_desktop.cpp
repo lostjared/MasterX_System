@@ -1,9 +1,11 @@
 #include "ls_c_desktop.hpp"
 #include "dimension.hpp"
+#include "loadpng.hpp"
 #include "ls_c_text_view.hpp"
 #include "mx_controls.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
+#include "runtime_paths.hpp"
 #ifdef _WIN32
 #include "windows_shell.hpp"
 #include <windows.h>
@@ -13,8 +15,10 @@
 #include <MXParser/interpreter.hpp>
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <limits>
 #include <map>
+#include <random>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -228,6 +232,52 @@ std::filesystem::path scriptPath(const std::filesystem::path &directory, const s
   return directory / std::filesystem::path(std::u8string(path.begin(), path.end()));
 }
 
+std::string loadDimensionShader(const std::filesystem::path &path) {
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  const auto size = file.tellg();
+  if (size <= 0 || size > 1024 * 1024)
+    return {};
+  std::string source(static_cast<size_t>(size), '\0');
+  file.seekg(0);
+  if (!file.read(source.data(), static_cast<std::streamsize>(source.size())) ||
+      source.find('\0') != std::string::npos)
+    return {};
+  if (source.starts_with("\xef\xbb\xbf"))
+    source.erase(0, 3);
+  return source;
+}
+
+unsigned int dimensionShader(mxApp &app, const std::filesystem::path &directory,
+                             const std::string &shader) {
+  if (shader.empty() || shader == "default")
+    return 0;
+  if (shader == "random") {
+    auto paths = systemShaderPaths(utf8Path(getPath(".")));
+    if (paths.empty())
+      return 0;
+    std::mt19937 random(std::random_device{}());
+    std::shuffle(paths.begin(), paths.end(), random);
+    for (const auto &path : paths) {
+      const auto source = loadDimensionShader(path);
+      if (!source.empty()) {
+        if (const auto program = app.ren->buildEffectShader(source.c_str()))
+          return program;
+      }
+    }
+    return 0;
+  }
+
+  const auto source = loadDimensionShader(scriptPath(directory, shader));
+  if (source.empty())
+    throw std::runtime_error("Could not read dimension shader text (1 byte to 1 MiB): " + shader);
+  std::string diagnostic;
+  const auto program = app.ren->buildEffectShader(source.c_str(), &diagnostic);
+  if (!program)
+    throw std::runtime_error(shader + ": " +
+        (diagnostic.empty() ? "Could not compile dimension shader" : diagnostic));
+  return program;
+}
+
 void writeString(const NativeObject &destination, int capacity, std::string_view text) {
   if (capacity <= 0 || text.size() >= static_cast<size_t>(capacity))
     throw std::runtime_error("MasterX string output buffer is too small");
@@ -431,7 +481,7 @@ void LsCDesktop::process(mxApp &app, Dimension &desktop) {
       run->worker.join();
     if (!run->interruptTerminal || run->interrupted) {
       for (int index : run->dimensions)
-        desktop.removeScriptDimension(index, run->previousDimension);
+        desktop.removeScriptDimension(app, index, run->previousDimension);
     }
     if (!run->error.empty())
       system_err << run->error << '\n';
@@ -493,18 +543,55 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &, Dimension &desktop) {
         return desktop.getCurrentDimension() + 1;
       });
-  interpreter.register_function("mx_dimension_create", NativeCallback(
-      [this, currentRun](const auto &arguments) -> ExecutionValue {
+  interpreter.register_variadic_function("mx_dimension_create", NativeCallback(
+      [this, currentRun, &workingDirectory](const auto &arguments) -> ExecutionValue {
+        if (arguments.size() > 3)
+          throw std::runtime_error("mx_dimension_create expects a name, optional background and optional shader");
+        const auto option = [&](size_t index) -> std::string {
+          if (index >= arguments.size())
+            return {};
+          if (arguments[index].type()->unqualified().kind != TypeKind::Pointer)
+            throw std::runtime_error("Dimension background and shader options must be strings");
+          return arguments[index].string();
+        };
         const auto run = currentRun();
         const int result = submit(Command(
-            [run, name = arguments.at(0).string()](mxApp &app, Dimension &desktop) {
+            [run, name = arguments.at(0).string(), background = option(1),
+             shader = option(2), directory = workingDirectory](mxApp &app, Dimension &desktop) {
               if (name.empty())
                 throw std::runtime_error("A MasterX dimension needs a name");
+
+              std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> wallpaper{
+                  nullptr, SDL_DestroyTexture};
+              if (background.empty() || background == "default") {
+                wallpaper.reset(loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value));
+              } else {
+                const auto path = scriptPath(directory, background).u8string();
+                const std::string filename(path.begin(), path.end());
+                const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
+                    LoadPNG(filename.c_str()), SDL_FreeSurface);
+                if (!image)
+                  throw std::runtime_error("Could not load dimension background PNG: " + filename);
+                wallpaper.reset(SDL_CreateTextureFromSurface(app.ren, image.get()));
+              }
+              if (!wallpaper)
+                throw std::runtime_error("Could not create dimension wallpaper texture");
+
+              run->dimensions.reserve(run->dimensions.size() + 1);
+              const auto program = dimensionShader(app, directory, shader);
+              const auto previous = desktop.getCurrentDimension();
+              DimensionContainer *dimension;
+              try {
+                dimension = desktop.createDimension(app, name, false, false, wallpaper.get(), nullptr);
+              } catch (...) {
+                GLContext::deleteEffectShader(program);
+                throw;
+              }
+              wallpaper.release();
+              dimension->setWallpaperShader(program);
               if (run->dimensions.empty())
-                run->previousDimension = desktop.getCurrentDimension();
-              run->dimensions.push_back(static_cast<int>(desktop.dimensions.size()));
-              auto *wallpaper = loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
-              auto *dimension = desktop.createDimension(app, name, false, false, wallpaper, nullptr);
+                run->previousDimension = previous;
+              run->dimensions.push_back(static_cast<int>(desktop.dimensions.size() - 1));
               // Keep a launcher’s workspace off the Dashboard while the script builds its UI.
               if (!run->interruptTerminal)
                 dimension->deferDashboardIcon();

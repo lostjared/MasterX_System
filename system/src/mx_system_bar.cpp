@@ -305,6 +305,8 @@ void SystemBar::setCurrentDimension(int dim) {
       exit(EXIT_FAILURE);
     }
     showMinimizedMenu = false;
+    old->finishTransition();
+    previousDimension = cur_dim;
     cur_dim = dim;
     if (setv) {
       setv->setActive(true);
@@ -465,8 +467,10 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
 #endif
       dimension->setActive(false);
       deactivateDimension(index);
-      if (index == cur_dim)
-        setCurrentDimension(0);
+      if (index == cur_dim) {
+        const auto *previous = static_cast<DimensionContainer *>((*dimensions)[previousDimension].get());
+        setCurrentDimension(previous && previous->isActive() ? previousDimension : 0);
+      }
     } else {
       setCurrentDimension(index);
     }

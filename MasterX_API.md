@@ -74,7 +74,7 @@ int mx_window_set_title(int window, const char *title);
 | Function | Behavior and return value |
 | --- | --- |
 | `mx_dimension_current` | Returns the active dimension's handle. Save it before switching if your script should restore the user's previous workspace. |
-| `mx_dimension_create` | Creates a dimension with the default desktop wallpaper. Supply a nonempty name. Returns the new handle. |
+| `mx_dimension_create` | Creates a dimension and returns its handle. Supply a nonempty name, optionally followed by a background and a shader. |
 | `mx_dimension_show` | Switches to the requested dimension and adds or brings it forward in the MasterX taskbar. Returns 1. |
 | `mx_window_create` | Creates a visible, resizable window in the specified dimension and returns its handle. Supply a nonempty title. The dimension becomes visible when selected. |
 | `mx_window_is_open` | Returns 1 for an existing window, including a minimized one, and 0 for a closed or missing window. |
@@ -84,8 +84,31 @@ A Dashboard launcher runs the script independently of mXTerm and releases
 its dimensions when the script exits. For a script running in mXTerm,
 Ctrl+C in the terminal or in a dimension created by that script stops the
 evaluation and closes the dimensions it created during that run.
+Closing the active script dimension fades back to the workspace that was
+active when the script created its first dimension. If that workspace is
+gone, the fade returns to the Dashboard.
 | `mx_window_focus` | Switches to the window's dimension and brings the window forward, restoring it if it was minimized. Returns 0 if the window is gone. |
 | `mx_window_set_title` | Changes the title bar and the name in the desktop menu bar. Returns 0 if the window is gone. |
+
+`mx_dimension_create(name, background, shader)` accepts one to three
+arguments. The background is a PNG path. Use `"default"`, an empty string,
+or omit the background to use the configured desktop wallpaper. The shader
+can be a GLSL fragment shader path, `"default"` to display the image alone,
+or `"random"` to choose a bundled shader from `system_shaders` at creation.
+An omitted or empty shader also displays the image alone. Random selection
+tries shaders in shuffled order and uses the image alone if none can load
+and compile. Paths can be absolute or relative to the active ls-C working
+directory. An invalid explicit path or shader raises an ls-C error.
+
+From the MasterX build or install directory, these calls use bundled assets.
+
+```c
+int plain = mx_dimension_create("Plain", "assets/images/cat.png");
+int custom = mx_dimension_create("Custom", "assets/images/cat.png",
+                                 "assets/system_shaders/chrome_spiderweb.glsl");
+int random_effect = mx_dimension_create("Random", "default", "random");
+mx_dimension_show(random_effect);
+```
 
 To restore a workspace when your program ends, check that the program's
 dimension is still active before switching. If the user has already moved
