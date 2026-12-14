@@ -13,13 +13,13 @@
 #include "terminal.hpp"
 #include "terminal_tabs.hpp"
 #include "tetris_window.hpp"
+#include "wallpaper_shader.hpp"
 #include "window.hpp"
 #include <algorithm>
 #include <random>
 #include <unordered_set>
 #ifdef MASTERX_DESKTOP_LAUNCHERS
 #include "loadpng.hpp"
-#include "runtime_paths.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -304,6 +304,8 @@ Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
       app.config.itemAtKey("desktop", "backgrounds").value);
   std::random_device rd;
   std::mt19937 gen(rd());
+  std::mt19937 shaderRandom(rd());
+  const auto assets = utf8Path(getPath("."));
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
   dash = dynamic_cast<DimensionContainer *>(getDimension());
   if (!dash) {
@@ -375,6 +377,8 @@ Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
   }
   welcome->init(system_bar, "Welcome",
                 loadTexture(app, selectRandomImage(logos, gen)));
+  if (welcome->wallpaper)
+    welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom));
   welcome->setActive(false);
   welcome->setVisible(false);
   welcome_window = welcome->createWindow(app);
@@ -434,6 +438,8 @@ Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
   }
   about->init(system_bar, "About",
               loadTexture(app, selectRandomImage(logos, gen)));
+  if (about->wallpaper)
+    about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom));
   about->setActive(false);
   about->setVisible(false);
   about_window = about->createWindow(app);

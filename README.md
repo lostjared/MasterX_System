@@ -239,8 +239,9 @@ The renderer supplies `vUV` (top-left origin) and the optional uniforms
 Use the Effects menu to select a built-in effect or turn the shader off.
 
 On startup, MasterX picks a shader at random from `assets/system_shaders`
-and animates it behind the progress bar. If no shader loads, the startup
-image is shown on its own. The bundled shaders are in
+and animates it behind the progress bar. Welcome and About also each pick
+a random shader at launch for their backgrounds. If no shader loads, the
+corresponding background image is shown on its own. The bundled shaders are in
 `system/system_shaders` in the source tree.
 
 Save one of these examples as `shader.frag`, then run

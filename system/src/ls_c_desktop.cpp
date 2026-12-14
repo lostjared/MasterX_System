@@ -5,7 +5,7 @@
 #include "mx_controls.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
-#include "runtime_paths.hpp"
+#include "wallpaper_shader.hpp"
 #ifdef _WIN32
 #include "windows_shell.hpp"
 #include <windows.h>
@@ -15,7 +15,6 @@
 #include <MXParser/interpreter.hpp>
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 #include <limits>
 #include <map>
 #include <random>
@@ -232,42 +231,16 @@ std::filesystem::path scriptPath(const std::filesystem::path &directory, const s
   return directory / std::filesystem::path(std::u8string(path.begin(), path.end()));
 }
 
-std::string loadDimensionShader(const std::filesystem::path &path) {
-  std::ifstream file(path, std::ios::binary | std::ios::ate);
-  const auto size = file.tellg();
-  if (size <= 0 || size > 1024 * 1024)
-    return {};
-  std::string source(static_cast<size_t>(size), '\0');
-  file.seekg(0);
-  if (!file.read(source.data(), static_cast<std::streamsize>(source.size())) ||
-      source.find('\0') != std::string::npos)
-    return {};
-  if (source.starts_with("\xef\xbb\xbf"))
-    source.erase(0, 3);
-  return source;
-}
-
 unsigned int dimensionShader(mxApp &app, const std::filesystem::path &directory,
                              const std::string &shader) {
   if (shader.empty() || shader == "default")
     return 0;
   if (shader == "random") {
-    auto paths = systemShaderPaths(utf8Path(getPath(".")));
-    if (paths.empty())
-      return 0;
     std::mt19937 random(std::random_device{}());
-    std::shuffle(paths.begin(), paths.end(), random);
-    for (const auto &path : paths) {
-      const auto source = loadDimensionShader(path);
-      if (!source.empty()) {
-        if (const auto program = app.ren->buildEffectShader(source.c_str()))
-          return program;
-      }
-    }
-    return 0;
+    return buildRandomWallpaperShader(*app.ren, utf8Path(getPath(".")), random);
   }
 
-  const auto source = loadDimensionShader(scriptPath(directory, shader));
+  const auto source = loadWallpaperShaderSource(scriptPath(directory, shader));
   if (source.empty())
     throw std::runtime_error("Could not read dimension shader text (1 byte to 1 MiB): " + shader);
   std::string diagnostic;
