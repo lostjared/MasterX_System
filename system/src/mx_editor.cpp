@@ -609,9 +609,29 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
                           area.w, lineH + margin};
     editArea = {area.x + margin, area.y + margin, std::max(1, area.w - 2 * margin),
                 std::max(1, status.y - area.y - margin)};
+    const int numberWidth = static_cast<int>(std::to_string(lines.size()).size()) * charW;
+    const int gutterWidth = numberWidth + 2 * margin;
+    lineNumberArea = {editArea.x, editArea.y,
+                      editArea.w >= gutterWidth + charW ? gutterWidth : 0, 0};
+    editArea.x += lineNumberArea.w;
+    editArea.w -= lineNumberArea.w;
     clampCursor();
     layoutScrollbars();
     const auto [start, end] = selection();
+
+    if (lineNumberArea.w > 0) {
+      lineNumberArea.h = editArea.h;
+      SDL_RenderSetClipRect(app.ren, &lineNumberArea);
+      fillRect(app, lineNumberArea, 242, 242, 242, 255);
+      const int right = lineNumberArea.x + lineNumberArea.w - margin;
+      for (int index = 0; index < viewRows && topRow + index < static_cast<int>(lines.size()); ++index) {
+        const auto number = std::to_string(topRow + index + 1);
+        int width = 0;
+        mx::textSize(font, number.c_str(), &width, nullptr);
+        renderText(app, number, right - width, editArea.y + index * lineH,
+                   SDL_Color{105, 105, 105, 255});
+      }
+    }
 
     SDL_RenderSetClipRect(app.ren, &editArea);
     for (int index = 0; index < viewRows && topRow + index < static_cast<int>(lines.size()); ++index) {
@@ -819,6 +839,7 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
 #endif
     const SDL_Point point{x, y};
     if (!SDL_PointInRect(&point, &editArea) &&
+        !SDL_PointInRect(&point, &lineNumberArea) &&
         !SDL_PointInRect(&point, &verticalScrollbar.track) &&
         !SDL_PointInRect(&point, &horizontalScrollbar.track))
       return false;

@@ -85,6 +85,7 @@ private:
   using Position = std::pair<int, int>;
   std::optional<Position> selectionAnchor;
   SDL_Rect editArea{};
+  SDL_Rect lineNumberArea{};
   bool selecting = false;
   struct Scrollbar {
     SDL_Rect track{};

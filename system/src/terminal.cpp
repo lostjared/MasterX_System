@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <regex>
 #endif
 #ifdef FOR_WASM
 #include "apps/cmd/cmd_shell.h"
@@ -3832,6 +3833,14 @@ bool Terminal::sessionAlive() const {
 #ifdef MASTERX_LSC
 namespace {
 
+std::string lsCReplDiagnostic(const std::exception &error) {
+  // Interactive submissions are parsed with the session's accumulated source.
+  // Its line and column numbers do not refer to the input the user sees.
+  static const std::regex location(
+      R"( at line [0-9]+(?:, column [0-9]+)?(?=, found ')| on line [0-9]+(?=$| at line |\n))");
+  return std::regex_replace(error.what(), location, "");
+}
+
 bool hasOpenLsCDelimiter(const std::string &source) {
   std::istringstream input(source);
   Scanner scanner(input);
@@ -4252,7 +4261,7 @@ void Terminal::runLsCEvaluations() {
         appendLsCOutput(*value + '\n');
     } catch (const std::exception &error) {
       if (!evaluationInterrupted)
-        appendLsCOutput(std::string("Error: ") + error.what() + '\n');
+        appendLsCOutput("Error: " + lsCReplDiagnostic(error) + '\n');
     }
     run->finished = true;
     evaluationRunning = false;
@@ -4477,7 +4486,7 @@ void Terminal::submitLsCLine(const std::string &line) {
       startLsCEvaluation(std::exchange(pendingSource, {}));
     }
   } catch (const std::exception &error) {
-    output << "Error: " << error.what() << '\n';
+    output << "Error: " << lsCReplDiagnostic(error) << '\n';
   }
   auto text = output.str();
   if (!text.empty())
