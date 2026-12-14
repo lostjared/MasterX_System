@@ -3,6 +3,7 @@
 
 #include "window.hpp"
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -19,6 +20,15 @@ public:
   int itemClicked(const mxApp &app, const SDL_Point &point) const;
 
 private:
+  friend class SystemBar;
+  struct Entry {
+    std::string label;
+    std::function<void(mxApp &)> launch;
+  };
+  int visibleRows(const SDL_Rect &panel) const;
+  int firstVisible(const SDL_Rect &panel) const;
+  std::vector<Entry> entries;
+  int offset = 0;
   TTF_Font *font = 0;
 };
 
@@ -37,8 +47,9 @@ public:
   void deactivateDimension(int dim);
   bool empty() const;
   void addMinimizedWindow(Window *win);
-  void performAction(mxApp &app, int action);
+  void addLaunchItem(std::string label, std::function<void(mxApp &)> launch);
   void loadDimension(int id);
+  void forgetWallpaperTransitions(SDL_Texture *texture);
   void restoreWindow(Window *window);
   friend class Window;
 

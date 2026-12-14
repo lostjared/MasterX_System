@@ -8,6 +8,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -50,6 +51,7 @@ public:
   bool hasDashboardIcon() const { return !dashboardIconPending; }
   void startTransition(SDL_Texture *);
   void forgetTransition(SDL_Texture *);
+  void replaceWallpaper(SDL_Texture *texture);
   void updateTransition();
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
@@ -124,10 +126,12 @@ public:
 
 private:
 #ifdef MASTERX_DESKTOP_LAUNCHERS
-  struct DesktopApplication {
+  struct Application {
     std::string name;
     std::filesystem::path program;
     std::filesystem::path directory;
+  };
+  struct DesktopApplication : Application {
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> icon{nullptr, SDL_DestroyTexture};
     SDL_Rect hit{};
     bool hovered = false;
@@ -137,8 +141,11 @@ private:
   std::vector<int> desktopChildren;
 #endif
   std::vector<DesktopApplication> desktopApplications;
+  static std::optional<Application> configuredApplication(const ConfigFile &config,
+                                                           const std::string &section);
   void loadDesktopApplications(mxApp &app);
-  void launchDesktopApplication(mxApp &app, const DesktopApplication &application);
+  void loadLaunchMenu();
+  void launchApplication(mxApp &app, const Application &application);
 #endif
   size_t desktopPage = 0;
   size_t desktopPageCount = 1;

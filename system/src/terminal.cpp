@@ -559,6 +559,8 @@ Terminal::Terminal(mxApp &app) : Window(app)
 void Terminal::setWallpaper(SDL_Texture *tex) { wallpaper = tex; }
 
 bool Terminal::cycleWallpaper(mxApp &app) {
+  if (!dim)
+    return false;
   if (!wallpaperCycleInit_) {
     wallpaperCycleInit_ = true;
     const std::string bgCsv =
@@ -576,25 +578,7 @@ bool Terminal::cycleWallpaper(mxApp &app) {
       if (path.empty()) {
         continue;
       }
-      SDL_Texture *tex = loadTexture(app, path);
-      if (tex) {
-        wallpaperCycle_.push_back(tex);
-      }
-    }
-
-    SDL_Texture *current = nullptr;
-    if (dim && dim->wallpaper) {
-      current = dim->wallpaper;
-    } else if (wallpaper) {
-      current = wallpaper;
-    }
-    if (current) {
-      for (size_t i = 0; i < wallpaperCycle_.size(); ++i) {
-        if (wallpaperCycle_[i] == current) {
-          wallpaperCycleIndex_ = i;
-          break;
-        }
-      }
+      wallpaperCycle_.push_back(std::move(path));
     }
   }
 
@@ -603,19 +587,14 @@ bool Terminal::cycleWallpaper(mxApp &app) {
   }
 
   wallpaperCycleIndex_ = (wallpaperCycleIndex_ + 1) % wallpaperCycle_.size();
-  SDL_Texture *next = wallpaperCycle_[wallpaperCycleIndex_];
+  SDL_Texture *next = loadTexture(app, wallpaperCycle_[wallpaperCycleIndex_]);
   if (!next) {
     return false;
   }
 
-  if (dim) {
-    dim->wallpaper = next;
-    for (auto &obj : dim->objects) {
-      if (auto *tabs = dynamic_cast<TerminalTabs *>(obj.get())) {
-        tabs->setWallpaper(next);
-      }
-    }
-  }
+  dim->replaceWallpaper(next);
+  if (ownerTabs_)
+    ownerTabs_->setWallpaper(next);
   setWallpaper(next);
   return true;
 }
@@ -2239,7 +2218,7 @@ void Terminal::draw(mxApp &app) {
   // Even when minimized, keep the shader effect running on the
   // full wallpaper so the dimension background stays animated.
   if (isDraw() == false) {
-    if (activeEffect_ != TermEffect::None && dim && !dim->getMatrix())
+    if (effectProgram() && dim && !dim->getMatrix())
       drawEffectBackground(app);
     return;
   }
@@ -2279,7 +2258,7 @@ void Terminal::draw(mxApp &app) {
   updatePtySize();
 
   // The wallpaper effect can cover the desktop, so draw it before clipping the pane.
-  const bool effect = dim && activeEffect_ != TermEffect::None && !dim->getMatrix();
+  const bool effect = dim && effectProgram() && !dim->getMatrix();
   const bool matrix = dim && !embedded_ && dim->getMatrix();
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
   if (effect)
@@ -3968,6 +3947,48 @@ void Terminal::configureLsCInterpreter(Interpreter &session) {
     return ExecutionValue{static_cast<int64_t>(runLsCShell(args.at(0).string()))};
   }));
   session.submit("int cstd_shell(const char *command);");
+  session.register_function("setshader", NativeCallback([this](const auto &args) {
+    if (!ownerTabs_)
+      throw std::runtime_error("setshader requires the Terminal dimension");
+    const auto filename = args.at(0).string();
+    const auto path = lsCWorkingDirectory / utf8Path(filename);
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file)
+      throw std::runtime_error("Could not open shader: " + filename);
+    const auto size = file.tellg();
+    if (size <= 0 || size > 1024 * 1024)
+      throw std::runtime_error("Shader must contain between 1 byte and 1 MiB: " + filename);
+    std::string source(static_cast<size_t>(size), '\0');
+    file.seekg(0);
+    if (!file.read(source.data(), static_cast<std::streamsize>(source.size())) ||
+        source.find('\0') != std::string::npos)
+      throw std::runtime_error("Could not read shader text: " + filename);
+    if (source.starts_with("\xef\xbb\xbf"))
+      source.erase(0, 3);
+    lsCDesktop.submit(LsCDesktop::Command(
+        [tabs = ownerTabs_, source = std::move(source), filename](mxApp &app, Dimension &) {
+          try {
+            tabs->setShader(app, source);
+          } catch (const std::runtime_error &error) {
+            throw std::runtime_error(filename + ": " + error.what());
+          }
+          return 0;
+        }), evaluationRun);
+    return ExecutionValue{std::monostate{}};
+  }));
+  session.submit("void setshader(const char *filename);");
+  session.register_function("setbackground", NativeCallback([this](const auto &args) {
+    if (!ownerTabs_)
+      throw std::runtime_error("setbackground requires the Terminal dimension");
+    const auto filename = (lsCWorkingDirectory / utf8Path(args.at(0).string())).u8string();
+    lsCDesktop.submit(LsCDesktop::Command(
+        [tabs = ownerTabs_, path = std::string(filename.begin(), filename.end())](mxApp &app, Dimension &) {
+          tabs->setBackground(app, path);
+          return 0;
+        }), evaluationRun);
+    return ExecutionValue{std::monostate{}};
+  }));
+  session.submit("void setbackground(const char *filename);");
   lsCDesktop.bind(session, lsCWorkingDirectory, [this] { return evaluationRun; });
 }
 
@@ -4432,6 +4453,8 @@ void Terminal::submitLsCLine(const std::string &line) {
                   "sh vim file     open Vim, or use sh edit for your editor\r\n"
 #endif
                   "run(\"script.c\", \"arg\");    run an ls-c script with optional string arguments\r\n"
+                  "setshader(\"shader.frag\");   set the Terminal background shader\r\n"
+                  "setbackground(\"image.png\"); set the Terminal wallpaper\r\n"
                   "mx_dimension_create, mx_window_create, mx_label_create, mx_button_create\r\n"
                   "Press Enter on a blank line to submit multiline input.\r\n");
     return;
@@ -4931,6 +4954,7 @@ static const char *kEffectFS[] = {
 } // anonymous namespace
 
 void Terminal::setEffect(TermEffect e, mxApp &app) {
+  customEffect_ = 0;
   activeEffect_ = e;
   const int idx = static_cast<int>(e);
   if (idx <= 0 || idx >= kEffectCount)
@@ -4944,10 +4968,23 @@ void Terminal::setEffect(TermEffect e, mxApp &app) {
   lastEffectMs_ = SDL_GetTicks();
 }
 
+void Terminal::setCustomEffect(unsigned int program) {
+  customEffect_ = program;
+  shaderTime_ = 0.0f;
+  lastEffectMs_ = SDL_GetTicks();
+}
+
+unsigned int Terminal::effectProgram() const {
+  if (customEffect_)
+    return customEffect_;
+  const int index = static_cast<int>(activeEffect_);
+  return index > 0 && index < kEffectCount ? effectProgs_[index] : 0;
+}
+
 void Terminal::drawBackgroundOnly(mxApp &app) {
   if (!dim)
     return;
-  if (activeEffect_ != TermEffect::None && !dim->getMatrix()) {
+  if (effectProgram() && !dim->getMatrix()) {
     drawEffectBackground(app);
   } else if (dim->getMatrix() && dim->matrix_tex) {
     SDL_RenderCopy(app.ren, dim->matrix_tex, nullptr, nullptr);
@@ -4957,10 +4994,8 @@ void Terminal::drawBackgroundOnly(mxApp &app) {
 }
 
 void Terminal::drawEffectBackground(mxApp &app) {
-  const int idx = static_cast<int>(activeEffect_);
-  if (idx <= 0 || idx >= kEffectCount)
-    return;
-  if (effectProgs_[idx] == 0)
+  const auto program = effectProgram();
+  if (!program)
     return;
 
   // Advance shader time
@@ -4977,6 +5012,6 @@ void Terminal::drawEffectBackground(mxApp &app) {
   SDL_RenderSetClipRect(app.ren, nullptr);
 
   // Use the wallpaper as the input texture (may be null for procedural effects)
-  app.ren->applyEffect(wallpaper, effectProgs_[idx], shaderTime_);
+  app.ren->applyEffect(wallpaper, program, shaderTime_);
 }
 } // namespace mx

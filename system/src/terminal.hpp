@@ -37,6 +37,8 @@
 
 namespace mx {
 
+class TerminalTabs;
+
 #ifdef MASTERX_LSC
 class Interpreter;
 class ShellTerminal;
@@ -195,8 +197,13 @@ private:
   static constexpr int kEffectCount = static_cast<int>(TermEffect::kCount);
   unsigned int effectProgs_[kEffectCount] = {};
   TermEffect activeEffect_ = TermEffect::None;
+  friend class TerminalTabs;
+  TerminalTabs *ownerTabs_ = nullptr;
+  unsigned int customEffect_ = 0;
   float shaderTime_ = 0.0f;
   Uint32 lastEffectMs_ = 0;
+  unsigned int effectProgram() const;
+  void setCustomEffect(unsigned int program);
   void drawEffectBackground(mxApp &app);
   bool isScrolling = false;
   int scrollBarWidth = 10;
@@ -205,7 +212,7 @@ private:
   int scrollBarDragOffset = 0;
   std::string savedInputText;
   bool cyclingThroughHistory = false;
-  std::vector<SDL_Texture *> wallpaperCycle_;
+  std::vector<std::string> wallpaperCycle_;
   size_t wallpaperCycleIndex_ = 0;
   bool wallpaperCycleInit_ = false;
   int calculateTotalWrappedLines();

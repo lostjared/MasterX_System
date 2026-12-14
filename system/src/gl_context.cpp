@@ -1,8 +1,10 @@
 #include "gl_context.hpp"
 #include "mx_render_compat.hpp"
 #include "tee_stream.hpp"
+#include <charconv>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #if defined(_WIN32) && defined(MASTERX_SDL3)
@@ -78,20 +80,31 @@ bool loadGLFunctions() {
 #undef MASTERX_GL_FUNCTIONS
 #endif
 
-const char *kVS =
-    "#ifdef GL_ES\n"
-    "precision mediump float;\n"
-    "#endif\n"
-    "attribute vec2 aPos;\n"
-    "attribute vec2 aUV;\n"
-    "uniform vec4 uProj;\n" // (2/w, 2/h, -1 or +1 for flipY, -1 or +1)
-    "varying vec2 vUV;\n"
+constexpr char kVertexMain[] =
     "void main() {\n"
     "    float ndcX = aPos.x * uProj.x - 1.0;\n"
     "    float ndcY = aPos.y * uProj.y * uProj.w + uProj.z;\n"
     "    gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);\n"
     "    vUV = aUV;\n"
     "}\n";
+
+const std::string kVS = std::string(
+    "#ifdef GL_ES\n"
+    "precision mediump float;\n"
+    "#endif\n"
+    "attribute vec2 aPos;\n"
+    "attribute vec2 aUV;\n"
+    "uniform vec4 uProj;\n" // (2/w, 2/h, -1 or +1 for flipY, -1 or +1)
+    "varying vec2 vUV;\n") + kVertexMain;
+
+const std::string kModernVS = std::string(
+    "#ifdef GL_ES\n"
+    "precision mediump float;\n"
+    "#endif\n"
+    "in vec2 aPos;\n"
+    "in vec2 aUV;\n"
+    "uniform vec4 uProj;\n"
+    "out vec2 vUV;\n") + kVertexMain;
 
 const char *kFSSolid = "#ifdef GL_ES\n"
                        "precision mediump float;\n"
@@ -113,14 +126,48 @@ const char *kFSTex = "#ifdef GL_ES\n"
                      "    gl_FragColor = c * uMod;\n"
                      "}\n";
 
-unsigned int compile(unsigned int type, const char *src) {
-  unsigned int sh = glCreateShader(type);
 #ifdef _WIN32
-  const char *sources[] = {"#version 130\n", src};
-  glShaderSource(sh, 2, sources, nullptr);
+constexpr char kDefaultVersion[] = "#version 130\n";
 #else
-  glShaderSource(sh, 1, &src, nullptr);
+constexpr char kDefaultVersion[] = "";
 #endif
+
+std::string_view versionDirective(std::string_view source) {
+  // GLSL permits whitespace and comments before its version directive.
+  constexpr std::string_view whitespace = " \t\r\n\f\v";
+  for (;;) {
+    const auto first = source.find_first_not_of(whitespace);
+    if (first == std::string_view::npos)
+      return {};
+    source.remove_prefix(first);
+    if (source.starts_with("//")) {
+      const auto end = source.find('\n');
+      if (end == std::string_view::npos)
+        return {};
+      source.remove_prefix(end + 1);
+    } else if (source.starts_with("/*")) {
+      const auto end = source.find("*/", 2);
+      if (end == std::string_view::npos)
+        return {};
+      source.remove_prefix(end + 2);
+    } else {
+      break;
+    }
+  }
+  if (!source.starts_with('#'))
+    return {};
+  const auto line = source.substr(0, source.find('\n'));
+  const auto name = line.find_first_not_of(" \t", 1);
+  if (name == std::string_view::npos || !line.substr(name).starts_with("version"))
+    return {};
+  return line.substr(name + std::string_view("version").size());
+}
+
+unsigned int compile(unsigned int type, const char *src, std::string *diagnostic = nullptr,
+                     const char *version = kDefaultVersion) {
+  unsigned int sh = glCreateShader(type);
+  const char *sources[] = {version, src};
+  glShaderSource(sh, 2, sources, nullptr);
   glCompileShader(sh);
   GLint ok = 0;
   glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -128,6 +175,8 @@ unsigned int compile(unsigned int type, const char *src) {
     char log[1024] = {0};
     GLsizei n = 0;
     glGetShaderInfoLog(sh, sizeof(log) - 1, &n, log);
+    if (diagnostic)
+      diagnostic->assign(log, n);
     mx::system_err << "GLContext: shader compile error: " << log << "\n";
     glDeleteShader(sh);
     return 0;
@@ -135,7 +184,7 @@ unsigned int compile(unsigned int type, const char *src) {
   return sh;
 }
 
-unsigned int link(unsigned int vs, unsigned int fs) {
+unsigned int link(unsigned int vs, unsigned int fs, std::string *diagnostic = nullptr) {
   unsigned int p = glCreateProgram();
   glAttachShader(p, vs);
   glAttachShader(p, fs);
@@ -148,6 +197,8 @@ unsigned int link(unsigned int vs, unsigned int fs) {
     char log[1024] = {0};
     GLsizei n = 0;
     glGetProgramInfoLog(p, sizeof(log) - 1, &n, log);
+    if (diagnostic)
+      diagnostic->assign(log, n);
     mx::system_err << "GLContext: program link error: " << log << "\n";
     glDeleteProgram(p);
     return 0;
@@ -207,7 +258,7 @@ bool GLContext::init(SDL_Window *win) {
 }
 
 bool GLContext::buildShaders() {
-  unsigned int vs = compile(GL_VERTEX_SHADER, kVS);
+  unsigned int vs = compile(GL_VERTEX_SHADER, kVS.c_str());
   if (!vs)
     return false;
   unsigned int fsSolid = compile(GL_FRAGMENT_SHADER, kFSSolid);
@@ -742,19 +793,46 @@ int SetTextureColorMod(Texture *t, Uint8 R, Uint8 G, Uint8 B) {
 // -----------------------------------------------------------------------
 // Effect shader helpers
 // -----------------------------------------------------------------------
-unsigned int GLContext::buildEffectShader(const char *fragmentSrc) {
-  unsigned int vs = compile(GL_VERTEX_SHADER, kVS);
+unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *diagnostic) {
+  const auto directive = versionDirective(fragmentSrc);
+  std::string version = kDefaultVersion;
+  int level = 0;
+  if (const auto first = directive.find_first_not_of(" \t"); first != std::string_view::npos) {
+    const char *end = directive.data() + directive.size();
+    const auto parsed = std::from_chars(directive.data() + first, end, level);
+    if (parsed.ec == std::errc{}) {
+      const std::string_view suffix(parsed.ptr, end);
+      const auto profile = suffix.find_first_not_of(" \t");
+      const auto name = profile == std::string_view::npos ? std::string_view{}
+          : suffix.substr(profile, suffix.find_first_of(" \t\r/", profile) - profile);
+      version = "#version " + std::to_string(level);
+      if (name == "core" || name == "compatibility" || name == "es") {
+        version += ' ';
+        version += name;
+      }
+      version += '\n';
+    }
+  }
+  const bool modern = level >= 130;
+  unsigned int vs = compile(GL_VERTEX_SHADER, (modern ? kModernVS : kVS).c_str(),
+                            diagnostic, version.c_str());
   if (!vs)
     return 0;
-  unsigned int fs = compile(GL_FRAGMENT_SHADER, fragmentSrc);
+  unsigned int fs = compile(GL_FRAGMENT_SHADER, fragmentSrc, diagnostic,
+                            directive.empty() ? kDefaultVersion : "");
   if (!fs) {
     glDeleteShader(vs);
     return 0;
   }
-  unsigned int prog = link(vs, fs);
+  unsigned int prog = link(vs, fs, diagnostic);
   glDeleteShader(vs);
   glDeleteShader(fs);
   return prog; // 0 on failure; caller owns
+}
+
+void GLContext::deleteEffectShader(unsigned int program) {
+  if (program)
+    glDeleteProgram(program);
 }
 
 void GLContext::applyEffect(Texture *t, unsigned int prog, float time) {

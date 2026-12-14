@@ -209,6 +209,12 @@ An ls-C `.c` launcher runs inside MasterX independently of mXTerm. The
 shipped Notepad and Columns entries use this mode. Their dimensions are
 released when the scripts exit.
 
+The Launch menu includes Notepad by default. Add sections to
+`assets/launch.cfg` using the same `program` and optional `path` keys.
+The section name is the menu label, and items appear in file order before
+Shutdown. Restart MasterX to load changes. Scroll over the menu if it has
+more entries than can fit.
+
 For a script started in mXTerm, press Ctrl+C in the terminal or in a
 dimension created by the running script. MasterX interrupts the script
 and closes its dimensions.
@@ -221,6 +227,77 @@ Enter `:help` for REPL commands, `1 + 2` to evaluate an expression, or
 `printf("%d\n", 10);` to write to the terminal. After a multiline definition,
 press Enter on a blank line to submit it. Use `:edit filename` to open the
 editor, or type `clear`, `cls`, or `:clear` to clear the terminal display.
+
+Run `setshader("shader.frag");` at the ls-C prompt to change the Terminal
+dimension's background across all tabs. Relative paths use the current tab's
+working directory. Existing shaders can use GLSL ES 1.00 syntax and omit
+`#version`. Modern shaders can declare `#version 330 core` on desktop
+OpenGL 3.3 or `#version 300 es` on OpenGL ES 3.0. For modern shaders, declare
+`in vec2 vUV;` and your own fragment output, such as `out vec4 fragColor;`.
+The renderer supplies `vUV` (top-left origin) and the optional uniforms
+`uTime` (seconds), `uResolution` (pixels), and `uTex` (wallpaper sampler).
+Use the Effects menu to select a built-in effect or turn the shader off.
+
+Save one of these examples as `shader.frag`, then run
+`setshader("shader.frag");`. Each example draws the same animated gradient.
+
+**Legacy GLSL ES 1.00 syntax**
+
+```glsl
+#ifdef GL_ES
+precision mediump float;
+#endif
+
+varying vec2 vUV;
+uniform float uTime;
+
+void main() {
+    float wave = 0.5 + 0.5 * sin(uTime + vUV.x * 6.28318);
+    vec3 top = vec3(0.04, 0.08, 0.16);
+    vec3 bottom = vec3(0.08, 0.20 + 0.10 * wave, 0.28);
+    gl_FragColor = vec4(mix(top, bottom, vUV.y), 1.0);
+}
+```
+
+**Desktop GLSL 3.30 Core**
+
+```glsl
+#version 330 core
+
+in vec2 vUV;
+uniform float uTime;
+out vec4 fragColor;
+
+void main() {
+    float wave = 0.5 + 0.5 * sin(uTime + vUV.x * 6.28318);
+    vec3 top = vec3(0.04, 0.08, 0.16);
+    vec3 bottom = vec3(0.08, 0.20 + 0.10 * wave, 0.28);
+    fragColor = vec4(mix(top, bottom, vUV.y), 1.0);
+}
+```
+
+**GLSL ES 3.00**
+
+```glsl
+#version 300 es
+precision mediump float;
+
+in vec2 vUV;
+uniform float uTime;
+out vec4 fragColor;
+
+void main() {
+    float wave = 0.5 + 0.5 * sin(uTime + vUV.x * 6.28318);
+    vec3 top = vec3(0.04, 0.08, 0.16);
+    vec3 bottom = vec3(0.08, 0.20 + 0.10 * wave, 0.28);
+    fragColor = vec4(mix(top, bottom, vUV.y), 1.0);
+}
+```
+
+Run `setbackground("image.png");` to show a PNG as the Terminal wallpaper
+across all tabs. Relative paths use the current tab's working directory.
+Loading an image turns off the active shader and Matrix Mode so the wallpaper
+is visible.
 
 In the Windows REPL, enter `using cstd;` or `using mxvk;` to import a module
 for the current tab. To use another module, place `name.dll` (or `ls-name.dll`),

@@ -56,6 +56,7 @@ public:
                      const std::function<void(Interpreter &)> &configure);
 
 private:
+  friend class Terminal;
   using Command = std::packaged_task<int(mxApp &, Dimension &)>;
   struct PendingCommand {
     Command action;

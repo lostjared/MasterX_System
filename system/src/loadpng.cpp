@@ -25,7 +25,13 @@ SDL_Surface *LoadPNG(const char *file) {
     return nullptr;
   }
 
+  // Keep allocations reachable if libpng reports a truncated image.
+  SDL_Surface *volatile surface = nullptr;
+  png_bytep *volatile row_pointers = nullptr;
   if (setjmp(png_jmpbuf(png))) {
+    free(row_pointers);
+    if (surface)
+      SDL_FreeSurface(surface);
     png_destroy_read_struct(&png, &info, nullptr);
     closeFile(input);
     return nullptr;
@@ -52,25 +58,28 @@ SDL_Surface *LoadPNG(const char *file) {
     png_set_palette_to_rgb(png);
   }
 
-  if (png_get_valid(png, info, PNG_INFO_tRNS)) {
+  const bool hasTransparency = png_get_valid(png, info, PNG_INFO_tRNS) != 0;
+  if (hasTransparency) {
     png_set_tRNS_to_alpha(png);
   }
 
   if (color_type == PNG_COLOR_TYPE_GRAY ||
       color_type == PNG_COLOR_TYPE_GRAY_ALPHA) {
+    if (bit_depth < 8)
+      png_set_expand_gray_1_2_4_to_8(png);
     png_set_gray_to_rgb(png);
   }
 
-  if (color_type == PNG_COLOR_TYPE_RGB) {
+  if (!(color_type & PNG_COLOR_MASK_ALPHA) && !hasTransparency) {
     png_set_add_alpha(png, 0xFF, PNG_FILLER_AFTER);
   }
 
   png_read_update_info(png, info);
 
 #ifdef MASTERX_SDL3
-  SDL_Surface *surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
+  surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
 #else
-  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32);
+  surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32);
 #endif
 
   if (!surface) {
@@ -79,11 +88,9 @@ SDL_Surface *LoadPNG(const char *file) {
     return nullptr;
   }
 
-  png_bytep *row_pointers = (png_bytep *)malloc(sizeof(png_bytep) * height);
-  if (row_pointers == NULL) {
-    fprintf(stderr, "Error memory allocation error.\n");
-    return NULL;
-  }
+  row_pointers = static_cast<png_bytep *>(malloc(sizeof(png_bytep) * height));
+  if (!row_pointers)
+    png_error(png, "Could not allocate PNG row pointers");
   Uint8 *pixels = (Uint8 *)surface->pixels;
 
   for (int y = 0; y < height; ++y) {

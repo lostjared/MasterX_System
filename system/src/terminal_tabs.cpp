@@ -1,9 +1,11 @@
 #include "terminal_tabs.hpp"
 #include "mx_chrome.hpp"
 #include "dimension.hpp"
+#include "loadpng.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
 #include <algorithm>
+#include <stdexcept>
 
 namespace mx {
 
@@ -14,7 +16,9 @@ TerminalTabs::TerminalTabs(mxApp &app) : Window(app) {
   newTab(app);
 }
 
-TerminalTabs::~TerminalTabs() = default;
+TerminalTabs::~TerminalTabs() {
+  GLContext::deleteEffectShader(customEffect_);
+}
 
 Terminal *TerminalTabs::activeTab() {
   if (tabs_.empty())
@@ -39,6 +43,7 @@ const Terminal *TerminalTabs::activeTab() const {
 
 void TerminalTabs::newTab(mxApp &app) {
   auto t = std::make_unique<Terminal>(app);
+  t->ownerTabs_ = this;
   t->setFontSize(fontSize_);
   t->setEmbedded(true);
   t->dim = this->dim;
@@ -47,6 +52,8 @@ void TerminalTabs::newTab(mxApp &app) {
     t->setWallpaper(wallpaper_);
   if (effect_ != Terminal::TermEffect::None)
     t->setEffect(effect_, app);
+  if (customEffect_)
+    t->setCustomEffect(customEffect_);
   // Embedded children must be "visible" since the parent decides
   // when to draw them; isVisible() guards Terminal::draw / event.
   t->show(true);
@@ -96,6 +103,38 @@ void TerminalTabs::setEffect(Terminal::TermEffect e, mxApp &app) {
   effect_ = e;
   for (auto &t : tabs_)
     t->setEffect(e, app);
+  GLContext::deleteEffectShader(std::exchange(customEffect_, 0));
+}
+
+void TerminalTabs::setShader(mxApp &app, const std::string &source) {
+  std::string diagnostic;
+  const auto program = app.ren->buildEffectShader(source.c_str(), &diagnostic);
+  if (!program)
+    throw std::runtime_error(diagnostic.empty() ? "Could not compile terminal shader" : diagnostic);
+  for (auto &tab : tabs_)
+    tab->setCustomEffect(program);
+  GLContext::deleteEffectShader(std::exchange(customEffect_, program));
+  effect_ = Terminal::TermEffect::None;
+  if (dim && dim->getMatrix())
+    dim->setMatrix(app, dim->matrix_tex, false);
+}
+
+void TerminalTabs::setBackground(mxApp &app, const std::string &path) {
+  if (!dim)
+    throw std::runtime_error("setbackground requires the Terminal dimension");
+  const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
+      LoadPNG(path.c_str()), SDL_FreeSurface);
+  if (!image)
+    throw std::runtime_error("Could not load PNG background: " + path);
+  auto *texture = SDL_CreateTextureFromSurface(app.ren, image.get());
+  if (!texture)
+    throw std::runtime_error("Could not create wallpaper texture: " + path);
+
+  dim->replaceWallpaper(texture);
+  setWallpaper(texture);
+  setEffect(Terminal::TermEffect::None, app);
+  if (dim->getMatrix())
+    dim->setMatrix(app, dim->matrix_tex, false);
 }
 
 bool TerminalTabs::hasSelectedText() const {

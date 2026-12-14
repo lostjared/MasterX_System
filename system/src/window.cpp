@@ -79,35 +79,45 @@ bool mxApp::init(const std::string &name, int w, int h) {
   mx::system_out << "MasterX System v" << version << " Loading .... \n";
   mx::system_out << "(C) 2026 LostSideDead Software\n";
 
-#ifdef _WIN32
-  // Use desktop OpenGL with support for the renderer's legacy GLSL syntax.
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-#else
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-#endif
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  const auto initRenderer = [&](int major, int minor, int profile) {
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, major);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, profile);
 #ifdef MASTERX_SDL3
-  win = SDL_CreateWindow(name.c_str(), w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+    win = SDL_CreateWindow(name.c_str(), w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
 #else
-  win = SDL_CreateWindow(
-      name.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-      SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+    win = SDL_CreateWindow(
+        name.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
+        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
 #endif
-  if (win == nullptr) {
-    mx::system_err << "SDL_CreateWindow Error: " << SDL_GetError() << std::endl;
-    return false;
-  }
+    if (!win) {
+      mx::system_err << "SDL_CreateWindow Error: " << SDL_GetError() << std::endl;
+      return false;
+    }
 
-  ren = new mx::GLContext();
-  if (!ren->init(win)) {
-    mx::system_err << "GLContext init failed\n";
+    ren = new mx::GLContext();
+    if (ren->init(win))
+      return true;
     delete ren;
     ren = nullptr;
     SDL_DestroyWindow(win);
+    win = nullptr;
     return false;
-  }
+  };
+
+#ifdef _WIN32
+  // A compatibility context also runs the built-in legacy shaders.
+  const bool ready = initRenderer(3, 3, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY) ||
+                     initRenderer(3, 0, 0);
+#elif defined(MASTERX_LSC)
+  const bool ready = initRenderer(3, 0, SDL_GL_CONTEXT_PROFILE_ES) ||
+                     initRenderer(2, 0, SDL_GL_CONTEXT_PROFILE_ES);
+#else
+  const bool ready = initRenderer(2, 0, SDL_GL_CONTEXT_PROFILE_ES);
+#endif
+  if (!ready)
+    return false;
 
   tex = ren->createTarget(w, h);
   if (tex == nullptr) {

@@ -183,6 +183,14 @@ void DimensionContainer::forgetTransition(SDL_Texture *texture) {
   }
 }
 
+void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {
+  if (wallpaper == texture)
+    return;
+  if (wallpaper && system_bar)
+    system_bar->forgetWallpaperTransitions(wallpaper);
+  SDL_DestroyTexture(std::exchange(wallpaper, texture));
+}
+
 void DimensionContainer::updateTransition() {
   transitionAlpha -= transitionSpeed;
   if (transitionAlpha <= 0) {
@@ -265,6 +273,9 @@ Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
+#ifdef MASTERX_DESKTOP_LAUNCHERS
+  loadLaunchMenu();
+#endif
   std::vector<std::string> logos = app.config.splitByComma(
       app.config.itemAtKey("desktop", "backgrounds").value);
   std::random_device rd;
@@ -895,21 +906,27 @@ std::filesystem::path launcherPath(const std::filesystem::path &base,
 }
 }
 
-void Dimension::loadDesktopApplications(mxApp &app) {
+std::optional<Dimension::Application> Dimension::configuredApplication(
+    const ConfigFile &config, const std::string &section) {
+  const auto program = config.valueOr(section, "program");
+  if (program.empty())
+    return std::nullopt;
   const auto root = desktopInstallRoot();
-  for (const auto &section : app.config.sections()) {
-    const auto program = app.config.valueOr(section, "program");
-    if (program.empty())
-      continue;
-
-    DesktopApplication entry;
-    entry.name = section;
-    entry.program = launcherPath(root, program);
+  auto executable = launcherPath(root, program);
 #ifndef MASTERX_LSC
-    if (entry.program.extension() == ".c")
-      continue;
+  if (executable.extension() == ".c")
+    return std::nullopt;
 #endif
-    entry.directory = launcherPath(root, app.config.valueOr(section, "path", "."));
+  return Application{section, std::move(executable),
+                     launcherPath(root, config.valueOr(section, "path", "."))};
+}
+
+void Dimension::loadDesktopApplications(mxApp &app) {
+  for (const auto &section : app.config.sections()) {
+    auto application = configuredApplication(app.config, section);
+    if (!application)
+      continue;
+    DesktopApplication entry{std::move(*application)};
     const auto icon = app.config.valueOr(section, "icon");
     if (!icon.empty()) {
       const auto path = launcherPath(entry.directory, icon).u8string();
@@ -925,7 +942,22 @@ void Dimension::loadDesktopApplications(mxApp &app) {
   }
 }
 
-void Dimension::launchDesktopApplication(mxApp &app, const DesktopApplication &application) {
+void Dimension::loadLaunchMenu() {
+  const auto filename = getPath("launch.cfg");
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(utf8Path(filename), error))
+    return;
+  const ConfigFile config(filename);
+  for (const auto &section : config.sections()) {
+    if (auto application = configuredApplication(config, section)) {
+      system_bar->addLaunchItem(section, [this, application = std::move(*application)](mxApp &target) {
+        launchApplication(target, application);
+      });
+    }
+  }
+}
+
+void Dimension::launchApplication(mxApp &app, const Application &application) {
   try {
     if (!std::filesystem::is_regular_file(application.program))
       throw std::runtime_error("The configured program file does not exist.");
@@ -1188,7 +1220,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       for (const auto &application : desktopApplications) {
         if (SDL_PointInRect(&p, &application.hit)) {
           if (e.button.clicks == 1)
-            launchDesktopApplication(app, application);
+            launchApplication(app, application);
           return true;
         }
       }

@@ -31,6 +31,8 @@ public:
   // Pass-throughs to the active tab.
   void setWallpaper(SDL_Texture *tex);
   void setEffect(Terminal::TermEffect e, mxApp &app);
+  void setShader(mxApp &app, const std::string &source);
+  void setBackground(mxApp &app, const std::string &path);
 
   Terminal *activeTab();
   const Terminal *activeTab() const;
@@ -65,6 +67,7 @@ private:
   int tabScroll_ = 0; // index of leftmost visible tab
   SDL_Texture *wallpaper_ = nullptr;
   Terminal::TermEffect effect_ = Terminal::TermEffect::None;
+  unsigned int customEffect_ = 0;
   mxApp *appPtr_ = nullptr;
 
   // Cached hit rectangles for the tab bar (recomputed each draw()).

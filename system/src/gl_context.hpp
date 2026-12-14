@@ -12,6 +12,7 @@
 // so the rest of the codebase keeps the SDL_Renderer-shaped API.
 
 #include "sdl_compat.hpp"
+#include <string>
 
 namespace mx {
 
@@ -70,7 +71,8 @@ public:
   // Build a custom shader reusing the built-in vertex shader + a custom
   // GLES2 fragment shader source.  Returns 0 on failure; the caller
   // owns the returned GL program id (call glDeleteProgram when done).
-  unsigned int buildEffectShader(const char *fragmentSrc);
+  unsigned int buildEffectShader(const char *fragmentSrc, std::string *diagnostic = nullptr);
+  static void deleteEffectShader(unsigned int program);
 
   // Render texture t full-screen through prog.
   // Uniforms supplied automatically: uProj (vec4), uTex (sampler2D, slot 0),
