@@ -1,6 +1,7 @@
 #include "ls_c_text_view.hpp"
 #include "dimension.hpp"
 #include "mx_window.hpp"
+#include <algorithm>
 #include <fstream>
 #include <stdexcept>
 #ifdef _WIN32
@@ -21,6 +22,9 @@ namespace mx {
 namespace {
 
 constexpr size_t maxTextBytes = 8 * 1024 * 1024;
+constexpr int defaultFontSize = 16;
+constexpr int minFontSize = 8;
+constexpr int maxFontSize = 48;
 
 #ifdef _WIN32
 HWND hostWindow(SDL_Window *window) {
@@ -57,8 +61,8 @@ bool validText(std::string_view text) {
 } // namespace
 
 ScriptTextView::ScriptTextView(mxApp &app, Window &window)
-    : font(app.loadFont(app.term_font, 16), TTF_CloseFont),
-      editor(font.get(), SDL_Color{20, 20, 20, 255}, true) {
+    : font(app.loadFont(app.term_font, defaultFontSize), TTF_CloseFont),
+      editor(font.get(), SDL_Color{20, 20, 20, 255}, true), fontSize(defaultFontSize) {
   parent = &window;
 }
 
@@ -78,6 +82,22 @@ void ScriptTextView::draw(mxApp &app) {
 
 bool ScriptTextView::event(mxApp &app, SDL_Event &event) {
   return show && editor.event(app, event);
+}
+
+bool ScriptTextView::adjustFontSize(mxApp &app, int delta) {
+  const int size = fontSize + std::clamp(delta, minFontSize - fontSize,
+                                         maxFontSize - fontSize);
+  if (size == fontSize)
+    return false;
+
+  auto *resizedFont = TTF_OpenFont(getPath(app.term_font).c_str(), size);
+  if (!resizedFont)
+    return false;
+
+  editor.setFont(resizedFont);
+  font.reset(resizedFont);
+  fontSize = size;
+  return true;
 }
 
 bool ScriptTextView::load(const std::filesystem::path &path) {

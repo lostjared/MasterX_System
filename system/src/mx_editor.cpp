@@ -1,6 +1,7 @@
 #include "mx_editor.hpp"
 #include "tee_stream.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -35,6 +36,19 @@ int byteAtCell(std::string_view text, int column) {
   while (column-- > 0 && byte < static_cast<int>(text.size()))
     byte = nextCharacter(text, byte);
   return byte;
+}
+
+SDL_Rect scrollThumb(SDL_Rect track, int visible, int limit, int offset, bool vertical) {
+  int &start = vertical ? track.y : track.x;
+  int &length = vertical ? track.h : track.w;
+  if (length <= 0 || limit == 0)
+    return {};
+  const int thumbLength = std::clamp(
+      static_cast<int>(int64_t{length} * visible / (visible + limit)),
+      std::min(18, std::max(1, length - 1)), length);
+  start += static_cast<int>(int64_t{length - thumbLength} * offset / limit);
+  length = thumbLength;
+  return track;
 }
 
 bool digit(char byte) {
@@ -98,9 +112,11 @@ void TextEditor::setBuffer(std::string_view text, bool dirty) {
   replacement.emplace_back(text.substr(start));
   lines = std::move(replacement);
   highlightedLines.clear();
+  longestLineColumns.reset();
   cursorRow = cursorCol = topRow = leftCol = 0;
   selectionAnchor.reset();
   selecting = false;
+  draggedScrollbar.reset();
   modified = dirty;
 }
 
@@ -117,6 +133,10 @@ void TextEditor::setFilename(std::string_view name) {
 void TextEditor::markEdited(size_t row) {
   if (row < highlightedLines.size())
     highlightedLines.resize(row);
+  if (embedded) {
+    longestLineColumns.reset();
+    revealCursorAfterLayout = true;
+  }
   modified = true;
 }
 
@@ -191,6 +211,8 @@ bool TextEditor::open(const std::string &fname) {
   setFilename(fname);
   lines.clear();
   highlightedLines.clear();
+  longestLineColumns.reset();
+  draggedScrollbar.reset();
   cursorRow = cursorCol = 0;
   topRow = leftCol = 0;
   modified = false;
@@ -524,6 +546,58 @@ void TextEditor::renderSourceLine(mxApp &app, size_t row, size_t first, size_t l
   renderLine(app, source.substr(offset, last - offset), nextX, y);
 }
 
+void TextEditor::setFont(TTF_Font *newFont) {
+  font = newFont;
+  revealCursorAfterLayout = true;
+}
+
+void TextEditor::layoutScrollbars() {
+  if (!longestLineColumns) {
+    int longest = 0;
+    for (const auto &line : lines)
+      longest = std::max(longest, cells(line));
+    longestLineColumns = longest;
+  }
+  const int columns = *longestLineColumns;
+  const int rows = static_cast<int>(lines.size());
+  constexpr int thickness = 12;
+  const int barWidth = std::min(thickness, editArea.w - 1);
+  const int barHeight = std::min(thickness, editArea.h - 1);
+  const auto visibleRows = [this](int height) { return std::max(1, height / lineH); };
+  const auto visibleCols = [this](int width) { return std::max(1, width / charW); };
+
+  // A bar can consume the last visible row or column and require the other one.
+  bool vertical = barWidth > 0 && rows > visibleRows(editArea.h);
+  const bool horizontal = barHeight > 0 &&
+      columns > visibleCols(editArea.w - (vertical ? barWidth : 0));
+  vertical = vertical || (horizontal && barWidth > 0 && rows > visibleRows(editArea.h - barHeight));
+  const int gutterWidth = vertical ? barWidth : 0;
+  editArea.w -= gutterWidth;
+  const int gutterHeight = horizontal ? barHeight : 0;
+  editArea.h -= gutterHeight;
+  viewRows = visibleRows(editArea.h);
+  viewCols = visibleCols(editArea.w);
+
+  if (revealCursorAfterLayout) {
+    ensureVisible();
+    revealCursorAfterLayout = false;
+  }
+  verticalScrollbar.limit = std::max(0, rows - viewRows);
+  horizontalScrollbar.limit = std::max(0, columns - viewCols);
+  topRow = std::clamp(topRow, 0, verticalScrollbar.limit);
+  leftCol = std::clamp(leftCol, 0, horizontalScrollbar.limit);
+  verticalScrollbar.track = {editArea.x + editArea.w, editArea.y, gutterWidth, editArea.h};
+  horizontalScrollbar.track = {editArea.x, editArea.y + editArea.h, editArea.w, gutterHeight};
+  verticalScrollbar.thumb = vertical ? scrollThumb(verticalScrollbar.track, viewRows,
+      verticalScrollbar.limit, topRow, true) : SDL_Rect{};
+  horizontalScrollbar.thumb = horizontal ? scrollThumb(horizontalScrollbar.track, viewCols,
+      horizontalScrollbar.limit, leftCol, false) : SDL_Rect{};
+
+  if ((draggedScrollbar == ScrollAxis::vertical && !vertical) ||
+      (draggedScrollbar == ScrollAxis::horizontal && !horizontal))
+    draggedScrollbar.reset();
+}
+
 void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   if (embedded) {
     fillRect(app, area, 255, 255, 255, 255);
@@ -535,9 +609,8 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
                           area.w, lineH + margin};
     editArea = {area.x + margin, area.y + margin, std::max(1, area.w - 2 * margin),
                 std::max(1, status.y - area.y - margin)};
-    viewRows = std::max(1, editArea.h / lineH);
-    viewCols = std::max(1, editArea.w / charW);
     clampCursor();
+    layoutScrollbars();
     const auto [start, end] = selection();
 
     SDL_RenderSetClipRect(app.ren, &editArea);
@@ -559,13 +632,20 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     }
     const int column = cells(std::string_view(lines[cursorRow]).substr(0, cursorCol));
     if (focused && cursorRow >= topRow && cursorRow < topRow + viewRows &&
+        column >= leftCol && column <= leftCol + viewCols &&
         (SDL_GetTicks() / 500) % 2 == 0) {
-      const int x = editArea.x + (column - leftCol) * charW;
+      const int x = editArea.x + std::min((column - leftCol) * charW, editArea.w - 1);
       const int y = editArea.y + (cursorRow - topRow) * lineH;
       SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
       SDL_RenderDrawLine(app.ren, x, y, x, y + lineH - 1);
     }
     SDL_RenderSetClipRect(app.ren, &area);
+    for (const auto *bar : {&verticalScrollbar, &horizontalScrollbar}) {
+      if (bar->track.w > 0 && bar->track.h > 0) {
+        fillRect(app, bar->track, 232, 232, 232, 255);
+        fillRect(app, bar->thumb, 140, 140, 140, 255);
+      }
+    }
     fillRect(app, status, 235, 235, 235, 255);
     renderLine(app, "Ln " + std::to_string(cursorRow + 1) + "   Col " +
                     std::to_string(column + 1) + (modified ? "   Modified" : "") +
@@ -687,6 +767,47 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   }
 }
 
+bool TextEditor::scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp) {
+  if (mouseUp && draggedScrollbar) {
+    draggedScrollbar.reset();
+    return true;
+  }
+  if (mouseDown) {
+    draggedScrollbar.reset();
+    if (SDL_PointInRect(&point, &verticalScrollbar.track))
+      draggedScrollbar = ScrollAxis::vertical;
+    else if (SDL_PointInRect(&point, &horizontalScrollbar.track))
+      draggedScrollbar = ScrollAxis::horizontal;
+  } else if (!(event.motion.state & SDL_BUTTON_LMASK)) {
+    draggedScrollbar.reset();
+  }
+  if (!draggedScrollbar)
+    return false;
+
+  const bool vertical = *draggedScrollbar == ScrollAxis::vertical;
+  const auto &bar = vertical ? verticalScrollbar : horizontalScrollbar;
+  int &offset = vertical ? topRow : leftCol;
+  const int pointer = vertical ? point.y : point.x;
+  const int thumbStart = vertical ? bar.thumb.y : bar.thumb.x;
+  if (mouseDown) {
+    if (SDL_PointInRect(&point, &bar.thumb)) {
+      thumbGrabOffset = pointer - thumbStart;
+    } else {
+      const int page = vertical ? viewRows : viewCols;
+      offset = std::clamp(offset + (pointer < thumbStart ? -page : page), 0, bar.limit);
+      draggedScrollbar.reset();
+    }
+  } else {
+    const int trackStart = vertical ? bar.track.y : bar.track.x;
+    const int travel = vertical ? bar.track.h - bar.thumb.h : bar.track.w - bar.thumb.w;
+    if (travel > 0) {
+      const int position = std::clamp(pointer - trackStart - thumbGrabOffset, 0, travel);
+      offset = static_cast<int>((int64_t{position} * bar.limit + travel / 2) / travel);
+    }
+  }
+  return true;
+}
+
 bool TextEditor::embeddedEvent(SDL_Event &event) {
   if (event.type == SDL_MOUSEWHEEL) {
     int x = 0, y = 0;
@@ -697,19 +818,31 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
     mx::getMousePosition(&x, &y);
 #endif
     const SDL_Point point{x, y};
-    if (!SDL_PointInRect(&point, &editArea))
+    if (!SDL_PointInRect(&point, &editArea) &&
+        !SDL_PointInRect(&point, &verticalScrollbar.track) &&
+        !SDL_PointInRect(&point, &horizontalScrollbar.track))
       return false;
-    const int step = static_cast<int>(event.wheel.y) *
-        (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -3 : 3);
-    topRow = std::clamp(topRow - step, 0, std::max(0, static_cast<int>(lines.size()) - viewRows));
+    const int direction = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -3 : 3;
+    const int vertical = static_cast<int>(event.wheel.y * direction);
+    const int horizontal = static_cast<int>(event.wheel.x * direction);
+    if (!horizontal && (SDL_GetModState() & KMOD_SHIFT))
+      leftCol = std::clamp(leftCol - vertical, 0, horizontalScrollbar.limit);
+    else {
+      topRow = std::clamp(topRow - vertical, 0, verticalScrollbar.limit);
+      leftCol = std::clamp(leftCol + horizontal, 0, horizontalScrollbar.limit);
+    }
     return true;
   }
   const bool mouseDown = event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT;
   const bool mouseUp = event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT;
-  if (mouseDown || (selecting && (event.type == SDL_MOUSEMOTION || mouseUp))) {
+  if (mouseDown || ((draggedScrollbar || selecting) && (event.type == SDL_MOUSEMOTION || mouseUp))) {
     const bool moving = event.type == SDL_MOUSEMOTION;
     const SDL_Point point{static_cast<int>(moving ? event.motion.x : event.button.x),
                           static_cast<int>(moving ? event.motion.y : event.button.y)};
+    if ((mouseDown || draggedScrollbar) && scrollbarEvent(event, point, mouseDown, mouseUp)) {
+      selecting = false;
+      return true;
+    }
     if (mouseDown && !SDL_PointInRect(&point, &editArea))
       return false;
     if (mouseDown && (SDL_GetModState() & KMOD_SHIFT) && !selectionAnchor)

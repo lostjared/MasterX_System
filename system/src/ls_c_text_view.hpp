@@ -20,6 +20,7 @@ public:
 
   bool load(const std::filesystem::path &path);
   bool save(const std::filesystem::path &path);
+  bool adjustFontSize(mxApp &app, int delta);
   TextEditor editor;
 
 private:
@@ -28,6 +29,7 @@ private:
 #else
   static constexpr bool defaultCrLf = false;
 #endif
+  int fontSize;
   bool crlf = defaultCrLf;
   bool bom = false;
 };

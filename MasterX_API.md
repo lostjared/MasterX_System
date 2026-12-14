@@ -135,6 +135,7 @@ int mx_textview_set_text(int window, int view, const char *text);
 int mx_textview_get_text(int window, int view, char *text, int capacity);
 int mx_textview_modified(int window, int view);
 int mx_textview_edit(int window, int view, int action);
+int mx_textview_adjust_font_size(int window, int view, int delta);
 ```
 
 | Function | Behavior |
@@ -146,6 +147,7 @@ int mx_textview_edit(int window, int view, int action);
 | `mx_textview_get_text` | Copies the buffer as NUL-terminated UTF-8 with LF line endings. Returns the byte count excluding the terminator, or -1 for a closed window. Supply the output array size as `capacity`. An undersized buffer raises an error. |
 | `mx_textview_modified` | Returns 1 if the buffer has edits since the last load or save. Returns 0 for a clean buffer or a closed window. |
 | `mx_textview_edit` | Applies one of `MX_TEXT_CUT`, `MX_TEXT_COPY`, `MX_TEXT_PASTE`, or `MX_TEXT_SELECT_ALL`. Returns 1. |
+| `mx_textview_adjust_font_size` | Changes the TextView font size by `delta` points, within 8 to 48 points. Returns 1 when the size changes or 0 otherwise. |
 
 Relative file paths are resolved against the mXTerm tab's working
 directory. The file operations support plain UTF-8 files up to 8 MiB.
@@ -171,7 +173,8 @@ int mx_dimension_next_action(int dimension, int *window);
 - `mx_menu_add` returns a menu handle scoped to the window. Pass that handle
   to `mx_menu_item_add` with a positive action ID chosen by your script.
   The item call returns its menu item handle. Pass a lowercase letter such
-  as `'s'` for a Ctrl shortcut, or 0 for a menu-only action.
+  as `'s'`, `'+'`, or `'-'` for a Ctrl shortcut, or 0 for a menu-only action.
+  `'+'` also accepts Ctrl+= and Ctrl+keypad plus. `'-'` accepts Ctrl+keypad minus.
 - `mx_window_intercept_close(window, 1)` turns the title-bar close button
   and the built-in window menu's Quit entry into `MX_ACTION_CLOSE`
   notifications. The script can save, discard, or cancel before it calls

@@ -45,6 +45,7 @@ public:
   std::string buffer() const;
   void setBuffer(std::string_view text, bool dirty);
   void setFilename(std::string_view name);
+  void setFont(TTF_Font *font);
   void markSaved() { modified = false; }
   void edit(TextEditAction action);
 
@@ -85,6 +86,17 @@ private:
   std::optional<Position> selectionAnchor;
   SDL_Rect editArea{};
   bool selecting = false;
+  struct Scrollbar {
+    SDL_Rect track{};
+    SDL_Rect thumb{};
+    int limit = 0;
+  };
+  enum class ScrollAxis { horizontal, vertical };
+  Scrollbar horizontalScrollbar;
+  Scrollbar verticalScrollbar;
+  std::optional<ScrollAxis> draggedScrollbar;
+  int thumbGrabOffset = 0;
+  std::optional<int> longestLineColumns;
 
   std::string statusMsg;
   Uint32 statusUntil = 0;
@@ -99,6 +111,7 @@ private:
   int lineH = 16;
   int viewRows = 1;
   int viewCols = 1;
+  bool revealCursorAfterLayout = false;
 
   // Helpers.
   void setStatus(const std::string &msg);
@@ -122,6 +135,8 @@ private:
   std::string selectedText() const;
   bool deleteSelection();
   bool embeddedEvent(SDL_Event &event);
+  void layoutScrollbars();
+  bool scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp);
 
   void renderLine(mxApp &app, const std::string &text, int x, int y);
   int renderText(mxApp &app, const std::string &text, int x, int y, SDL_Color ink);

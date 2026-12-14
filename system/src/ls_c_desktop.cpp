@@ -52,8 +52,15 @@ public:
     }
     if (isDraw() && event.type == SDL_KEYDOWN) {
       const auto modifiers = mx::eventKeyModifiers(event);
-      if ((modifiers & KMOD_CTRL) && !(modifiers & KMOD_SHIFT)) {
-        const auto shortcut = shortcuts.find(mx::eventKey(event));
+      auto key = mx::eventKey(event);
+      if (key == SDLK_EQUALS || key == SDLK_KP_PLUS)
+        key = SDLK_PLUS;
+      else if (key == SDLK_KP_MINUS)
+        key = SDLK_MINUS;
+      const auto disallowed = key == SDLK_PLUS || key == SDLK_MINUS
+          ? KMOD_ALT | KMOD_GUI : KMOD_SHIFT;
+      if ((modifiers & KMOD_CTRL) && !(modifiers & disallowed)) {
+        const auto shortcut = shortcuts.find(key);
         if (shortcut != shortcuts.end()) {
           if (!event.key.repeat)
             postAction(shortcut->second);
@@ -581,7 +588,8 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           std::string label, int action, int shortcut) {
         auto &window = getWindow(desktop, id);
         if (menu <= 1 || static_cast<size_t>(menu) > window.menu.menu.size() || label.empty() ||
-            action <= 0 || (shortcut != 0 && (shortcut < 'a' || shortcut > 'z')))
+            action <= 0 || (shortcut != 0 && shortcut != '+' && shortcut != '-' &&
+                            (shortcut < 'a' || shortcut > 'z')))
           throw std::runtime_error("Invalid MasterX menu item, action, or Ctrl shortcut");
         if (shortcut && window.shortcuts.contains(shortcut))
           throw std::runtime_error("MasterX Ctrl shortcut is already bound in this window");
@@ -665,6 +673,11 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           throw std::runtime_error("Invalid MasterX text edit action");
         getTextView(getWindow(desktop, id), control).editor.edit(static_cast<TextEditAction>(action));
         return 1;
+      });
+  bindCommand("mx_textview_adjust_font_size", "int window, int view, int delta",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, int control, int delta) {
+        auto &textView = getTextView(getWindow(desktop, id), control);
+        return textView.adjustFontSize(app, delta) ? 1 : 0;
       });
   const auto bindFile = [this, &interpreter, currentRun, &workingDirectory](
                             const char *name, bool save) {

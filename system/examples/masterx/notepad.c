@@ -3,6 +3,7 @@
 enum {
     NOTE_NEW = 1, NOTE_OPEN, NOTE_SAVE, NOTE_SAVE_AS, NOTE_CLOSE, NOTE_EXIT,
     NOTE_CUT, NOTE_COPY, NOTE_PASTE, NOTE_SELECT_ALL,
+    NOTE_ZOOM_IN, NOTE_ZOOM_OUT,
     NOTE_MAX_DOCUMENTS = 24, NOTE_PATH_BYTES = 4096
 };
 
@@ -37,6 +38,10 @@ void note_menus(int window, int document) {
         mx_menu_item_add(window, edit, "Copy       Ctrl+C", NOTE_COPY, 'c');
         mx_menu_item_add(window, edit, "Paste      Ctrl+V", NOTE_PASTE, 'v');
         mx_menu_item_add(window, edit, "Select All Ctrl+A", NOTE_SELECT_ALL, 'a');
+
+        int view = mx_menu_add(window, "View");
+        mx_menu_item_add(window, view, "Zoom In    Ctrl++", NOTE_ZOOM_IN, '+');
+        mx_menu_item_add(window, view, "Zoom Out   Ctrl+-", NOTE_ZOOM_OUT, '-');
     }
     mx_window_intercept_close(window, 1);
 }
@@ -150,6 +155,8 @@ void note_document_action(int window, int action) {
             }
         } else if (action >= NOTE_CUT && action <= NOTE_SELECT_ALL) {
             mx_textview_edit(window, document->view, action - NOTE_CUT + MX_TEXT_CUT);
+        } else if (action == NOTE_ZOOM_IN || action == NOTE_ZOOM_OUT) {
+            mx_textview_adjust_font_size(window, document->view, action == NOTE_ZOOM_IN ? 1 : -1);
         }
         return;
     }
