@@ -27,6 +27,9 @@ Menu_Header::~Menu_Header() {}
 void Menu::setWindowPos(int w, int h) {}
 
 Menu::Menu(mxApp &app, Window *w) : win{w} {
+  if (!win)
+    return;
+
   Menu_Header header;
   header.enabled = true;
   header.text = "Window";
@@ -65,7 +68,7 @@ void Menu::draw(mxApp &app) {
   SDL_RenderFillRect(app.ren, &rc);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
   SDL_Rect rci = {10, 5, 20, 20};
-  SDL_RenderCopy(app.ren, win->icon != nullptr ? win->icon : app.icon, nullptr,
+  SDL_RenderCopy(app.ren, win && win->icon ? win->icon : app.icon, nullptr,
                  &rci);
   int padding = 25;
   int x = 15 + padding;
@@ -82,7 +85,7 @@ void Menu::draw(mxApp &app) {
     SDL_Color hcol =
         hovered ? SDL_Color{0, 0, 255, 255} : SDL_Color{0, 0, 0, 255};
     SDL_Surface *headerSurface = mx::blendedText(
-        app.font, header.window_menu ? win->title.c_str() : header.text.c_str(),
+        app.font, header.window_menu && win ? win->title.c_str() : header.text.c_str(),
         hcol);
     SDL_Texture *headerTexture =
         SDL_CreateTextureFromSurface(app.ren, headerSurface);

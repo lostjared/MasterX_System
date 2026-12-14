@@ -250,7 +250,7 @@ DimensionContainer *Dimension::createDimension(mxApp &app,
   return nullptr;
 }
 
-Dimension::Dimension(mxApp &app) {
+Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
   cursor_x = (app.width / 2) - (32 / 2);
   cursor_y = (app.height / 2) - (32 / 2);
   wallpaper =
@@ -295,101 +295,42 @@ Dimension::Dimension(mxApp &app) {
   SDL_RenderClear(app.ren);
   SDL_SetRenderTarget(app.ren, app.tex);
   dash->setMatrix(app, matrix_texture, false);
-  settings_window = dash->createWindow(app);
-  settings_window->create(dash, "Settings", std::max(130, app.width - 345), 25, 320, 240);
-  dash->events.addWindow(settings_window);
-  Menu_ID res_menu =
-      settings_window->menu.addHeader(create_header("Resolution"));
-  settings_window->menu.addItem(
-      res_menu,
-      settings_window->menu.addIcon(loadTexture(app, "images/xicon.png")),
-      create_menu_item(
-          "720p", [&](mxApp &app, Window *win, SDL_Event &e) -> bool {
-            if (app.full || app.matrix_mode) {
-              MX_MessageBox::OkMX_MessageBox(
-                  app, win->dim, "Cannot set Resolution",
-                  "Cannot set Resolution while in fullscreen or Matrix mode");
-              return true;
-            }
-            SDL_SetWindowSize(app.win, 1280, 720);
-            return true;
-          }));
-  settings_window->menu.addItem(
-      res_menu,
-      settings_window->menu.addIcon(loadTexture(app, "images/xicon.png")),
-      create_menu_item(
-          "1080p", [&](mxApp &app, Window *win, SDL_Event &e) -> bool {
-            if (app.full || app.matrix_mode) {
-              MX_MessageBox::OkMX_MessageBox(
-                  app, win->dim, "Cannot set Resolution",
-                  "Cannot set Resolution while in fullscreen or Matrix mode");
-              return true;
-            }
-            SDL_SetWindowSize(app.win, 1920, 1080);
-            return true;
-          }));
-  settings_window->menu.addItem(
-      res_menu,
-      settings_window->menu.addIcon(loadTexture(app, "images/xicon.png")),
-      create_menu_item(
-          "1440p", [&](mxApp &app, Window *win, SDL_Event &e) -> bool {
-            if (app.full || app.matrix_mode) {
-              MX_MessageBox::OkMX_MessageBox(
-                  app, win->dim, "Cannot set Resolution",
-                  "Cannot set Resolution while in fullscreen or matrix mode");
-              return true;
-            }
-            SDL_SetWindowSize(app.win, 2560, 1440);
-            return true;
-          }));
-  settings_window->menu.addItem(
-      res_menu,
-      settings_window->menu.addIcon(loadTexture(app, "images/xicon.png")),
-      create_menu_item(
-          "2160p (4K)", [&](mxApp &app, Window *win, SDL_Event &e) -> bool {
-            if (app.full || app.matrix_mode) {
-              MX_MessageBox::OkMX_MessageBox(
-                  app, win->dim, "Cannot set Resolution",
-                  "Cannot set Resolution while in fullscreen or Matrix mode");
-              return true;
-            }
-            SDL_SetWindowSize(app.win, 3840, 2160);
-            return true;
-          }));
-
-  settings_window->show(true);
-  settings_window->setReload(true);
-  settings_window->setCanResize(false);
-  settings_window->removeAtClose(false);
-  settings_window->children.push_back(std::make_unique<Button>(app));
-  toggle_fullscreen = dynamic_cast<Button *>(settings_window->getControl());
-  if (!toggle_fullscreen) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  toggle_fullscreen->create(settings_window, "Toggle Fullscreen", 25, 50, 150,
-                            20);
-  toggle_fullscreen->setShow(true);
-  toggle_fullscreen->setCallback(
-      [](mxApp &app, Window *parent, SDL_Event &e) -> bool {
+  const auto settings = dashboardMenu.addHeader(create_header("Settings"));
+  dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Fullscreen",
+      [](mxApp &app, Window *, SDL_Event &) {
         app.set_fullscreen(app.win, !app.full);
         return true;
-      });
-  settings_window->children.push_back(std::make_unique<Button>(app));
-  toggle_matrix = dynamic_cast<Button *>(settings_window->getControl());
-  if (!toggle_matrix) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  toggle_matrix->create(settings_window, "Toggle Matrix Mode", 25, 80, 150, 20);
-  toggle_matrix->setShow(true);
-  toggle_matrix->setCallback(
-      [&](mxApp &app, Window *parent, SDL_Event &e) -> bool {
+      }));
+  dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Matrix Mode",
+      [this](mxApp &app, Window *, SDL_Event &) {
         dash->setMatrix(app, matrix_texture, !dash->getMatrix());
         return true;
-      });
+      }));
+
+  constexpr struct {
+    const char *label;
+    int width;
+    int height;
+  } resolutions[] = {
+      {"View 720p", 1280, 720},
+      {"View 1080p", 1920, 1080},
+      {"View 1440p", 2560, 1440},
+      {"View 4K", 3840, 2160},
+  };
+  for (const auto &[label, width, height] : resolutions) {
+    dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/matrix.icon.png")), create_menu_item(label,
+        [this, width, height](mxApp &app, Window *, SDL_Event &) {
+          if (app.full || dash->getMatrix()) {
+            MX_MessageBox::OkMX_MessageBox(
+                app, dash, "Cannot set Resolution",
+                "Cannot set Resolution while in fullscreen or Matrix mode");
+          } else {
+            SDL_SetWindowSize(app.win, width, height);
+          }
+          return true;
+        }));
+  }
+
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
   welcome = dynamic_cast<DimensionContainer *>(getDimension());
   if (!welcome) {
@@ -1124,14 +1065,17 @@ void Dimension::draw(mxApp &app) {
   });
 #endif
   cursor_shown = false;
-  int cur = getCurrentDimension();
+  const int cur = getCurrentDimension();
   if (cur >= 0 && cur < static_cast<int>(dimensions.size())) {
-    if (system_bar->empty())
+    if (system_bar->empty() && cur != 0)
       drawDash(app);
-    else {
+    else
       dimensions[cur]->draw(app);
-    }
   }
+  if (cur == 0 && dash->events.allHidden())
+    dashboardMenu.draw(app);
+  else if (dashboardMenu.menu_active)
+    dashboardMenu.hide();
   for (auto &i : objects) {
     i->draw(app);
   }
@@ -1165,10 +1109,15 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
   if (mx::windowResized(e))
     resizeEvent(e.window.data1, e.window.data2);
   for (auto &i : objects) {
-    if (i->event(app, e))
+    if (i->event(app, e)) {
+      if (getCurrentDimension() != 0 || e.type == SDL_MOUSEBUTTONDOWN)
+        dashboardMenu.hide();
       return true;
+    }
   }
-  int cur = getCurrentDimension();
+  const int cur = getCurrentDimension();
+  if (cur == 0 && dash->events.allHidden() && dashboardMenu.event(app, e))
+    return true;
 #ifdef MASTERX_LSC
   if (e.type == SDL_KEYDOWN && mx::eventKey(e) == SDLK_c) {
     const auto modifiers = mx::eventKeyModifiers(e);

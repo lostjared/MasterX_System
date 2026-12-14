@@ -43,7 +43,7 @@ using Menu_ID = int;
 class Menu : public Control {
 public:
   std::vector<Menu_Header> menu;
-  Menu(mxApp &app, Window *w);
+  explicit Menu(mxApp &app, Window *w = nullptr);
   virtual ~Menu() {
     for (auto &i : icons) {
       SDL_DestroyTexture(i);

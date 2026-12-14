@@ -20,7 +20,7 @@ constexpr int arrowHeight = 30;
 constexpr int menuPadding = 10;
 constexpr int menuStripe = 20;
 constexpr int menuItemGap = 5;
-constexpr const char *menuItems[] = {"Welcome", "Terminal", "Settings", "MasterPiece",
+constexpr const char *menuItems[] = {"Welcome", "Terminal", "Dashboard", "MasterPiece",
                                      "Asteroids", "Tetris", "About", "Shutdown"};
 constexpr int menuItemCount = static_cast<int>(std::size(menuItems));
 

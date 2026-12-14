@@ -3,6 +3,7 @@
 
 #include "cfg.hpp"
 #include "mx_event.hpp"
+#include "mx_menu.hpp"
 #include "window.hpp"
 #include <functional>
 #include <iostream>
@@ -110,6 +111,7 @@ public:
   void resizeEvent(int w, int h);
 
 private:
+  Menu dashboardMenu;
   SDL_Texture *wallpaper, *matrix_texture = nullptr;
   DimensionContainer *welcome, *dash;
   DimensionContainer *about;
@@ -141,8 +143,8 @@ private:
   size_t desktopPage = 0;
   size_t desktopPageCount = 1;
   Window *welcome_window, *welcome_help;
-  Window *about_window, *settings_window;
-  Button *about_window_ok, *welcome_ok, *toggle_fullscreen, *toggle_matrix;
+  Window *about_window;
+  Button *about_window_ok, *welcome_ok;
   Image *welcome_image;
   Label *about_window_info, *welcome_help_info;
   // System cursors used for the desktop. Hand is shown when hovering
