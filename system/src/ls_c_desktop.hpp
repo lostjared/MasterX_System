@@ -42,6 +42,7 @@ public:
 
   ~LsCDesktop();
   void shutdown();
+  static void joinWorker(std::thread &worker);
   std::shared_ptr<Run> beginTerminalRun(std::function<void()> interrupt);
   void launch(const std::filesystem::path &program, const std::filesystem::path &directory);
   bool interruptTerminalDimension(int dimension);

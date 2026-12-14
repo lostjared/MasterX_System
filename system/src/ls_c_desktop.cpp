@@ -6,6 +6,7 @@
 #include "mx_window.hpp"
 #ifdef _WIN32
 #include "windows_shell.hpp"
+#include <windows.h>
 #else
 #include "linux_shell.hpp"
 #endif
@@ -310,13 +311,27 @@ void LsCDesktop::Run::wait(int milliseconds) {
 
 LsCDesktop::~LsCDesktop() { shutdown(); }
 
+void LsCDesktop::joinWorker(std::thread &worker) {
+  if (!worker.joinable())
+    return;
+#ifdef _WIN32
+  // A native graphics call can send a synchronous message to the desktop
+  // thread. Service those messages while waiting for the script to unwind.
+  HANDLE handle = worker.native_handle();
+  while (MsgWaitForMultipleObjectsEx(1, &handle, INFINITE, QS_SENDMESSAGE,
+                                     MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 + 1) {
+    MSG message;
+    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+  }
+#endif
+  worker.join();
+}
+
 void LsCDesktop::shutdown() {
   for (const auto &run : runs)
     run->cancel();
-  for (const auto &run : runs) {
-    if (run->worker.joinable())
-      run->worker.join();
-  }
+  for (const auto &run : runs)
+    joinWorker(run->worker);
   runs.clear();
   commands.clear();
 }

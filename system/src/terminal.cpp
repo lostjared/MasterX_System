@@ -2126,8 +2126,7 @@ Terminal::~Terminal() {
   active = false;
 #if defined(MASTERX_LSC)
   interruptLsCEvaluation();
-  if (evaluationThread.joinable())
-    evaluationThread.join();
+  LsCDesktop::joinWorker(evaluationThread);
   if (evaluationRun)
     evaluationRun->finished = true;
 #elif !defined(FOR_WASM)
@@ -4238,7 +4237,7 @@ void Terminal::runLsCEvaluations() {
       return pendingEvaluation.has_value() || !active;
     });
     if (!active)
-      return;
+      break;
     auto evaluation = std::move(*pendingEvaluation);
     const auto run = evaluationRun;
     pendingEvaluation.reset();
@@ -4258,6 +4257,32 @@ void Terminal::runLsCEvaluations() {
     run->finished = true;
     evaluationRunning = false;
   }
+#ifdef _WIN32
+  // SDL must destroy the graphics window on its owning thread, before the
+  // interpreter unloads the module under the Windows loader lock.
+  BOOL ownsWindow = FALSE;
+  EnumThreadWindows(GetCurrentThreadId(), [](HWND, LPARAM data) -> BOOL {
+    *reinterpret_cast<BOOL *>(data) = TRUE;
+    return FALSE;
+  }, reinterpret_cast<LPARAM>(&ownsWindow));
+  if (ownsWindow) {
+    for (const auto &[library, declarations] : importedModules) {
+      const auto path = utf8Path(library);
+      const auto filename = path.filename();
+      const char *closeSymbol = nullptr;
+      if (filename == "ls-graphics.dll" || filename == "graphics.dll")
+        closeSymbol = "gfx_close";
+      else if (filename == "ls-mxvk.dll" || filename == "mxvk.dll")
+        closeSymbol = "mxvk_close";
+      if (!closeSymbol)
+        continue;
+      if (const auto module = GetModuleHandleW(path.c_str())) {
+        if (const auto close = GetProcAddress(module, closeSymbol))
+          reinterpret_cast<void (*)()>(close)();
+      }
+    }
+  }
+#endif
 }
 
 int Terminal::readLsCInput() {

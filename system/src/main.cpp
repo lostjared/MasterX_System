@@ -223,9 +223,10 @@ void eventProc() {
   while (SDL_PollEvent(&e))
     handleEvent(e);
 #endif
+  if (!p_app->active)
+    return;
 #ifdef MASTERX_LSC
-  if (p_app->active)
-    p_app->scriptDesktop.process(*p_app, static_cast<mx::Dimension &>(*(*screens)[ID_DIM]));
+  p_app->scriptDesktop.process(*p_app, static_cast<mx::Dimension &>(*(*screens)[ID_DIM]));
 #endif
   draw(*p_app);
 }
