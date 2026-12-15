@@ -3856,20 +3856,27 @@ bool hasOpenLsCDelimiter(const std::string &source) {
 }
 
 #ifndef _WIN32
-class MxvkModule {
+enum class GraphicsModuleKind { graphics, mxvk };
+
+class GraphicsModule {
 public:
-  MxvkModule(LsCDesktop &desktop, const std::string &path, LsCDesktop::CurrentRun currentRun)
+  GraphicsModule(LsCDesktop &desktop, const std::string &path, GraphicsModuleKind kind,
+                 LsCDesktop::CurrentRun currentRun)
       : desktop(desktop), currentRun(std::move(currentRun)),
+        isMxvk(kind == GraphicsModuleKind::mxvk),
+        owner(isMxvk ? mxvkOwner : graphicsOwner),
         library(SDL_LoadObject(path.c_str()), SDL_UnloadObject) {
     if (!library)
       throw std::runtime_error("Could not load module " + path + ": " + SDL_GetError());
-    close = reinterpret_cast<void (*)()>(SDL_LoadFunction(library.get(), "mxvk_close"));
-    running = reinterpret_cast<int (*)()>(SDL_LoadFunction(library.get(), "mxvk_running"));
+    close = reinterpret_cast<void (*)()>(
+        SDL_LoadFunction(library.get(), isMxvk ? "mxvk_close" : "gfx_close"));
+    running = reinterpret_cast<int (*)()>(
+        SDL_LoadFunction(library.get(), isMxvk ? "mxvk_running" : "gfx_running"));
     if (!close || !running)
-      throw std::runtime_error("Missing MXVK window lifecycle functions in " + path);
+      throw std::runtime_error("Missing window lifecycle functions in " + path);
   }
 
-  ~MxvkModule() {
+  ~GraphicsModule() {
     desktop.runGraphicsCall([this] {
       if (owner == this) {
         close();
@@ -3880,29 +3887,35 @@ public:
   }
 
   void dispatch(std::string_view name, const std::function<void()> &call) {
-    if (name == "mxvk_delay" || name == "mxvk_ticks") {
+    if (name == (isMxvk ? "mxvk_delay" : "gfx_delay") ||
+        name == (isMxvk ? "mxvk_ticks" : "gfx_ticks")) {
       call();
       return;
     }
-    if (name == "console_read" && currentRun) {
+    if (isMxvk && name == "console_read" && currentRun) {
       if (const auto run = currentRun(); run && run->interrupted)
         throw std::runtime_error("MXVK console input interrupted");
     }
+    const bool opensWindow = isMxvk ? (name == "mxvk_open" || name == "mxvk_open_window" ||
+                                      name == "mxvk_open_headless")
+                                    : name == "gfx_open";
     desktop.runGraphicsCall([&] {
       call();
-      if (name == "mxvk_close")
+      if (name == (isMxvk ? "mxvk_close" : "gfx_close"))
         owner = nullptr;
-      else if ((name == "mxvk_open" || name == "mxvk_open_window" ||
-                name == "mxvk_open_headless") && !owner && running())
+      else if (opensWindow && !owner && running())
         owner = this;
     });
   }
 
 private:
-  // The module has one window shared by its imports. Access this only on the SDL thread.
-  static inline MxvkModule *owner = nullptr;
+  // Each module has one window shared by its imports. Access the owners on the SDL thread.
+  static inline GraphicsModule *graphicsOwner = nullptr;
+  static inline GraphicsModule *mxvkOwner = nullptr;
   LsCDesktop &desktop;
   LsCDesktop::CurrentRun currentRun;
+  const bool isMxvk;
+  GraphicsModule *&owner;
   std::unique_ptr<SDL_SharedObject, decltype(&SDL_UnloadObject)> library;
   void (*close)();
   int (*running)();
@@ -3936,8 +3949,12 @@ void importLsCModule(Interpreter &interpreter, const std::string &module,
   const auto absolutePath = path.u8string();
   const std::string libraryPath(absolutePath.begin(), absolutePath.end());
 #ifndef _WIN32
-  if (desktop && (path.filename() == "libls-mxvk.so" || path.filename() == "libmxvk.so")) {
-    auto graphics = std::make_shared<MxvkModule>(*desktop, libraryPath, std::move(currentRun));
+  const auto filename = path.filename();
+  const bool isMxvk = filename == "libls-mxvk.so" || filename == "libmxvk.so";
+  if (desktop && (isMxvk || filename == "libls-graphics.so" || filename == "libgraphics.so")) {
+    const auto kind = isMxvk ? GraphicsModuleKind::mxvk : GraphicsModuleKind::graphics;
+    auto graphics = std::make_shared<GraphicsModule>(
+        *desktop, libraryPath, kind, std::move(currentRun));
     interpreter.import_module(libraryPath, declarations,
                               [graphics](std::string_view name, const auto &call) {
       graphics->dispatch(name, call);
@@ -4328,7 +4345,7 @@ void Terminal::importLsCModulePaths(std::pair<std::string, std::string> paths) {
 void LsCDesktop::loadStandardIO(Interpreter &interpreter) {
   const auto [library, declarations] = findLsCModule("cstd");
   importLsCModule(interpreter, library, declarations);
-  interpreter.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+  interpreter.submit("int getc(unsigned long long stream) { return cstd_fgetc(stream); }");
 }
 
 std::optional<LsCDesktop::SyntaxDiagnostic> LsCDesktop::checkSyntax(std::string source) {
@@ -4413,7 +4430,7 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
 #endif
                       );
       if (name == "cstd")
-        script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+        script.submit("int getc(unsigned long long stream) { return cstd_fgetc(stream); }");
     } catch (const std::exception &error) {
       throw std::runtime_error(filename + ":" + std::to_string(line) + ": " + error.what());
     }
@@ -4440,7 +4457,7 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
 #endif
                       );
     if (importedModuleNames.contains("cstd"))
-      script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+      script.submit("int getc(unsigned long long stream) { return cstd_fgetc(stream); }");
   }, &importedModules, [this] { return evaluationRun; });
 }
 
@@ -4479,7 +4496,7 @@ void Terminal::resetLsCInterpreter() {
   try {
     importLsCModulePaths(findLsCModule("cstd"));
     importedModuleNames.insert("cstd");
-    interpreter->submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+    interpreter->submit("int getc(unsigned long long stream) { return cstd_fgetc(stream); }");
   } catch (const std::exception &error) {
     applyAnsiData(std::string("Could not load standard I/O: ") + error.what() + "\r\n");
   }
