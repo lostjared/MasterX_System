@@ -4,7 +4,9 @@
 
 <img width="2560" height="1440" alt="Screenshot From 2026-05-07 21-06-44" src="https://github.com/user-attachments/assets/8e62d7f4-8930-403d-8ca5-40d9574ef1eb" />
 
-MasterX System is an experimental desktop and software development environment built in modern C++. It combines a graphical windowing system, terminal, embedded ls-C interpreter, custom virtual machine, and integrated development environment. Users can write, edit, and execute programs directly within MasterX, using its scripting API to create graphical applications, games, and interactive demonstrations. MXVM is meant as a replacement for the old ETL (Easy Toy Language) it contains a full virtual machine/script bytecode and pascal frontend/backend compiler I have left the ETL source code in the project just incase you want to see my first attempt at writing the compiler for this application.
+MasterX System is an experimental desktop and software development environment built in modern C++. It combines a graphical windowing system, terminal, embedded ls-C interpreter, custom virtual machine, and integrated development environment. Users can write, edit, and execute programs directly within MasterX, using its scripting API to create graphical applications, games, and interactive demonstrations. 
+
+MXVM is meant as a replacement for the old ETL (Easy Toy Language) it contains a full virtual machine/script bytecode and pascal frontend/backend compiler I have left the ETL source code in the project just incase you want to see my first attempt at writing the compiler for this application.
 
 ## Features
 
