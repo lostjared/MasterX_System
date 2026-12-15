@@ -312,6 +312,7 @@ void SystemBar::setCurrentDimension(int dim) {
       exit(EXIT_FAILURE);
     }
     showMinimizedMenu = false;
+    menu->menuOpen = false;
     old->finishTransition();
     previousDimension = cur_dim;
     cur_dim = dim;
@@ -451,10 +452,7 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
   if (overLaunch) {
     if (!menu->menuOpen)
       menu->offset = 0;
-    if (!menu->menuOpen && !menu->animating)
-      menu->currentY = layout.bar.y;
     menu->menuOpen = !menu->menuOpen;
-    menu->animating = true;
     return true;
   }
   if (overLeft || overRight) {
@@ -486,10 +484,8 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
 
   if (menu->menuOpen) {
     const int action = menu->itemClicked(app, pointer);
-    if (action != -1 || !overMenu) {
+    if (action != -1 || !overMenu)
       menu->menuOpen = false;
-      menu->animating = true;
-    }
     if (action != -1)
       menu->entries[action].launch(app);
     return true;
@@ -531,7 +527,7 @@ void SystemBar::addLaunchItem(std::string label, std::function<void(mxApp &)> la
   menu->labelWidth = -1;
 }
 
-MenuBar::MenuBar(mxApp &app) : currentY{app.height} {
+MenuBar::MenuBar(mxApp &app) {
   font = TTF_OpenFont(getPath(app.system_font).c_str(), 14);
   if (!font) {
     system_err << "Error opening font: " << getPath(app.system_font) << '\n';
@@ -552,8 +548,9 @@ SDL_Rect MenuBar::bounds(const mxApp &app) const {
   }
   const int width = std::min(app.width, std::max(kMinimumMenuWidth, labelWidth + 4 * menuPadding + menuStripe));
   const int preferredHeight = 2 * menuPadding + static_cast<int>(entries.size()) * menuRowHeight - menuItemGap;
-  const int height = std::min(preferredHeight, std::max(0, app.height - kTaskbarHeight));
-  return {app.width - width, currentY, width, height};
+  const int barY = std::max(0, app.height - kTaskbarHeight);
+  const int height = std::min(preferredHeight, barY);
+  return {app.width - width, barY - height, width, height};
 }
 
 int MenuBar::visibleRows(const SDL_Rect &panel) const {
@@ -566,20 +563,8 @@ int MenuBar::firstVisible(const SDL_Rect &panel) const {
 }
 
 void MenuBar::draw(mxApp &app) {
-  if (!menuOpen && !animating)
+  if (!menuOpen)
     return;
-
-  const int barY = std::max(0, app.height - kTaskbarHeight);
-  const int target = menuOpen ? barY - bounds(app).h : barY;
-  if (animating) {
-    if (currentY < target)
-      currentY = std::min(currentY + 30, target);
-    else
-      currentY = std::max(currentY - 30, target);
-    animating = currentY != target;
-  } else {
-    currentY = target;
-  }
 
   const auto panel = bounds(app);
   const SDL_Rect items{panel.x, panel.y, std::max(0, panel.w - menuStripe), panel.h};
@@ -596,7 +581,7 @@ void MenuBar::draw(mxApp &app) {
     const auto item = menuItemBounds(panel, i, rows);
     if (!item.w || !item.h)
       continue;
-    const bool hovered = SDL_PointInRect(&mouse, &item) && menuOpen;
+    const bool hovered = SDL_PointInRect(&mouse, &item);
     const Uint8 gray = hovered ? 135 : 195;
     SDL_SetRenderDrawColor(app.ren, gray, hovered ? 166 : gray, hovered ? 225 : gray, 255);
     SDL_RenderFillRect(app.ren, &item);

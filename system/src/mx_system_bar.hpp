@@ -14,8 +14,6 @@ public:
   ~MenuBar();
   void draw(mxApp &app);
   bool menuOpen = false;
-  bool animating = false;
-  int currentY = 0;
   SDL_Rect bounds(const mxApp &app) const;
   int itemClicked(const mxApp &app, const SDL_Point &point) const;
 
