@@ -2107,7 +2107,7 @@ Terminal::~Terminal() {
   active = false;
 #if defined(MASTERX_LSC)
   interruptLsCEvaluation();
-  LsCDesktop::joinWorker(evaluationThread);
+  lsCDesktop.joinWorker(evaluationThread, evaluationThreadFinished);
   if (pendingEvaluation && pendingEvaluation->report)
     pendingEvaluation->report("was canceled.");
   if (evaluationRun)
@@ -3855,8 +3855,66 @@ bool hasOpenLsCDelimiter(const std::string &source) {
   return !closers.empty();
 }
 
+#ifndef _WIN32
+class MxvkModule {
+public:
+  MxvkModule(LsCDesktop &desktop, const std::string &path, LsCDesktop::CurrentRun currentRun)
+      : desktop(desktop), currentRun(std::move(currentRun)),
+        library(SDL_LoadObject(path.c_str()), SDL_UnloadObject) {
+    if (!library)
+      throw std::runtime_error("Could not load module " + path + ": " + SDL_GetError());
+    close = reinterpret_cast<void (*)()>(SDL_LoadFunction(library.get(), "mxvk_close"));
+    running = reinterpret_cast<int (*)()>(SDL_LoadFunction(library.get(), "mxvk_running"));
+    if (!close || !running)
+      throw std::runtime_error("Missing MXVK window lifecycle functions in " + path);
+  }
+
+  ~MxvkModule() {
+    desktop.runGraphicsCall([this] {
+      if (owner == this) {
+        close();
+        owner = nullptr;
+      }
+      library.reset();
+    });
+  }
+
+  void dispatch(std::string_view name, const std::function<void()> &call) {
+    if (name == "mxvk_delay" || name == "mxvk_ticks") {
+      call();
+      return;
+    }
+    if (name == "console_read" && currentRun) {
+      if (const auto run = currentRun(); run && run->interrupted)
+        throw std::runtime_error("MXVK console input interrupted");
+    }
+    desktop.runGraphicsCall([&] {
+      call();
+      if (name == "mxvk_close")
+        owner = nullptr;
+      else if ((name == "mxvk_open" || name == "mxvk_open_window" ||
+                name == "mxvk_open_headless") && !owner && running())
+        owner = this;
+    });
+  }
+
+private:
+  // The module has one window shared by its imports. Access this only on the SDL thread.
+  static inline MxvkModule *owner = nullptr;
+  LsCDesktop &desktop;
+  LsCDesktop::CurrentRun currentRun;
+  std::unique_ptr<SDL_SharedObject, decltype(&SDL_UnloadObject)> library;
+  void (*close)();
+  int (*running)();
+};
+#endif
+
 void importLsCModule(Interpreter &interpreter, const std::string &module,
-                     const std::string &declarations) {
+                     const std::string &declarations
+#ifndef _WIN32
+                     , LsCDesktop *desktop = nullptr, LsCDesktop::CurrentRun currentRun = {}
+#endif
+                     ) {
   auto path = std::filesystem::path(std::u8string(module.begin(), module.end()));
   if (!std::filesystem::is_regular_file(path)) {
     interpreter.import_module(module, declarations);
@@ -3875,9 +3933,19 @@ void importLsCModule(Interpreter &interpreter, const std::string &module,
   const std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>
       loadedModule(library, FreeLibrary);
 #endif
-  auto absolutePath = path.u8string();
-  interpreter.import_module(std::string(absolutePath.begin(), absolutePath.end()),
-                            declarations);
+  const auto absolutePath = path.u8string();
+  const std::string libraryPath(absolutePath.begin(), absolutePath.end());
+#ifndef _WIN32
+  if (desktop && (path.filename() == "libls-mxvk.so" || path.filename() == "libmxvk.so")) {
+    auto graphics = std::make_shared<MxvkModule>(*desktop, libraryPath, std::move(currentRun));
+    interpreter.import_module(libraryPath, declarations,
+                              [graphics](std::string_view name, const auto &call) {
+      graphics->dispatch(name, call);
+    });
+    return;
+  }
+#endif
+  interpreter.import_module(libraryPath, declarations);
 }
 
 std::pair<std::string, std::string> findLsCModule(const std::string &name) {
@@ -4249,7 +4317,11 @@ int Terminal::runLsCShell(const std::string &command) {
 }
 
 void Terminal::importLsCModulePaths(std::pair<std::string, std::string> paths) {
-  importLsCModule(*interpreter, paths.first, paths.second);
+  importLsCModule(*interpreter, paths.first, paths.second
+#ifndef _WIN32
+                  , &lsCDesktop, [this] { return evaluationRun; }
+#endif
+                  );
   importedModules.push_back(std::move(paths));
 }
 
@@ -4291,7 +4363,11 @@ std::optional<LsCDesktop::SyntaxDiagnostic> LsCDesktop::checkSyntax(std::string 
 int LsCDesktop::runFile(const std::vector<std::string> &arguments,
                         const std::filesystem::path &directory,
                         const std::function<void(Interpreter &)> &configure,
-                        const std::vector<std::pair<std::string, std::string>> *inheritedModules) {
+                        const std::vector<std::pair<std::string, std::string>> *inheritedModules,
+                        CurrentRun currentRun) {
+#ifdef _WIN32
+  (void)currentRun;
+#endif
   const auto &filename = arguments.front();
   const auto path = directory /
       std::filesystem::path(std::u8string(filename.begin(), filename.end()));
@@ -4331,7 +4407,11 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
           }))
         continue;
       localModules.push_back(std::move(paths));
-      importLsCModule(script, localModules.back().first, localModules.back().second);
+      importLsCModule(script, localModules.back().first, localModules.back().second
+#ifndef _WIN32
+                      , this, currentRun
+#endif
+                      );
       if (name == "cstd")
         script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
     } catch (const std::exception &error) {
@@ -4351,13 +4431,17 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
 }
 
 int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
-  return LsCDesktop::runFile(arguments, lsCWorkingDirectory, [this](Interpreter &script) {
+  return lsCDesktop.runFile(arguments, lsCWorkingDirectory, [this](Interpreter &script) {
     configureLsCInterpreter(script);
     for (const auto &[library, declarations] : importedModules)
-      importLsCModule(script, library, declarations);
+      importLsCModule(script, library, declarations
+#ifndef _WIN32
+                      , &lsCDesktop, [this] { return evaluationRun; }
+#endif
+                      );
     if (importedModuleNames.contains("cstd"))
       script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
-  }, &importedModules);
+  }, &importedModules, [this] { return evaluationRun; });
 }
 
 void Terminal::runScript(const std::filesystem::path &path, TerminalScriptReport report) {
@@ -4458,6 +4542,7 @@ void Terminal::runLsCEvaluations() {
 #ifdef _WIN32
   closeLsCModuleWindows(importedModules);
 #endif
+  evaluationThreadFinished = true;
 }
 
 int Terminal::readLsCInput() {

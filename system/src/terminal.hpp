@@ -341,6 +341,7 @@ private:
   std::unordered_set<std::string> importedModuleNames;
   std::vector<std::pair<std::string, std::string>> importedModules;
   std::thread evaluationThread;
+  std::atomic<bool> evaluationThreadFinished{false};
   struct LsCEvaluation {
     enum class Kind { source, shell, script };
     std::string source;

@@ -3,16 +3,20 @@ set -euo pipefail
 
 usage() {
   printf '%s\n' \
-    "Usage: ${0##*/} [--install]" \
+    "Usage: ${0##*/} [--install] [--with-mxvk|--without-mxvk]" \
     "Build MasterX with SDL3 and ls-C using sibling MXLex and MXParser checkouts." \
+    "Include MXVK when a sibling MXVK checkout is present; --with-mxvk requires it." \
     "Pass --install to install MasterX under ${MASTERX_INSTALL_PREFIX:-$HOME/.local}." \
     "Set MASTERX_BUILD_JOBS to change the default of 4 parallel build jobs."
 }
 
 install_masterx=false
+mxvk_mode=auto
 for option in "$@"; do
   case "$option" in
     --install) install_masterx=true ;;
+    --with-mxvk) mxvk_mode=on ;;
+    --without-mxvk) mxvk_mode=off ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -21,6 +25,7 @@ done
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 mxlex_source="$project_dir/../MXLex"
 mxparser_source="$project_dir/../MXParser"
+mxvk_source="$project_dir/../MXVK"
 build_root="$project_dir/build"
 sdk_prefix="$build_root/linux-sdk"
 masterx_build="$build_root/linux"
@@ -34,6 +39,15 @@ for source_dir in "$mxlex_source" "$mxparser_source"; do
   fi
 done
 
+with_mxvk=OFF
+if [[ "$mxvk_mode" != off && -f "$mxvk_source/mxvk/include/mxvk/mxvk.hpp" ]]; then
+  with_mxvk=ON
+elif [[ "$mxvk_mode" == on ]]; then
+  printf 'Missing MXVK source checkout at %s\n' "$mxvk_source" >&2
+  exit 1
+fi
+printf 'MXVK module: %s\n' "$with_mxvk"
+
 cmake -S "$mxlex_source" -B "$build_root/linux-mxlex" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DCMAKE_INSTALL_PREFIX="$sdk_prefix" -DCMAKE_INSTALL_LIBDIR=lib
@@ -44,7 +58,8 @@ cmake -S "$mxparser_source" -B "$build_root/linux-mxparser" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DCMAKE_INSTALL_PREFIX="$sdk_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
   -DMXLex_DIR="$sdk_prefix/lib/cmake/MXLex" \
-  -DWITH_NATIVE_MODULES=ON -DWITH_SDL3_DEMO=ON
+  -DWITH_NATIVE_MODULES=ON -DWITH_SDL3_DEMO=ON \
+  -DWITH_MXVK_DEMO="$with_mxvk" -DMXVK_SOURCE_DIR="$mxvk_source"
 cmake --build "$build_root/linux-mxparser" --parallel "$jobs"
 cmake --install "$build_root/linux-mxparser"
 
