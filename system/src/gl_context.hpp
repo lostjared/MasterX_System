@@ -12,6 +12,7 @@
 // so the rest of the codebase keeps the SDL_Renderer-shaped API.
 
 #include "sdl_compat.hpp"
+#include <optional>
 #include <string>
 
 namespace mx {
@@ -50,6 +51,7 @@ public:
   SDL_Color drawColor() const { return drawCol_; }
   void setBlendMode(SDL_BlendMode m);
   void setClipRect(const SDL_Rect *rect);
+  std::optional<SDL_Rect> clipRect() const { return clipEnabled_ ? std::optional{clip_} : std::nullopt; }
   void setRenderTarget(Texture *t);
   Texture *renderTarget() const { return target_; }
 

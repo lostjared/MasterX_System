@@ -83,7 +83,9 @@ void ScriptTextView::draw(mxApp &app) {
   if (show && area.w > 0 && area.h > 0) {
     const bool focused = parent->dim->events.currentWindow() == parent &&
                          (SDL_GetWindowFlags(app.win) & SDL_WINDOW_INPUT_FOCUS);
+    const auto clip = app.ren->clipRect();
     editor.draw(app, area, focused);
+    SDL_RenderSetClipRect(app.ren, clip ? &*clip : nullptr);
   }
 }
 
