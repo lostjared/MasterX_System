@@ -401,8 +401,29 @@ void LsCDesktop::joinWorker(std::thread &worker, const std::atomic<bool> &finish
 }
 
 #ifndef _WIN32
+namespace {
+
+// SDL renderers used by scripts can change the current OpenGL context.
+// The desktop uses OpenGL directly and needs its context back before drawing.
+class RestoreGLContext {
+public:
+  ~RestoreGLContext() {
+    if (context && (SDL_GL_GetCurrentContext() != context ||
+                    SDL_GL_GetCurrentWindow() != window) &&
+        !SDL_GL_MakeCurrent(window, context))
+      system_err << "Could not restore the MasterX OpenGL context: " << SDL_GetError() << '\n';
+  }
+
+private:
+  SDL_Window *const window = SDL_GL_GetCurrentWindow();
+  const SDL_GLContext context = SDL_GL_GetCurrentContext();
+};
+
+} // namespace
+
 void LsCDesktop::runGraphicsCall(std::function<void()> call) {
   if (SDL_IsMainThread()) {
+    const RestoreGLContext restore;
     call();
     return;
   }
@@ -421,6 +442,9 @@ void LsCDesktop::processGraphicsCalls() {
     std::lock_guard lock(graphicsMutex);
     pending.swap(graphicsCalls);
   }
+  if (pending.empty())
+    return;
+  const RestoreGLContext restore;
   for (auto &call : pending)
     call();
 }
