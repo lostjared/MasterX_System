@@ -50,8 +50,8 @@ public:
   bool isActive() const;
   void setVisible(bool v);
   bool isVisible() const;
-  void deferDashboardIcon() { dashboardIconPending = true; }
-  bool hasDashboardIcon() const { return !dashboardIconPending; }
+  void hideDashboardIcon() { dashboardIconHidden = true; }
+  bool hasDashboardIcon() const { return !dashboardIconHidden; }
   void startTransition(SDL_Texture *);
   void finishTransition();
   void forgetTransition(SDL_Texture *);
@@ -76,7 +76,7 @@ public:
 private:
   bool active = false;
   bool visible = false;
-  bool dashboardIconPending = false;
+  bool dashboardIconHidden = false;
   int transitionAlpha = 255;
   std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> closingWallpaper{
       nullptr, SDL_DestroyTexture};

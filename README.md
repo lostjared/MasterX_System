@@ -206,8 +206,9 @@ Icons appear in config order, from the top down, then in the next column.
 Click an icon to launch it. Scroll over the desktop
 if the icons span several pages. A `.exe` launches as a Windows process.
 An ls-C `.c` launcher runs inside MasterX independently of mXTerm. The
-shipped Notepad and Columns entries use this mode. Their dimensions are
-released when the scripts exit.
+shipped Notepad and Columns entries use this mode. When shown, their dimensions
+appear in the taskbar without adding Dashboard icons. MasterX releases the
+dimensions when the scripts exit.
 
 The Launch menu includes Notepad by default. Add sections to
 `assets/launch.cfg` using the same `program` and optional `path` keys.

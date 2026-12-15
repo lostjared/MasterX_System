@@ -596,9 +596,8 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
               if (run->dimensions.empty())
                 run->previousDimension = previous;
               run->dimensions.push_back(static_cast<int>(desktop.dimensions.size() - 1));
-              // Keep a launcher’s workspace off the Dashboard while the script builds its UI.
               if (!run->interruptTerminal)
-                dimension->deferDashboardIcon();
+                dimension->hideDashboardIcon();
               return static_cast<int>(desktop.dimensions.size());
             }), run);
         return static_cast<int64_t>(result);

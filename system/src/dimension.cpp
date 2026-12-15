@@ -239,11 +239,7 @@ bool DimensionContainer::event(mxApp &app, SDL_Event &e) {
   return false;
 }
 
-void DimensionContainer::setVisible(bool v) {
-  visible = v;
-  if (visible)
-    dashboardIconPending = false;
-}
+void DimensionContainer::setVisible(bool v) { visible = v; }
 
 std::string Dimension::selectRandomImage(std::vector<std::string> &logos,
                                          std::mt19937 &gen) {
@@ -1243,7 +1239,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
 #endif
       for (size_t i = 1; i < dimensions.size(); ++i) {
         auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
-        if (!con)
+        if (!con || !con->hasDashboardIcon())
           continue;
         con->underline = SDL_PointInRect(&p, &con->icon_rect);
         hovering_icon |= con->underline;
@@ -1283,7 +1279,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
 #endif
       for (size_t i = 1; i < dimensions.size(); ++i) {
         auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
-        if (con && SDL_PointInRect(&p, &con->icon_rect)) {
+        if (con && con->hasDashboardIcon() && SDL_PointInRect(&p, &con->icon_rect)) {
           system_bar->loadDimension(i);
           return true;
         }
