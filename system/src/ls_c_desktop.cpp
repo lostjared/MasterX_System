@@ -4,6 +4,7 @@
 #include "ls_c_text_view.hpp"
 #include "mx_chrome.hpp"
 #include "mx_controls.hpp"
+#include "mx_item_views.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
 #include "wallpaper_shader.hpp"
@@ -104,6 +105,9 @@ public:
     if (isDraw() && textView && (event.type == SDL_TEXTINPUT || event.type == SDL_KEYDOWN))
       return textView->event(app, event);
     if (isDraw() && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
+      for (auto &control : children)
+        if (auto *view = dynamic_cast<ItemView *>(control.get()); view && view->event(app, event))
+          return true;
       const auto key = mx::eventKey(event);
       if (!event.key.repeat && key > 1 && std::in_range<int>(key)) {
         const int value = static_cast<int>(key);
@@ -111,6 +115,10 @@ public:
       }
       return true;
     }
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
+      for (auto &control : children)
+        if (auto *view = dynamic_cast<ItemView *>(control.get()))
+          view->clearKeyboardFocus();
     return Window::event(app, event);
   }
 
@@ -258,7 +266,7 @@ ValueControl &getValueControl(ScriptWindow &window, int id) {
   return *control;
 }
 
-int addValueControl(ScriptWindow &window, std::unique_ptr<ValueControl> control, int action = 0) {
+int addActionControl(ScriptWindow &window, std::unique_ptr<Control> control, int action = 0) {
   if (action < 0)
     throw std::runtime_error("MasterX control action must be zero or positive");
   if (action > 0) {
@@ -269,6 +277,14 @@ int addValueControl(ScriptWindow &window, std::unique_ptr<ValueControl> control,
   }
   window.children.push_back(std::move(control));
   return static_cast<int>(window.children.size());
+}
+
+template <typename View = ItemView>
+View &getItemView(ScriptWindow &window, int id) {
+  auto *view = dynamic_cast<View *>(&getControl(window, id));
+  if (!view)
+    throw std::runtime_error("MasterX control is not the requested list or tree view");
+  return *view;
 }
 
 ScriptTextView &getTextView(ScriptWindow &window, int control) {
@@ -1150,7 +1166,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         auto &window = getWindow(desktop, id);
         checkPosition(x, y);
         checkSize(width, height, 10, 10);
-        return addValueControl(window, std::make_unique<CheckBox>(
+        return addActionControl(window, std::make_unique<CheckBox>(
             window, SDL_Rect{x, y, width, height}, std::move(text), checked != 0), action);
       });
   bindCommand("mx_slider_create", "int window, int x, int y, int width, int height,"
@@ -1160,7 +1176,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         auto &window = getWindow(desktop, id);
         checkPosition(x, y);
         checkSize(width, height, 13, 8);
-        return addValueControl(window, std::make_unique<Slider>(
+        return addActionControl(window, std::make_unique<Slider>(
             window, SDL_Rect{x, y, width, height}, minimum, maximum, value), action);
       });
   bindCommand("mx_progress_create", "int window, int x, int y, int width, int height,"
@@ -1170,7 +1186,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         auto &window = getWindow(desktop, id);
         checkPosition(x, y);
         checkSize(width, height, 3, 3);
-        return addValueControl(window, std::make_unique<ProgressBar>(
+        return addActionControl(window, std::make_unique<ProgressBar>(
             window, SDL_Rect{x, y, width, height}, minimum, maximum, value));
       });
   bindCommand("mx_control_get_value", "int window, int control",
@@ -1184,6 +1200,57 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         if (!window)
           return 0;
         getValueControl(*window, control).setValue(value);
+        return 1;
+      });
+  bindCommand("mx_listbox_create", "int window, int x, int y, int width, int height, int action",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int x, int y, int width, int height, int action) {
+        auto &window = getWindow(desktop, id);
+        checkPosition(x, y);
+        checkSize(width, height, 32, 26);
+        return addActionControl(window, std::make_unique<ListBox>(window, SDL_Rect{x, y, width, height}), action);
+      });
+  bindCommand("mx_listbox_add", "int window, int list, const char *text",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, std::string text) {
+        return getItemView<ListBox>(getWindow(desktop, id), control).addItem(std::move(text));
+      });
+  bindCommand("mx_treeview_create", "int window, int x, int y, int width, int height, int action",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int x, int y, int width, int height, int action) {
+        auto &window = getWindow(desktop, id);
+        checkPosition(x, y);
+        checkSize(width, height, 32, 26);
+        return addActionControl(window, std::make_unique<TreeView>(window, SDL_Rect{x, y, width, height}), action);
+      });
+  bindCommand("mx_treeview_add", "int window, int tree, int parent, const char *text",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int parent, std::string text) {
+        return getItemView<TreeView>(getWindow(desktop, id), control).addNode(parent, std::move(text));
+      });
+  bindCommand("mx_treeview_set_expanded", "int window, int tree, int node, int expanded",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int node, int expanded) {
+        getItemView<TreeView>(getWindow(desktop, id), control).expand(node, expanded != 0);
+        return 1;
+      });
+  bindCommand("mx_treeview_is_expanded", "int window, int tree, int node",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int node) {
+        return getItemView<TreeView>(getWindow(desktop, id), control).isExpanded(node) ? 1 : 0;
+      });
+  bindCommand("mx_item_view_get_selected", "int window, int view",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
+        auto *window = findWindow(desktop, id);
+        return window ? getItemView(*window, control).selected() : 0;
+      });
+  bindCommand("mx_item_view_select", "int window, int view, int item",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int item) {
+        getItemView(getWindow(desktop, id), control).select(item);
+        return 1;
+      });
+  bindCommand("mx_item_view_set_text", "int window, int view, int item, const char *text",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int item, std::string text) {
+        getItemView(getWindow(desktop, id), control).setText(item, std::move(text));
+        return 1;
+      });
+  bindCommand("mx_item_view_clear", "int window, int view",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
+        getItemView(getWindow(desktop, id), control).clear();
         return 1;
       });
   bindCommand("mx_canvas_create", "int window, int x, int y, int width, int height",

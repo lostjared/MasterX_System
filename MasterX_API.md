@@ -177,6 +177,41 @@ int mx_control_set_value(int window, int control, int value);
 
 Run `run("examples/masterx/basic-controls.c");` in mXTerm to try all three.
 
+## ListBox and TreeView
+
+```c
+int mx_listbox_create(int window, int x, int y, int width, int height, int action);
+int mx_listbox_add(int window, int list, const char *text);
+int mx_treeview_create(int window, int x, int y, int width, int height, int action);
+int mx_treeview_add(int window, int tree, int parent, const char *text);
+int mx_treeview_set_expanded(int window, int tree, int node, int expanded);
+int mx_treeview_is_expanded(int window, int tree, int node);
+int mx_item_view_get_selected(int window, int view);
+int mx_item_view_select(int window, int view, int item);
+int mx_item_view_set_text(int window, int view, int item, const char *text);
+int mx_item_view_clear(int window, int view);
+```
+
+- Creation returns a control handle. The minimum size is 32 × 26 pixels.
+  Both controls support a single selection, mouse-wheel scrolling, and a
+  scrollbar. Click a control to use Up, Down, Home, End, and Page Up/Down.
+  In a tree, click the branch indicator or use Left and Right to collapse,
+  expand, or move between a parent and its children.
+- Adding an item returns a positive handle local to that control. Pass
+  `0` as `parent` for a root node, or an existing node handle for a child.
+  Items stay in insertion order. Tree branches start collapsed.
+- `get_selected` returns the selected item handle or `0` if there is no
+  selection or the window has closed. Pass `0` to `select` to clear the
+  selection. Selecting a tree node expands its ancestors and scrolls it
+  into view. Collapsing a branch selects the parent if it hides the current
+  selection. `clear` removes all items and invalidates their handles.
+- A positive `action` is queued through `mx_dimension_next_action` when
+  user input changes the selection. Pass `0` to skip notifications.
+  Programmatic selection and expansion changes are silent. Setters and
+  `clear` return `1` on success. Invalid handles raise an ls-C error.
+
+Open both controls with `run("examples/masterx/item-views.c");` in mXTerm.
+
 ## TextView
 
 A TextView fills a window's client area and resizes with it. It provides
@@ -436,6 +471,7 @@ directory that contains `examples`.
 | `hello-window.c` | Creates a window and label in the current dimension, then leaves the window open when the script returns. |
 | `masterx-desktop.c` | Creates a dimension with a click counter, updates a label in response to a button, and returns to the previous dimension when closed. |
 | `basic-controls.c` | Links a slider to a progress bar and uses a checkbox to turn the link on or off. |
+| `item-views.c` | Shows a scrollable ListBox and a hierarchical TreeView with selection notifications. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
 | `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |

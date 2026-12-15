@@ -17,7 +17,7 @@ find_package(PNG REQUIRED)
 
 add_executable(MasterX
   src/main.cpp src/window.cpp src/gl_context.cpp src/splash.cpp src/dimension.cpp
-  src/terminal.cpp src/terminal_tabs.cpp src/mx_editor.cpp src/mx_controls.cpp
+  src/terminal.cpp src/terminal_tabs.cpp src/mx_editor.cpp src/mx_controls.cpp src/mx_item_views.cpp
   src/mx_window.cpp src/mx_system_bar.cpp src/mx_event.cpp src/loadpng.cpp
   src/masterpiece.cpp src/cfg.cpp src/matrix.cpp src/mx_menu.cpp
   src/asteroid_window.cpp src/tetris_window.cpp src/messagebox.cpp
