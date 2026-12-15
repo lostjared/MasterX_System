@@ -357,6 +357,11 @@ terminal input and output. Its variables stay local to that run. A script
 with `main` returns its exit status, and a file of statements returns zero
 on success.
 
+Put `using graphics;` or another `using name;` directive at the top of a
+script to load that installed native module before the script compiles. The
+directive also works when running from the IDE or a MasterX desktop launcher.
+Try `run("examples/masterx/graphics-window.c");` from the install directory.
+
 `run("script.c", "--path", "C:/data");` passes the filename as `argv[0]`
 and the extra strings as `argv[1]` and `argv[2]`. Use
 `int main(int argc, char **argv)` to read them in a C program.
@@ -369,6 +374,8 @@ directory, run `run("examples/masterx/masterx-desktop.c");` for the click
 counter or `run("examples/masterx/columns.c");` to play Columns inside
 MasterX. Run `run("examples/masterx/notepad.c");` for a multi-document editor
 with a TextView in each window and menus for the focused document.
+Open **Launch > MasterX IDE** for console and window app templates, source
+editing tools, and **Run > Run** to execute the active file in mXTerm.
 The [MasterX API reference](MasterX_API.md) covers the functions,
 their arguments, and the installed examples.
 

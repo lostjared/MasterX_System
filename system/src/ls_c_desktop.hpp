@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace mx {
@@ -53,7 +54,8 @@ public:
 
   static int runFile(const std::vector<std::string> &arguments,
                      const std::filesystem::path &directory,
-                     const std::function<void(Interpreter &)> &configure);
+                     const std::function<void(Interpreter &)> &configure,
+                     const std::vector<std::pair<std::string, std::string>> *inheritedModules = nullptr);
 
 private:
   friend class Terminal;

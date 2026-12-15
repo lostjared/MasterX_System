@@ -10,7 +10,8 @@
 
 namespace mx {
 
-enum class TextEditAction { cut = 1, copy, paste, selectAll };
+enum class TextEditAction { cut = 1, copy, paste, selectAll, toggleComment };
+enum class TextSearchAction { find = 1, next, replace, replaceAll, goToLine };
 
 // A small in-process text editor (nano-style) that renders inside a
 // supplied SDL_Rect using the supplied TTF_Font. It is owned by the
@@ -45,9 +46,12 @@ public:
   std::string buffer() const;
   void setBuffer(std::string_view text, bool dirty);
   void setFilename(std::string_view name);
+  void setSourceMode(bool enabled);
   void setFont(TTF_Font *font);
   void markSaved() { modified = false; }
   void edit(TextEditAction action);
+  void search(TextSearchAction action);
+  bool hasTextPrompt() const { return searchAction.has_value(); }
 
 private:
   enum class PromptMode {
@@ -74,6 +78,7 @@ private:
     SyntaxState nextState;
   };
   bool highlightC = false;
+  bool sourceMode = false;
   // Cache a contiguous prefix so lines below the viewport inherit comment state.
   std::vector<HighlightedLine> highlightedLines;
   int cursorRow = 0;
@@ -106,6 +111,9 @@ private:
   std::string promptInput;
   int promptCursor = 0;
   bool exitAfterSave = false;
+  std::optional<TextSearchAction> searchAction;
+  std::string searchQuery;
+  bool enteringReplacement = false;
 
   // Layout cache (recomputed each draw).
   int charW = 8;
@@ -123,7 +131,9 @@ private:
   void insertString(const std::string &s);
   void backspace();
   void deleteChar();
-  void newline();
+  void newline(bool autoIndent = false);
+  void updateSyntaxMode();
+  const HighlightedLine &syntaxForRow(size_t row);
   void moveLeft();
   void moveRight();
   void moveUp();
@@ -135,6 +145,11 @@ private:
   std::pair<Position, Position> selection() const;
   std::string selectedText() const;
   bool deleteSelection();
+  void toggleComment();
+  void goToLine();
+  bool findNext();
+  void replaceMatches(bool all);
+  bool searchEvent(SDL_Event &event);
   bool embeddedEvent(SDL_Event &event);
   void layoutScrollbars();
   bool scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp);

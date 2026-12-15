@@ -12,8 +12,11 @@
 #include <random>
 #include <string>
 #include <vector>
-#ifdef MASTERX_DESKTOP_LAUNCHERS
+#if defined(MASTERX_DESKTOP_LAUNCHERS) || defined(MASTERX_LSC)
 #include <filesystem>
+#endif
+#ifdef MASTERX_LSC
+#include <deque>
 #endif
 
 namespace mx {
@@ -102,6 +105,9 @@ public:
   void setCurrentDimension(int dim);
   int getCurrentDimension() const;
   void removeScriptDimension(mxApp &app, int index, int previous);
+#ifdef MASTERX_LSC
+  void queueTerminalScript(std::filesystem::path path);
+#endif
   virtual void draw(mxApp &app) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
   void drawDash(mxApp &app);
@@ -166,6 +172,9 @@ private:
   int cursor_x = 0, cursor_y = 0;
   Terminal *termx;
   TerminalTabs *termtabs;
+#ifdef MASTERX_LSC
+  std::deque<std::filesystem::path> terminalScripts;
+#endif
   DimensionContainer *piece_cont;
   MasterPiece *piece;
   AsteroidsWindow *asteroid_window;

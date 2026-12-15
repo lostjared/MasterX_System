@@ -1121,6 +1121,21 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
   }
 }
 
+#ifdef MASTERX_LSC
+void Dimension::queueTerminalScript(std::filesystem::path path) {
+  const auto terminal = std::find_if(dimensions.begin(), dimensions.end(),
+      [this](const auto &entry) { return entry.get() == term; });
+  const int index = static_cast<int>(terminal - dimensions.begin());
+  terminalScripts.push_back(std::move(path));
+  setCurrentDimension(index);
+  system_bar->activateDimension(index);
+  if (termtabs->minimized)
+    system_bar->restoreWindow(termtabs);
+  termtabs->show(true);
+  term->events.setFocus(termtabs);
+}
+#endif
+
 void Dimension::draw(mxApp &app) {
 #if defined(MASTERX_DESKTOP_LAUNCHERS) && !defined(_WIN32)
   std::erase_if(desktopChildren, [](pid_t child) {
@@ -1136,6 +1151,15 @@ void Dimension::draw(mxApp &app) {
     else
       dimensions[cur]->draw(app);
   }
+#ifdef MASTERX_LSC
+  // A script may immediately open its own dimension. Let the Terminal fade finish first.
+  if (!term->nextWallpaper && !terminalScripts.empty()) {
+    auto path = std::move(terminalScripts.front());
+    terminalScripts.pop_front();
+    termtabs->newTab(app);
+    termtabs->activeTab()->runScript(path);
+  }
+#endif
   if (cur == 0 && dash->events.allHidden())
     dashboardMenu.draw(app);
   else if (dashboardMenu.menu_active)

@@ -3903,6 +3903,80 @@ std::pair<std::string, std::string> findLsCModule(const std::string &name) {
           std::string(headerPath.begin(), headerPath.end())};
 }
 
+// Inspect the leading tokens so a directive inside a comment or string is ordinary source text.
+// Replace directives with spaces to preserve source positions for the parser.
+std::vector<std::pair<std::string, size_t>> scriptModuleDirectives(std::string &source) {
+  std::istringstream input(source);
+  Scanner scanner(input);
+  auto tokens = scanner.lex();
+  std::vector<std::pair<std::string, size_t>> modules;
+  size_t line = 1, lineStart = 0;
+  const auto offset = [&](const Token &token) {
+    while (line < token.get_line()) {
+      const auto newline = source.find_first_of("\r\n", lineStart);
+      lineStart = newline + (source.compare(newline, 2, "\r\n") == 0 ? 2 : 1);
+      ++line;
+    }
+    return lineStart + token.get_column() - 1;
+  };
+
+  auto token = tokens.begin();
+  while (token != tokens.end() && (*token).get_type() == TOKEN_TYPE::IDENTIFIER &&
+         (*token).get_token() == "using") {
+    const auto directiveLine = (*token).get_line();
+    const auto start = offset(*token);
+    if (++token == tokens.end() || (*token).get_type() != TOKEN_TYPE::IDENTIFIER)
+      break;
+    const auto name = (*token).get_token();
+    if (++token == tokens.end() || (*token).get_char_type() != CHAR_TYPE::CHAR_SEMICOLON)
+      throw std::runtime_error("Expected ';' after 'using " + name + "' at line " +
+                               std::to_string(directiveLine));
+    const auto end = offset(*token) + 1;
+    for (size_t i = start; i < end; ++i) {
+      if (source[i] != '\r' && source[i] != '\n')
+        source[i] = ' ';
+    }
+    modules.emplace_back(name, directiveLine);
+    ++token;
+  }
+  return modules;
+}
+
+#ifdef _WIN32
+// Release window resources on their owning thread before MXParser unloads the DLL.
+void closeLsCModuleWindows(const std::vector<std::pair<std::string, std::string>> &modules) {
+  if (modules.empty())
+    return;
+  BOOL ownsWindow = FALSE;
+  EnumThreadWindows(GetCurrentThreadId(), [](HWND, LPARAM data) -> BOOL {
+    *reinterpret_cast<BOOL *>(data) = TRUE;
+    return FALSE;
+  }, reinterpret_cast<LPARAM>(&ownsWindow));
+  if (!ownsWindow)
+    return;
+  for (const auto &entry : modules) {
+    const auto path = utf8Path(entry.first);
+    const auto filename = path.filename();
+    const char *closeSymbol = nullptr;
+    if (filename == "ls-graphics.dll" || filename == "graphics.dll")
+      closeSymbol = "gfx_close";
+    else if (filename == "ls-mxvk.dll" || filename == "mxvk.dll")
+      closeSymbol = "mxvk_close";
+    if (closeSymbol) {
+      if (const auto module = GetModuleHandleW(path.c_str())) {
+        if (const auto close = GetProcAddress(module, closeSymbol))
+          reinterpret_cast<void (*)()>(close)();
+      }
+    }
+  }
+}
+
+struct ScriptModuleWindows {
+  const std::vector<std::pair<std::string, std::string>> &modules;
+  ~ScriptModuleWindows() { closeLsCModuleWindows(modules); }
+};
+#endif
+
 bool definesLsCMain(const std::string &source) {
   std::istringstream input(source);
   Scanner scanner(input);
@@ -4178,7 +4252,8 @@ void LsCDesktop::loadStandardIO(Interpreter &interpreter) {
 
 int LsCDesktop::runFile(const std::vector<std::string> &arguments,
                         const std::filesystem::path &directory,
-                        const std::function<void(Interpreter &)> &configure) {
+                        const std::function<void(Interpreter &)> &configure,
+                        const std::vector<std::pair<std::string, std::string>> *inheritedModules) {
   const auto &filename = arguments.front();
   const auto path = directory /
       std::filesystem::path(std::u8string(filename.begin(), filename.end()));
@@ -4190,12 +4265,41 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
     throw std::runtime_error("Could not read script: " + filename);
   if (source.starts_with("\xef\xbb\xbf"))
     source.erase(0, 3);
+  const auto requestedModules = scriptModuleDirectives(source);
 
   // Scripts may have long-lived event loops. Their caller supplies cancellation.
   ExecutionLimits limits;
   limits.instructions = 0;
   Interpreter script(limits);
   configure(script);
+  if (!inheritedModules)
+    loadStandardIO(script);
+
+  std::vector<std::pair<std::string, std::string>> localModules;
+#ifdef _WIN32
+  const ScriptModuleWindows cleanup{localModules};
+#endif
+  std::unordered_set<std::string> importedNames;
+  for (const auto &[name, line] : requestedModules) {
+    if ((!inheritedModules && name == "cstd") || !importedNames.insert(name).second)
+      continue;
+    try {
+      auto paths = findLsCModule(name);
+      if (inheritedModules && std::any_of(inheritedModules->begin(), inheritedModules->end(),
+          [&](const auto &loaded) {
+            std::error_code error;
+            return std::filesystem::equivalent(utf8Path(loaded.first), utf8Path(paths.first), error) &&
+                   std::filesystem::equivalent(utf8Path(loaded.second), utf8Path(paths.second), error);
+          }))
+        continue;
+      localModules.push_back(std::move(paths));
+      importLsCModule(script, localModules.back().first, localModules.back().second);
+      if (name == "cstd")
+        script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
+    } catch (const std::exception &error) {
+      throw std::runtime_error(filename + ":" + std::to_string(line) + ": " + error.what());
+    }
+  }
 
   if (!definesLsCMain(source))
     source = "int main(int argc, char **argv) {\n{\n" + source + "\n}\nreturn 0;\n}";
@@ -4215,7 +4319,19 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
       importLsCModule(script, library, declarations);
     if (importedModuleNames.contains("cstd"))
       script.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
-  });
+  }, &importedModules);
+}
+
+void Terminal::runScript(const std::filesystem::path &path) {
+  lsCWorkingDirectory = path.parent_path();
+  updateLsCPrompt();
+  const auto name = path.filename().u8string();
+  std::string filename(name.begin(), name.end());
+  std::string label = filename;
+  std::replace_if(label.begin(), label.end(),
+                  [](unsigned char byte) { return byte < 32 || byte == 127; }, '?');
+  applyAnsiData("Running " + label + "\r\n");
+  startLsCEvaluation(std::move(filename), LsCEvaluation::Kind::script);
 }
 
 void Terminal::resetLsCInterpreter() {
@@ -4274,7 +4390,11 @@ void Terminal::runLsCEvaluations() {
     lock.unlock();
 
     try {
-      if (evaluation.kind == LsCEvaluation::Kind::shell) {
+      if (evaluation.kind == LsCEvaluation::Kind::script) {
+        const int status = runLsCScript({evaluation.source});
+        if (status != 0)
+          appendLsCOutput("Process exited with status " + std::to_string(status) + '\n');
+      } else if (evaluation.kind == LsCEvaluation::Kind::shell) {
         const int status = runLsCShell(evaluation.source);
         if (status != 0)
           appendLsCOutput(std::to_string(status) + '\n');
@@ -4288,30 +4408,7 @@ void Terminal::runLsCEvaluations() {
     evaluationRunning = false;
   }
 #ifdef _WIN32
-  // SDL must destroy the graphics window on its owning thread, before the
-  // interpreter unloads the module under the Windows loader lock.
-  BOOL ownsWindow = FALSE;
-  EnumThreadWindows(GetCurrentThreadId(), [](HWND, LPARAM data) -> BOOL {
-    *reinterpret_cast<BOOL *>(data) = TRUE;
-    return FALSE;
-  }, reinterpret_cast<LPARAM>(&ownsWindow));
-  if (ownsWindow) {
-    for (const auto &[library, declarations] : importedModules) {
-      const auto path = utf8Path(library);
-      const auto filename = path.filename();
-      const char *closeSymbol = nullptr;
-      if (filename == "ls-graphics.dll" || filename == "graphics.dll")
-        closeSymbol = "gfx_close";
-      else if (filename == "ls-mxvk.dll" || filename == "mxvk.dll")
-        closeSymbol = "mxvk_close";
-      if (!closeSymbol)
-        continue;
-      if (const auto module = GetModuleHandleW(path.c_str())) {
-        if (const auto close = GetProcAddress(module, closeSymbol))
-          reinterpret_cast<void (*)()>(close)();
-      }
-    }
-  }
+  closeLsCModuleWindows(importedModules);
 #endif
 }
 

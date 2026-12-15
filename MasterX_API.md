@@ -159,6 +159,8 @@ int mx_textview_get_text(int window, int view, char *text, int capacity);
 int mx_textview_modified(int window, int view);
 int mx_textview_edit(int window, int view, int action);
 int mx_textview_adjust_font_size(int window, int view, int delta);
+int mx_textview_search(int window, int view, int action);
+int mx_textview_set_source_mode(int window, int view, int enabled);
 ```
 
 | Function | Behavior |
@@ -169,8 +171,16 @@ int mx_textview_adjust_font_size(int window, int view, int delta);
 | `mx_textview_set_text` | Replaces the buffer with a supplied string, moves the caret to the beginning, and marks the text as modified. Returns 1. |
 | `mx_textview_get_text` | Copies the buffer as NUL-terminated UTF-8 with LF line endings. Returns the byte count excluding the terminator, or -1 for a closed window. Supply the output array size as `capacity`. An undersized buffer raises an error. |
 | `mx_textview_modified` | Returns 1 if the buffer has edits since the last load or save. Returns 0 for a clean buffer or a closed window. |
-| `mx_textview_edit` | Applies one of `MX_TEXT_CUT`, `MX_TEXT_COPY`, `MX_TEXT_PASTE`, or `MX_TEXT_SELECT_ALL`. Returns 1. |
+| `mx_textview_edit` | Applies `MX_TEXT_CUT`, `MX_TEXT_COPY`, `MX_TEXT_PASTE`, `MX_TEXT_SELECT_ALL`, or `MX_TEXT_TOGGLE_COMMENT`. The comment action adds or removes `//` on the selected lines or the caret's line. Returns 1. |
 | `mx_textview_adjust_font_size` | Changes the TextView font size by `delta` points, within 8 to 48 points. Returns 1 when the size changes or 0 otherwise. |
+| `mx_textview_search` | Starts `MX_TEXT_FIND`, `MX_TEXT_REPLACE`, `MX_TEXT_REPLACE_ALL`, or `MX_TEXT_GOTO_LINE` in the TextView status bar, or repeats the last search with `MX_TEXT_FIND_NEXT`. Returns 1. |
+| `mx_textview_set_source_mode` | When enabled, uses ls-C syntax highlighting even before a file has a name, and indents new lines on Enter. Pass 0 to use filename-based highlighting and regular line breaks. Returns 1. |
+
+Searches match case and wrap from the end of the document to the beginning.
+Enter the search text and press Enter. In Replace and Replace All, enter
+the replacement and press Enter again. An empty replacement deletes the
+matching text. Press Escape to cancel.
+Go to Line accepts a line number starting at 1.
 
 Relative file paths are resolved against the mXTerm tab's working
 directory. The file operations support plain UTF-8 files up to 8 MiB.
@@ -178,6 +188,25 @@ TextView preserves an existing UTF-8 BOM, the trailing newline when present,
 and the first line ending style for CRLF and LF files. New documents save
 with CRLF. Saving writes a temporary file beside the destination and
 replaces the destination only after a successful write and flush.
+
+## Running a script in mXTerm
+
+```c
+int mx_terminal_run(const char *path);
+```
+
+`mx_terminal_run` queues a saved ls-C script in a new mXTerm tab after the
+Terminal dimension fades in. Relative paths use the caller's working
+directory. The new tab starts in the source file's directory and handles
+the script's output, input, and diagnostics. The call returns 1 when
+queued or 0 if the path does not identify a file.
+
+Declare native modules with `using name;` at the top of an ls-C source file,
+before its declarations or statements. For example, `using graphics;` loads
+the installed graphics library and its `graphics.ls-h` declarations. Each
+directive applies to that script run. Modules already imported in the mXTerm
+tab can still be used by `run()`. The same source directives work from the IDE,
+mXTerm, and MasterX desktop launchers.
 
 ## Menus and document actions
 
@@ -196,7 +225,7 @@ int mx_dimension_next_action(int dimension, int *window);
 - `mx_menu_add` returns a menu handle scoped to the window. Pass that handle
   to `mx_menu_item_add` with a positive action ID chosen by your script.
   The item call returns its menu item handle. Pass a lowercase letter such
-  as `'s'`, `'+'`, or `'-'` for a Ctrl shortcut, or 0 for a menu-only action.
+  as `'s'` or one of `'+'`, `'-'`, and `'/'` for a Ctrl shortcut. Pass 0 for a menu-only action.
   `'+'` also accepts Ctrl+= and Ctrl+keypad plus. `'-'` accepts Ctrl+keypad minus.
 - `mx_window_intercept_close(window, 1)` turns the title-bar close button
   and the built-in window menu's Quit entry into `MX_ACTION_CLOSE`
@@ -333,6 +362,8 @@ directory that contains `examples`.
 | `masterx-desktop.c` | Creates a dimension with a click counter, updates a label in response to a button, and returns to the previous dimension when closed. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
+| `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |
+| `graphics-window.c` | Imports `graphics` from inside the script and draws a window with the module. |
 
 Start Columns from the install directory with
 `run("examples/masterx/columns.c");`. Click the game window if another
@@ -347,3 +378,18 @@ Use Ctrl+N for a new document, Ctrl+O to open, Ctrl+S to save, and Ctrl+W to
 close the focused document. Choose **File > Exit Editor** to close Notepad
 and return to the dimension you started from. The example keeps up to
 24 documents open at once.
+
+Start the IDE from **Launch > MasterX IDE** or with
+`run("examples/masterx/ide.c");`. Choose **Run > Run** or press Ctrl+R to
+run the focused source file. Run saves modified files and prompts for a
+filename for new files. Select **IDE** on the taskbar to return to your
+open source files.
+
+Choose **File > New Console Program** for a runnable `main` that prints to
+mXTerm, or **File > New MasterX Window** for a window with a button and an
+event loop. New files have syntax highlighting and automatic indentation.
+Use **Edit > Toggle Line Comment** (Ctrl+/) on the current line or selection,
+and **View > Go to Line** (Ctrl+L) to jump to a line number.
+
+Both editors provide **Edit > Find** (Ctrl+F), **Find Next** (Ctrl+G),
+**Replace** (Ctrl+H), and **Replace All**.

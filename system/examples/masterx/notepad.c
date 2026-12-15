@@ -4,6 +4,7 @@ enum {
     NOTE_NEW = 1, NOTE_OPEN, NOTE_SAVE, NOTE_SAVE_AS, NOTE_CLOSE, NOTE_EXIT,
     NOTE_CUT, NOTE_COPY, NOTE_PASTE, NOTE_SELECT_ALL,
     NOTE_ZOOM_IN, NOTE_ZOOM_OUT,
+    NOTE_FIND, NOTE_FIND_NEXT, NOTE_REPLACE, NOTE_REPLACE_ALL,
     NOTE_MAX_DOCUMENTS = 24, NOTE_PATH_BYTES = 4096
 };
 
@@ -38,6 +39,10 @@ void note_menus(int window, int document) {
         mx_menu_item_add(window, edit, "Copy       Ctrl+C", NOTE_COPY, 'c');
         mx_menu_item_add(window, edit, "Paste      Ctrl+V", NOTE_PASTE, 'v');
         mx_menu_item_add(window, edit, "Select All Ctrl+A", NOTE_SELECT_ALL, 'a');
+        mx_menu_item_add(window, edit, "Find...    Ctrl+F", NOTE_FIND, 'f');
+        mx_menu_item_add(window, edit, "Find Next  Ctrl+G", NOTE_FIND_NEXT, 'g');
+        mx_menu_item_add(window, edit, "Replace... Ctrl+H", NOTE_REPLACE, 'h');
+        mx_menu_item_add(window, edit, "Replace All...", NOTE_REPLACE_ALL, 0);
 
         int view = mx_menu_add(window, "View");
         mx_menu_item_add(window, view, "Zoom In    Ctrl++", NOTE_ZOOM_IN, '+');
@@ -157,6 +162,8 @@ void note_document_action(int window, int action) {
             mx_textview_edit(window, document->view, action - NOTE_CUT + MX_TEXT_CUT);
         } else if (action == NOTE_ZOOM_IN || action == NOTE_ZOOM_OUT) {
             mx_textview_adjust_font_size(window, document->view, action == NOTE_ZOOM_IN ? 1 : -1);
+        } else if (action >= NOTE_FIND && action <= NOTE_REPLACE_ALL) {
+            mx_textview_search(window, document->view, action - NOTE_FIND + MX_TEXT_FIND);
         }
         return;
     }

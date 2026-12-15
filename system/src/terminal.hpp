@@ -79,6 +79,9 @@ public:
   bool adjustFontSize(int delta);
   bool setFontSize(int size);
   int getFontSize() const { return font_size_; }
+#ifdef MASTERX_LSC
+  void runScript(const std::filesystem::path &path);
+#endif
 
   // Background shader effects
   enum class TermEffect : int {
@@ -339,7 +342,7 @@ private:
   std::vector<std::pair<std::string, std::string>> importedModules;
   std::thread evaluationThread;
   struct LsCEvaluation {
-    enum class Kind { source, shell };
+    enum class Kind { source, shell, script };
     std::string source;
     Kind kind;
   };

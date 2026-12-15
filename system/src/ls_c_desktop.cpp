@@ -54,6 +54,9 @@ public:
       keys.clear();
       keys.push_back(keyReset);
     }
+    if (isDraw() && textView && textView->editor.hasTextPrompt() &&
+        (event.type == SDL_TEXTINPUT || event.type == SDL_KEYDOWN))
+      return textView->event(app, event);
     if (isDraw() && event.type == SDL_KEYDOWN) {
       const auto modifiers = mx::eventKeyModifiers(event);
       auto key = mx::eventKey(event);
@@ -389,7 +392,6 @@ void LsCDesktop::launch(const std::filesystem::path &program,
                 args.at(0).string(), workingDirectory, run->interrupted, [](std::string_view) {}))};
           }));
           script.submit("int cstd_shell(const char *command);");
-          loadStandardIO(script);
         });
         if (status != 0 && !run->interrupted)
           run->error = filename + ": script exited with status " + std::to_string(status);
@@ -580,6 +582,22 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         desktop.system_bar->activateDimension(id - 1);
         return 1;
       });
+  interpreter.register_function("mx_terminal_run", NativeCallback(
+      [this, currentRun, &workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const auto filename = args.at(0).string();
+        if (filename.empty())
+          return int64_t{0};
+        const auto path = std::filesystem::absolute(scriptPath(workingDirectory, filename));
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error))
+          return int64_t{0};
+        const int result = submit(Command([path](mxApp &, Dimension &desktop) {
+          desktop.queueTerminalScript(path);
+          return 1;
+        }), currentRun());
+        return static_cast<int64_t>(result);
+      }));
+  interpreter.submit("int mx_terminal_run(const char *path);");
   bindCommand("mx_window_create", "int dimension, const char *title, int x, int y, int width, int height",
       +[](LsCDesktop &api, mxApp &app, Dimension &desktop, int id, std::string title,
           int x, int y, int width, int height) {
@@ -663,7 +681,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           std::string label, int action, int shortcut) {
         auto &window = getWindow(desktop, id);
         if (menu <= 1 || static_cast<size_t>(menu) > window.menu.menu.size() || label.empty() ||
-            action <= 0 || (shortcut != 0 && shortcut != '+' && shortcut != '-' &&
+            action <= 0 || (shortcut != 0 && shortcut != '+' && shortcut != '-' && shortcut != '/' &&
                             (shortcut < 'a' || shortcut > 'z')))
           throw std::runtime_error("Invalid MasterX menu item, action, or Ctrl shortcut");
         if (shortcut && window.shortcuts.contains(shortcut))
@@ -740,11 +758,12 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         return static_cast<int64_t>(count);
       }));
   interpreter.submit("int mx_textview_get_text(int window, int view, char *text, int capacity);");
-  interpreter.submit("enum { MX_TEXT_CUT = 1, MX_TEXT_COPY = 2, MX_TEXT_PASTE = 3, MX_TEXT_SELECT_ALL = 4 };");
+  interpreter.submit("enum { MX_TEXT_CUT = 1, MX_TEXT_COPY, MX_TEXT_PASTE, MX_TEXT_SELECT_ALL,"
+                     " MX_TEXT_TOGGLE_COMMENT };");
   bindCommand("mx_textview_edit", "int window, int view, int action",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int action) {
         if (action < static_cast<int>(TextEditAction::cut) ||
-            action > static_cast<int>(TextEditAction::selectAll))
+            action > static_cast<int>(TextEditAction::toggleComment))
           throw std::runtime_error("Invalid MasterX text edit action");
         getTextView(getWindow(desktop, id), control).editor.edit(static_cast<TextEditAction>(action));
         return 1;
@@ -753,6 +772,21 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, int control, int delta) {
         auto &textView = getTextView(getWindow(desktop, id), control);
         return textView.adjustFontSize(app, delta) ? 1 : 0;
+      });
+  bindCommand("mx_textview_set_source_mode", "int window, int view, int enabled",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int enabled) {
+        getTextView(getWindow(desktop, id), control).editor.setSourceMode(enabled != 0);
+        return 1;
+      });
+  interpreter.submit("enum { MX_TEXT_FIND = 1, MX_TEXT_FIND_NEXT, MX_TEXT_REPLACE, MX_TEXT_REPLACE_ALL,"
+                     " MX_TEXT_GOTO_LINE };");
+  bindCommand("mx_textview_search", "int window, int view, int action",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int action) {
+        if (action < static_cast<int>(TextSearchAction::find) ||
+            action > static_cast<int>(TextSearchAction::goToLine))
+          throw std::runtime_error("Invalid MasterX text search action");
+        getTextView(getWindow(desktop, id), control).editor.search(static_cast<TextSearchAction>(action));
+        return 1;
       });
   const auto bindFile = [this, &interpreter, currentRun, &workingDirectory](
                             const char *name, bool save) {
