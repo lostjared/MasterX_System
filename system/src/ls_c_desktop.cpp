@@ -377,27 +377,60 @@ void LsCDesktop::Run::wait(int milliseconds) {
 
 LsCDesktop::~LsCDesktop() { shutdown(); }
 
-void LsCDesktop::joinWorker(std::thread &worker) {
+void LsCDesktop::joinWorker(std::thread &worker, const std::atomic<bool> &finished) {
   if (!worker.joinable())
     return;
 #ifdef _WIN32
   // A native graphics call can send a synchronous message to the desktop
   // thread. Service those messages while waiting for the script to unwind.
+  (void)finished;
   HANDLE handle = worker.native_handle();
   while (MsgWaitForMultipleObjectsEx(1, &handle, INFINITE, QS_SENDMESSAGE,
                                      MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 + 1) {
     MSG message;
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
   }
+#else
+  // A cancelled script can still be inside a graphics call or closing its window.
+  while (!finished) {
+    processGraphicsCalls();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 #endif
   worker.join();
 }
+
+#ifndef _WIN32
+void LsCDesktop::runGraphicsCall(std::function<void()> call) {
+  if (SDL_IsMainThread()) {
+    call();
+    return;
+  }
+  std::packaged_task<void()> task(std::move(call));
+  auto result = task.get_future();
+  {
+    std::lock_guard lock(graphicsMutex);
+    graphicsCalls.push_back(std::move(task));
+  }
+  result.get();
+}
+
+void LsCDesktop::processGraphicsCalls() {
+  std::deque<std::packaged_task<void()>> pending;
+  {
+    std::lock_guard lock(graphicsMutex);
+    pending.swap(graphicsCalls);
+  }
+  for (auto &call : pending)
+    call();
+}
+#endif
 
 void LsCDesktop::shutdown() {
   for (const auto &run : runs)
     run->cancel();
   for (const auto &run : runs)
-    joinWorker(run->worker);
+    joinWorker(run->worker, run->finished);
   runs.clear();
   std::lock_guard lock(mutex);
   commands.clear();
@@ -433,7 +466,7 @@ void LsCDesktop::launch(const std::filesystem::path &program,
                 args.at(0).string(), workingDirectory, run->interrupted, [](std::string_view) {}))};
           }));
           script.submit("int cstd_shell(const char *command);");
-        });
+        }, nullptr, [run] { return run; });
         if (status != 0 && !run->interrupted)
           run->error = filename + ": script exited with status " + std::to_string(status);
       } catch (const std::exception &error) {
@@ -481,6 +514,9 @@ bool LsCDesktop::closeRunningDimension(DimensionContainer &dimension, int index)
 }
 
 void LsCDesktop::process(mxApp &app, Dimension &desktop) {
+#ifndef _WIN32
+  processGraphicsCalls();
+#endif
   std::deque<PendingCommand> pending;
   {
     std::lock_guard lock(mutex);

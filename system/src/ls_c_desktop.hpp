@@ -45,7 +45,10 @@ public:
 
   ~LsCDesktop();
   void shutdown();
-  static void joinWorker(std::thread &worker);
+  void joinWorker(std::thread &worker, const std::atomic<bool> &finished);
+#ifndef _WIN32
+  void runGraphicsCall(std::function<void()> call);
+#endif
   std::shared_ptr<Run> beginTerminalRun(std::function<void()> interrupt);
   void launch(const std::filesystem::path &program, const std::filesystem::path &directory);
   bool interruptTerminalDimension(int dimension);
@@ -54,10 +57,11 @@ public:
             CurrentRun currentRun);
   void process(mxApp &app, Dimension &desktop);
 
-  static int runFile(const std::vector<std::string> &arguments,
+  int runFile(const std::vector<std::string> &arguments,
                      const std::filesystem::path &directory,
                      const std::function<void(Interpreter &)> &configure,
-                     const std::vector<std::pair<std::string, std::string>> *inheritedModules = nullptr);
+                     const std::vector<std::pair<std::string, std::string>> *inheritedModules = nullptr,
+                     CurrentRun currentRun = {});
   struct SyntaxDiagnostic {
     std::string message;
     size_t line;
@@ -82,6 +86,11 @@ private:
   std::vector<std::shared_ptr<Run>> runs;
   std::mutex mutex;
   std::deque<PendingCommand> commands;
+#ifndef _WIN32
+  void processGraphicsCalls();
+  std::mutex graphicsMutex;
+  std::deque<std::packaged_task<void()>> graphicsCalls;
+#endif
   int nextWindowId = 1;
 };
 
