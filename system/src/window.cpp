@@ -1,5 +1,7 @@
 #include "window.hpp"
 #include "matrix.hpp"
+#include <charconv>
+#include <string_view>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -10,6 +12,16 @@
 #endif
 
 namespace mx {
+
+namespace {
+
+bool parseDimension(std::string_view text, int &dimension) {
+  const auto end = text.data() + text.size();
+  const auto result = std::from_chars(text.data(), end, dimension);
+  return result.ec == std::errc{} && result.ptr == end && dimension > 0;
+}
+
+} // namespace
 
 #ifdef _WIN32
 namespace {
@@ -66,9 +78,29 @@ void mxApp::resize(int w, int h) {
   }
 }
 
-bool mxApp::init(const std::string &name, int w, int h) {
+bool mxApp::init(const std::string &name, int w, int h,
+                 bool use_config_resolution) {
 
   config.loadFile(getPath("mx.cfg"));
+  if (use_config_resolution) {
+    const auto resolution = config.valueOr("desktop", "resolution");
+    if (!resolution.empty()) {
+      const std::string_view size = resolution;
+      const auto separator = size.find('x');
+      int width = 0, height = 0;
+      if (separator != std::string_view::npos &&
+          parseDimension(size.substr(0, separator), width) &&
+          parseDimension(size.substr(separator + 1), height)) {
+        w = width;
+        h = height;
+        mx::system_out << "MasterX System: setting resolution from mx.cfg: "
+                       << resolution << '\n';
+      } else {
+        mx::system_err << "MasterX System: Invalid [desktop] resolution in mx.cfg: "
+                       << resolution << ". Use WIDTHxHEIGHT.\n";
+      }
+    }
+  }
   version = config.itemAtKey("app", "version").value;
   system_font = config.itemAtKey("fonts", "system").value;
   term_font = config.itemAtKey("fonts", "term").value;

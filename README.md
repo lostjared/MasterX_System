@@ -22,8 +22,6 @@ MXVM is intended to replace the original ETL (Easy Toy Language). It includes a 
 
 ## Linux build
 
-*Note: On Wayland run it with this command for now: SDL_VIDEODRIVER=x11 ./MasterX
-
 The native desktop uses SDL 3.2 or newer, SDL3_ttf 3.2 or newer, OpenGL ES 2,
 and libpng. Build with CMake, Ninja and a recent C++ compiler. The ls-C SDK
 requires C++23, libffi, and PCRE2. On Arch, install the desktop dependencies
@@ -170,6 +168,18 @@ the SDK's `share/ls-c/examples` folder if available, then the sibling
 examples directory. Run a graphics example from mXTerm with
 `sh cd /d C:\acmx\masterx\examples\graphics`, then `using graphics;` and
 `run("tetris.c");`.
+
+#### Desktop resolution
+
+Set the startup window size in the `[desktop]` section of `assets/mx.cfg`.
+
+```ini
+[desktop]
+resolution=1920x1080
+```
+
+MasterX defaults to `1280x720` if the setting is missing or invalid.
+Use `-r 1280x720` or `--resolution 1280x720` to override the setting for one launch.
 
 #### Dashboard launchers
 
