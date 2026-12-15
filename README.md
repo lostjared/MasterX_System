@@ -4,36 +4,7 @@
 
 <img width="2560" height="1440" alt="Screenshot From 2026-05-07 21-06-44" src="https://github.com/user-attachments/assets/8e62d7f4-8930-403d-8ca5-40d9574ef1eb" />
 
-
-
-MasterX System is an application prototype featuring a custom-built compiler designed for Linux/macOS for ETL (deprecated) , accompanied by a virtual playground for testing and exploration. This project is a personal endeavor in its early stages, aimed at enhancing my learning through practical application. 
-For a demonstration of the WebAssembly version, which runs MXCMD as the shell and serves as a demo, please visit https://lostsidedead.biz/MasterX
-
-Video Walkthrough for compiling this program: https://youtu.be/z5zznskYwns
-
-MXVM is meant as a replacement for the old ETL (Easy Toy Language) it contains a full virtual machine/script bytecode and pascal frontend/backend compiler I have left the ETL source code in the project just incase you want to see my first attempt at writing the compiler for this application.
-
-The Dependencies are:
-
-SDL3/OpenGL ES2
-
-SDL3_ttf
-
-libpng
-
-zlib
-
-on Arch install required dependencies:
-
-sudo pacman -S base-devel make cmake git gdb sdl3 sdl3_ttf zlib libpng libglvnd
-
-or run
-
-```bash
-
-./system/compile-arch.sh
-
-```
+MsterX System is an experimental desktop and software development environment built in modern C++. It combines a graphical windowing system, terminal, embedded ls-C interpreter, custom virtual machine, and integrated development environment. Users can write, edit, and execute programs directly within MasterX, using its scripting API to create graphical applications, games, and interactive demonstrations.XVM is meant as a replacement for the old ETL (Easy Toy Language) it contains a full virtual machine/script bytecode and pascal frontend/backend compiler I have left the ETL source code in the project just incase you want to see my first attempt at writing the compiler for this application.
 
 ## Linux build
 
