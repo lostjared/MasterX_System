@@ -37,6 +37,31 @@ public:
     if (actions.size() < 128)
       actions.push_back(action);
   }
+  MenuItems &menuItems(int handle) {
+    if (const auto submenu = submenus.find(handle); submenu != submenus.end()) {
+      const auto &path = submenu->second;
+      auto *items = &menu.menu[path.front()].items;
+      for (size_t depth = 1; depth < path.size(); ++depth)
+        items = &(*items)[path[depth]].children;
+      return *items;
+    }
+    if (handle <= 1 || static_cast<size_t>(handle) > menu.menu.size())
+      throw std::runtime_error("Invalid MasterX menu handle");
+    return menu.menu[handle - 1].items;
+  }
+  int addSubmenu(int parent, const std::string &label) {
+    auto &items = menuItems(parent);
+    const int handle = std::numeric_limits<int>::max() - static_cast<int>(submenus.size());
+    if (static_cast<size_t>(handle) <= menu.menu.size())
+      throw std::runtime_error("MasterX menu handles exhausted");
+    const auto ancestor = submenus.find(parent);
+    auto path = ancestor == submenus.end() ? std::vector<size_t>{static_cast<size_t>(parent - 1)}
+                                          : ancestor->second;
+    const auto item = Menu::addItem(items, -1, create_menu_item(label, nullptr));
+    path.push_back(static_cast<size_t>(item));
+    submenus.emplace(handle, std::move(path));
+    return handle;
+  }
   bool interceptClose() override {
     if (!interceptingClose)
       return false;
@@ -95,6 +120,10 @@ public:
   ScriptTextView *textView = nullptr;
   bool interceptingClose = false;
   bool hadFocus = false;
+
+private:
+  // Item indices stay valid when appending siblings reallocates the item vectors.
+  std::map<int, std::vector<size_t>> submenus;
 };
 
 class ScriptButton final : public Button {
@@ -676,11 +705,17 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           throw std::runtime_error("A MasterX menu needs a label");
         return getWindow(desktop, id).menu.addHeader(create_header(label)) + 1;
       });
+  bindCommand("mx_menu_submenu_add", "int window, int parent, const char *label",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int parent, std::string label) {
+        if (label.empty())
+          throw std::runtime_error("A MasterX submenu needs a label");
+        return getWindow(desktop, id).addSubmenu(parent, label);
+      });
   bindCommand("mx_menu_item_add", "int window, int menu, const char *label, int action, int shortcut",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int menu,
           std::string label, int action, int shortcut) {
         auto &window = getWindow(desktop, id);
-        if (menu <= 1 || static_cast<size_t>(menu) > window.menu.menu.size() || label.empty() ||
+        if (label.empty() ||
             action <= 0 || (shortcut != 0 && shortcut != '+' && shortcut != '-' && shortcut != '/' &&
                             (shortcut < 'a' || shortcut > 'z')))
           throw std::runtime_error("Invalid MasterX menu item, action, or Ctrl shortcut");
@@ -690,7 +725,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           static_cast<ScriptWindow *>(target)->postAction(action);
           return true;
         });
-        const int itemId = window.menu.addItem(menu - 1, -1, item) + 1;
+        const int itemId = Menu::addItem(window.menuItems(menu), -1, item) + 1;
         if (shortcut)
           window.shortcuts.emplace(shortcut, action);
         return itemId;

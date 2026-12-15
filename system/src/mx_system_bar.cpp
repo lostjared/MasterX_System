@@ -159,7 +159,14 @@ SDL_Rect SystemBar::minimizedMenuBounds(const Layout &layout) const {
     if (button.dimension == cur_dim) {
       const auto *dimension = static_cast<DimensionContainer *>((*dimensions)[cur_dim].get());
       const int height = static_cast<int>(dimension->mini_win.size()) * 30 + 4;
-      return {button.bounds.x, layout.bar.y - height - 5, button.bounds.w, height};
+      int width = std::max(button.bounds.w, kMinimumMenuWidth);
+      for (const auto *window : dimension->mini_win) {
+        int textWidth = 0;
+        mx::textSize(font, window->title.c_str(), &textWidth, nullptr);
+        width = std::max(width, textWidth + 36);
+      }
+      width = std::min(width, layout.bar.w);
+      return {std::min(button.bounds.x, layout.bar.w - width), layout.bar.y - height - 5, width, height};
     }
   }
   return {};
@@ -521,6 +528,7 @@ void SystemBar::forgetWallpaperTransitions(SDL_Texture *texture) {
 
 void SystemBar::addLaunchItem(std::string label, std::function<void(mxApp &)> launch) {
   menu->entries.insert(menu->entries.end() - 1, {std::move(label), std::move(launch)});
+  menu->labelWidth = -1;
 }
 
 MenuBar::MenuBar(mxApp &app) : currentY{app.height} {
@@ -534,7 +542,15 @@ MenuBar::MenuBar(mxApp &app) : currentY{app.height} {
 MenuBar::~MenuBar() { TTF_CloseFont(font); }
 
 SDL_Rect MenuBar::bounds(const mxApp &app) const {
-  const int width = std::min(app.width, std::clamp(app.width / 6, 180, 280) + menuStripe);
+  if (labelWidth < 0) {
+    labelWidth = 0;
+    for (const auto &entry : entries) {
+      int width = 0;
+      mx::textSize(font, entry.label.c_str(), &width, nullptr);
+      labelWidth = std::max(labelWidth, width);
+    }
+  }
+  const int width = std::min(app.width, std::max(kMinimumMenuWidth, labelWidth + 4 * menuPadding + menuStripe));
   const int preferredHeight = 2 * menuPadding + static_cast<int>(entries.size()) * menuRowHeight - menuItemGap;
   const int height = std::min(preferredHeight, std::max(0, app.height - kTaskbarHeight));
   return {app.width - width, currentY, width, height};

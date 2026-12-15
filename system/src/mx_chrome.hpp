@@ -5,6 +5,7 @@
 namespace mx {
 
 inline constexpr int kMenuBarHeight = 30;
+inline constexpr int kMinimumMenuWidth = 220;
 inline constexpr int kTaskbarHeight = 50;
 
 inline void drawBevel(SDL_Renderer *renderer, const SDL_Rect &rect,

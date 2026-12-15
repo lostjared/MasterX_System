@@ -28,6 +28,7 @@ private:
   int visibleRows(const SDL_Rect &panel) const;
   int firstVisible(const SDL_Rect &panel) const;
   std::vector<Entry> entries;
+  mutable int labelWidth = -1;
   int offset = 0;
   TTF_Font *font = 0;
 };

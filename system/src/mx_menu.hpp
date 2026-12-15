@@ -15,10 +15,13 @@ template <typename F> struct Menu_Item {
   bool enabled = false;
   bool underline = false;
   int icon = -1;
+  std::vector<Menu_Item<F>> children;
   Menu_Item()
       : text{}, callback{nullptr}, visible{false}, enabled{true}, icon{-1} {}
   ~Menu_Item() {}
 };
+
+using MenuItems = std::vector<Menu_Item<menuCallback>>;
 
 struct Menu_Header {
   std::string text;
@@ -31,7 +34,7 @@ struct Menu_Header {
   bool underline = false;
   Menu_Header();
   ~Menu_Header();
-  std::vector<Menu_Item<menuCallback>> items;
+  MenuItems items;
 };
 
 Menu_Header create_header(const std::string &text);
@@ -54,11 +57,36 @@ public:
   virtual void setWindowPos(int w, int h) override;
   Menu_ID addHeader(const Menu_Header &h);
   Menu_ID addItem(Menu_ID header, int ico, const Menu_Item<menuCallback> &i);
+  static Menu_ID addItem(MenuItems &items, int ico, const Menu_Item<menuCallback> &i);
   Window *win;
   bool underline = false, menu_active = false;
   void hide();
   std::vector<SDL_Texture *> icons;
   int addIcon(SDL_Texture *tex);
+
+private:
+  struct Level {
+    int selected = -1;
+    int firstItem = 0;
+  };
+  struct Panel {
+    MenuItems *items;
+    SDL_Rect bounds;
+    SDL_Rect scrollUp;
+    SDL_Rect scrollDown;
+    int itemCount;
+    int textInset;
+    int arrowInset;
+    bool opensLeft;
+  };
+
+  std::vector<Level> levels;
+  std::unique_ptr<SDL_Cursor, decltype(&SDL_FreeCursor)> handCursor{nullptr, SDL_FreeCursor};
+  void open(Menu_Header &header);
+  void selectItem(size_t depth, int item);
+  std::vector<Panel> layoutPanels(mxApp &app);
+  void drawPanels(mxApp &app);
+  void showHand();
 };
 
 } // namespace mx

@@ -1,8 +1,55 @@
 #include "mx_menu.hpp"
 #include "mx_chrome.hpp"
 #include "mx_window.hpp"
+#include <algorithm>
 
 namespace mx {
+namespace {
+
+constexpr int itemPadding = 8;
+constexpr int iconSize = 20;
+constexpr int iconGap = 6;
+constexpr int arrowSpace = 18;
+constexpr SDL_Color hoverBackground{28, 79, 153, 255};
+
+SDL_Color menuInk(bool enabled, bool hovered) {
+  if (hovered)
+    return {255, 255, 255, 255};
+  return enabled ? SDL_Color{20, 20, 20, 255} : SDL_Color{120, 120, 120, 255};
+}
+
+void fill(mxApp &app, const SDL_Rect &rect, SDL_Color color) {
+  SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, color.a);
+  SDL_RenderFillRect(app.ren, &rect);
+}
+
+void drawMenuText(mxApp &app, const char *label, SDL_Color ink, const SDL_Rect &area) {
+  if (area.w <= 0 || area.h <= 0)
+    return;
+  const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>
+      surface(mx::blendedText(app.font, label, ink), SDL_FreeSurface);
+  if (!surface)
+    return;
+  const std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>
+      texture(SDL_CreateTextureFromSurface(app.ren, surface.get()), SDL_DestroyTexture);
+  if (!texture)
+    return;
+  const int width = std::min(surface->w, area.w);
+  const int height = std::min(surface->h, area.h);
+  const SDL_Rect source{0, 0, width, height};
+  const SDL_Rect destination{area.x, area.y + (area.h - height) / 2, width, height};
+  SDL_RenderCopy(app.ren, texture.get(), &source, &destination);
+}
+
+void drawChevron(mxApp &app, int x, int y, int dx, int dy, SDL_Color ink) {
+  const SDL_Point tip{x + dx * 2, y + dy * 2};
+  const SDL_Point base{x - dx * 2, y - dy * 2};
+  SDL_SetRenderDrawColor(app.ren, ink.r, ink.g, ink.b, ink.a);
+  SDL_RenderDrawLine(app.ren, base.x + dy * 4, base.y - dx * 4, tip.x, tip.y);
+  SDL_RenderDrawLine(app.ren, base.x - dy * 4, base.y + dx * 4, tip.x, tip.y);
+}
+
+} // namespace
 
 Menu_Header create_header(const std::string &text) {
   Menu_Header header;
@@ -47,229 +94,317 @@ Menu::Menu(mxApp &app, Window *w) : win{w} {
 }
 int Menu::addIcon(SDL_Texture *tex) {
   icons.push_back(tex);
-  return icons.size() - 1;
+  return static_cast<int>(icons.size()) - 1;
 }
 
 void Menu::hide() {
   menu_active = false;
-  for (auto &i : menu) {
-    i.visible = false;
-    for (auto &mi : i.items) {
-      mi.underline = false;
+  levels.clear();
+  for (auto &header : menu) {
+    header.visible = false;
+    header.underline = false;
+  }
+}
+
+void Menu::open(Menu_Header &header) {
+  if (header.visible)
+    return;
+  hide();
+  header.visible = true;
+  menu_active = true;
+}
+
+void Menu::selectItem(size_t depth, int item) {
+  if (levels[depth].selected != item) {
+    levels.resize(depth + 1);
+    levels[depth].selected = item;
+  }
+}
+
+void Menu::showHand() {
+  if (!handCursor)
+    handCursor.reset(SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND));
+  if (handCursor)
+    SDL_SetCursor(handCursor.get());
+  cursor_shown = true;
+  cursor_handled = true;
+}
+
+std::vector<Menu::Panel> Menu::layoutPanels(mxApp &app) {
+  std::vector<Panel> panels;
+  auto header = std::find_if(menu.begin(), menu.end(), [](const auto &entry) {
+    return entry.visible && entry.enabled && !entry.is_messagebox;
+  });
+  const int bottom = app.height - kTaskbarHeight;
+  const int available = bottom - kMenuBarHeight;
+  if (header == menu.end() || app.width <= 2 || available <= 2)
+    return panels;
+
+  const auto style = TTF_GetFontStyle(app.font);
+  TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
+  const int rowHeight = std::max(30, mx::fontHeight(app.font) + 8);
+  auto *items = &header->items;
+  SDL_Rect anchor = header->text_rect;
+  bool opensLeft = false;
+  while (!items->empty()) {
+    const size_t depth = panels.size();
+    if (levels.size() <= depth)
+      levels.emplace_back();
+    auto &level = levels[depth];
+    int labelWidth = 0;
+    bool hasIcons = false, hasChildren = false;
+    for (auto &item : *items) {
+      int width = 0;
+      mx::textSize(app.font, item.text.c_str(), &width, nullptr);
+      labelWidth = std::max(labelWidth, width);
+      hasIcons |= item.icon >= 0;
+      hasChildren |= !item.children.empty();
+      item.item_rect = {};
+    }
+    const int textInset = itemPadding + (hasIcons ? iconSize + iconGap : 0);
+    const int arrowInset = itemPadding + (hasChildren ? arrowSpace : 0);
+    const int width = std::min(app.width, std::max(kMinimumMenuWidth, 2 + textInset + labelWidth + arrowInset));
+    const int count = static_cast<int>(items->size());
+    const int rowsWithoutArrows = (available - 2) / rowHeight;
+    const int scrollHeight = count > rowsWithoutArrows && available >= rowHeight + 26 ? 12 : 0;
+    const int rows = std::min(count, (available - 2 - 2 * scrollHeight) / rowHeight);
+    if (rows <= 0)
+      break;
+    const int height = 2 + 2 * scrollHeight + rows * rowHeight;
+    level.firstItem = std::clamp(level.firstItem, 0, count - rows);
+    const int first = level.firstItem;
+    int x = anchor.x - 5;
+    int y = kMenuBarHeight;
+    if (!panels.empty()) {
+      const auto &parent = panels.back().bounds;
+      const int right = parent.x + parent.w;
+      const bool fitsLeft = parent.x >= width;
+      const bool fitsRight = app.width - right >= width;
+      opensLeft = fitsLeft ? opensLeft || !fitsRight : !fitsRight && parent.x > app.width - right;
+      x = opensLeft ? parent.x - width : right;
+      y = std::clamp(anchor.y - 1, kMenuBarHeight, bottom - height);
+    }
+    const SDL_Rect bounds{std::clamp(x, 0, app.width - width), y, width, height};
+    const SDL_Rect up{bounds.x + 1, y + 1, width - 2, scrollHeight};
+    const SDL_Rect down{bounds.x + 1, y + height - 1 - scrollHeight, width - 2, scrollHeight};
+    for (int row = 0; row < rows; ++row)
+      (*items)[first + row].item_rect = {bounds.x + 1, y + 1 + scrollHeight + row * rowHeight,
+                                        width - 2, rowHeight};
+    panels.push_back({items, bounds, up, down, rows, textInset, arrowInset, opensLeft});
+
+    if (level.selected < first || level.selected >= first + rows)
+      break;
+    auto &selected = (*items)[level.selected];
+    if (!selected.enabled)
+      break;
+    anchor = selected.item_rect;
+    items = &selected.children;
+  }
+  levels.resize(panels.size());
+  TTF_SetFontStyle(app.font, style);
+  return panels;
+}
+
+void Menu::drawPanels(mxApp &app) {
+  const auto panels = layoutPanels(app);
+  for (size_t depth = 0; depth < panels.size(); ++depth) {
+    const auto &panel = panels[depth];
+    const auto &level = levels[depth];
+    fill(app, panel.bounds, {236, 236, 236, 255});
+    drawBevel(app.ren, panel.bounds, {255, 255, 255, 255}, {120, 120, 120, 255});
+    if (panel.scrollUp.h > 0) {
+      const int center = panel.bounds.x + panel.bounds.w / 2;
+      const SDL_Color active{30, 30, 30, 255}, disabled{145, 145, 145, 255};
+      drawChevron(app, center, panel.scrollUp.y + panel.scrollUp.h / 2, 0, -1,
+                  level.firstItem > 0 ? active : disabled);
+      drawChevron(app, center, panel.scrollDown.y + panel.scrollDown.h / 2, 0, 1,
+                  level.firstItem + panel.itemCount < static_cast<int>(panel.items->size()) ? active : disabled);
+    }
+    for (int index = level.firstItem; index < level.firstItem + panel.itemCount; ++index) {
+      const auto &item = (*panel.items)[index];
+      const auto &row = item.item_rect;
+      const bool hovered = index == level.selected && item.enabled;
+      if (hovered)
+        fill(app, row, hoverBackground);
+      const auto ink = menuInk(item.enabled, hovered);
+      drawMenuText(app, item.text.c_str(), ink,
+                   {row.x + panel.textInset, row.y, row.w - panel.textInset - panel.arrowInset, row.h});
+      if (item.icon >= 0 && static_cast<size_t>(item.icon) < icons.size() &&
+          icons[item.icon] && row.w >= iconSize + 2 * itemPadding) {
+        const SDL_Rect icon{row.x + itemPadding, row.y + (row.h - iconSize) / 2, iconSize, iconSize};
+        SDL_RenderCopy(app.ren, icons[item.icon], nullptr, &icon);
+      }
+      if (!item.children.empty() && row.w >= arrowSpace + itemPadding) {
+        const bool childOpensLeft = hovered && depth + 1 < panels.size() ? panels[depth + 1].opensLeft
+                                                                      : panel.opensLeft;
+        drawChevron(app, row.x + row.w - itemPadding - arrowSpace / 2, row.y + row.h / 2,
+                    childOpensLeft ? -1 : 1, 0, ink);
+      }
     }
   }
 }
 
 void Menu::draw(mxApp &app) {
+  const auto style = TTF_GetFontStyle(app.font);
   TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
-  SDL_Rect rc = {0, 0, app.width, kMenuBarHeight};
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-  SDL_SetRenderDrawColor(app.ren, 200, 200, 200, 200);
-  SDL_RenderFillRect(app.ren, &rc);
+  fill(app, {0, 0, app.width, kMenuBarHeight}, {200, 200, 200, 200});
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
-  SDL_Rect rci = {10, 5, 20, 20};
-  SDL_RenderCopy(app.ren, win && win->icon ? win->icon : app.icon, nullptr,
-                 &rci);
-  int padding = 25;
-  int x = 15 + padding;
+  const SDL_Rect icon{10, 5, 20, 20};
+  SDL_RenderCopy(app.ren, win && win->icon ? win->icon : app.icon, nullptr, &icon);
+  int x = 40;
   for (auto &header : menu) {
-    // Hovered (or open) headers render in blue+underlined,
-    // matching the dropdown item hover style. Open headers stay
-    // highlighted while their menu is shown.
-    bool hovered = header.underline || header.visible;
-    if (hovered) {
-      TTF_SetFontStyle(app.font, TTF_STYLE_UNDERLINE | TTF_STYLE_BOLD);
-    } else {
-      TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
+    if (header.is_messagebox) {
+      header.header_rect = header.text_rect = {};
+      continue;
     }
-    SDL_Color hcol =
-        hovered ? SDL_Color{0, 0, 255, 255} : SDL_Color{0, 0, 0, 255};
-    SDL_Surface *headerSurface = mx::blendedText(
-        app.font, header.window_menu && win ? win->title.c_str() : header.text.c_str(),
-        hcol);
-    SDL_Texture *headerTexture =
-        SDL_CreateTextureFromSurface(app.ren, headerSurface);
-    SDL_QueryTexture(headerTexture, NULL, NULL, &header.header_rect.w,
-                     &header.header_rect.h);
-    header.header_rect.x = x;
-    header.header_rect.y = (rc.h - header.header_rect.h) / 2;
-    if (header.is_messagebox == false) {
-      SDL_RenderCopy(app.ren, headerTexture, NULL, &header.header_rect);
-      header.text_rect = header.header_rect;
-    }
-    TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
-    SDL_FreeSurface(headerSurface);
-    SDL_DestroyTexture(headerTexture);
-    header.header_rect.x -= 5;
-    x += header.header_rect.w + padding;
-
-    if (header.visible) {
-      constexpr int rowHeight = 30;
-      const int panelWidth = std::min(175, app.width);
-      const SDL_Rect panel{std::clamp(header.header_rect.x, 0, app.width - panelWidth), rc.h,
-                           panelWidth, 2 + static_cast<int>(header.items.size()) * rowHeight};
-      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-      SDL_SetRenderDrawColor(app.ren, 200, 200, 200, 220);
-      SDL_RenderFillRect(app.ren, &panel);
-      drawBevel(app.ren, panel, {255, 255, 255, 255}, {120, 120, 120, 255});
-      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
-      int itemY = panel.y + 1;
-      for (auto &item : header.items) {
-        item.item_rect = {panel.x + 1, itemY, std::max(0, panel.w - 2), rowHeight};
-        SDL_Color col;
-        if (item.underline) {
-          TTF_SetFontStyle(app.font, TTF_STYLE_UNDERLINE | TTF_STYLE_BOLD);
-          cursor_shown = true;
-          col = {0, 0, 255, 255};
-        } else {
-          col = {0, 0, 0, 255};
-          TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
-        }
-
-        SDL_Surface *itemSurface =
-            mx::blendedText(app.font, item.text.c_str(), col);
-        SDL_Texture *itemTexture =
-            SDL_CreateTextureFromSurface(app.ren, itemSurface);
-        if (itemSurface && itemTexture && panel.w > 35) {
-          const int width = std::min(itemSurface->w, panel.w - 35);
-          const int height = std::min(itemSurface->h, rowHeight - 2);
-          const SDL_Rect source{0, 0, width, height};
-          const SDL_Rect text{panel.x + 30, itemY + (rowHeight - height) / 2, width, height};
-          SDL_RenderCopy(app.ren, itemTexture, &source, &text);
-        }
-        TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
-        SDL_FreeSurface(itemSurface);
-        SDL_DestroyTexture(itemTexture);
-        if (item.icon != -1 && panel.w >= 30) {
-          const SDL_Rect ico_rect{panel.x + 5, itemY + (rowHeight - 20) / 2, 20, 20};
-          SDL_RenderCopy(app.ren, icons[item.icon], nullptr, &ico_rect);
-        }
-
-        itemY += rowHeight;
-      }
-    }
+    const char *label = header.window_menu && win ? win->title.c_str() : header.text.c_str();
+    int width = 0;
+    mx::textSize(app.font, label, &width, nullptr);
+    header.text_rect = {x, 0, std::clamp(app.width - x, 0, width), kMenuBarHeight};
+    header.header_rect = {x - 5, 0, std::clamp(app.width - (x - 5), 0, width + 10), kMenuBarHeight};
+    const bool hovered = header.enabled && (header.underline || header.visible);
+    if (hovered)
+      fill(app, header.header_rect, hoverBackground);
+    drawMenuText(app, label, menuInk(header.enabled, hovered), header.text_rect);
+    x += width + 25;
   }
-  TTF_SetFontStyle(app.font, TTF_STYLE_NORMAL);
+
+  if (menu_active)
+    drawPanels(app);
+  TTF_SetFontStyle(app.font, style);
 }
 
 bool Menu::event(mxApp &app, SDL_Event &e) {
-  // Lazily-created hand cursor used for hovering over menu headers
-  // and visible drop-down items so the OS cursor reflects clickability.
-  static SDL_Cursor *menu_hand_cursor = nullptr;
-  if (e.type == SDL_MOUSEMOTION && menu_hand_cursor == nullptr) {
-    menu_hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+  if (mx::mouseLeftWindow(e)) {
+    for (auto &header : menu)
+      header.underline = false;
+    if (!levels.empty())
+      levels.back().selected = -1;
+    return false;
+  }
+  if (menu_active && e.type == SDL_KEYDOWN && mx::eventKey(e) == SDLK_ESCAPE) {
+    hide();
+    return true;
+  }
+#ifdef MASTERX_SDL3
+  if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+#else
+  if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+#endif
+    hide();
+
+  const bool moving = e.type == SDL_MOUSEMOTION;
+  const bool clicking = e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT;
+  const bool scrolling = e.type == SDL_MOUSEWHEEL && menu_active;
+  if (!moving && !clicking && !scrolling)
+    return false;
+
+  SDL_Point point{};
+  if (moving) {
+    point = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
+  } else if (clicking) {
+    point = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
+  } else {
+#ifdef MASTERX_SDL3
+    point = {static_cast<int>(e.wheel.mouse_x), static_cast<int>(e.wheel.mouse_y)};
+#else
+    mx::getMousePosition(&point.x, &point.y);
+#endif
   }
 
-  if (menu_active) {
-    if (e.type == SDL_MOUSEMOTION) {
-      SDL_Point p = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
-      bool over_menu = false;
-      for (auto &header : menu) {
-        if (SDL_PointInRect(&p, &header.text_rect)) {
-          for (auto &h : menu) {
-            h.visible = false;
-          }
-          header.visible = true;
-          over_menu = true;
+  Menu_Header *hoveredHeader = nullptr;
+  if (!scrolling) {
+    for (auto &header : menu) {
+      header.underline = header.enabled && !header.is_messagebox &&
+                         SDL_PointInRect(&point, &header.header_rect);
+      if (header.underline)
+        hoveredHeader = &header;
+    }
+  }
+  if (hoveredHeader) {
+    if (moving) {
+      if (menu_active)
+        open(*hoveredHeader);
+      showHand();
+      return menu_active;
+    }
+    if (hoveredHeader->visible)
+      hide();
+    else
+      open(*hoveredHeader);
+    return true;
+  }
+
+  if (!menu_active)
+    return false;
+
+  const auto panels = layoutPanels(app);
+  for (size_t depth = panels.size(); depth-- > 0;) {
+    const auto &panel = panels[depth];
+    if (!SDL_PointInRect(&point, &panel.bounds))
+      continue;
+
+    auto &level = levels[depth];
+    const int first = level.firstItem;
+    const int limit = static_cast<int>(panel.items->size()) - panel.itemCount;
+    int scroll = 0;
+    if (scrolling) {
+      const auto delta = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+      scroll = (delta < 0) - (delta > 0);
+    } else if (clicking) {
+      scroll = SDL_PointInRect(&point, &panel.scrollDown) - SDL_PointInRect(&point, &panel.scrollUp);
+    }
+    if (scroll != 0) {
+      level.firstItem = std::clamp(first + scroll, 0, limit);
+      selectItem(depth, -1);
+      return true;
+    }
+
+    if (!scrolling) {
+      for (int index = first; index < first + panel.itemCount; ++index) {
+        const auto &item = (*panel.items)[index];
+        if (!SDL_PointInRect(&point, &item.item_rect))
+          continue;
+        if (!item.enabled || (item.children.empty() && !item.callback)) {
+          selectItem(depth, -1);
+          return true;
         }
-        if (header.visible) {
-          for (auto &item : header.items) {
-            if (SDL_PointInRect(&p, &item.item_rect)) {
-              over_menu = true;
-              break;
-            }
-          }
+        selectItem(depth, index);
+        if (moving) {
+          showHand();
+        } else if (item.children.empty()) {
+          auto callback = item.callback;
+          hide();
+          callback(app, win, e);
         }
-      }
-      if (over_menu) {
-        if (menu_hand_cursor)
-          SDL_SetCursor(menu_hand_cursor);
-        cursor_shown = true;
-        cursor_handled = true;
         return true;
       }
     }
-
-    if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-      SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
-      bool clicked_outside = true;
-      for (auto &header : menu) {
-        if (header.visible && header.is_messagebox == false) {
-          for (auto &item : header.items) {
-            if (SDL_PointInRect(&p, &item.item_rect)) {
-              if (item.callback) {
-                if (item.callback(app, win, e)) {
-                  menu_active = false;
-                  hide();
-                  return true;
-                }
-              }
-            }
-          }
-        }
-        if (SDL_PointInRect(&p, &header.text_rect)) {
-          clicked_outside = false;
-        }
-      }
-      if (clicked_outside) {
-        menu_active = false;
-        hide();
-      }
-    }
+    // Crossing the panel border into a child keeps the current branch open.
+    return true;
   }
 
-  if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
-    for (auto &header : menu) {
-      if (SDL_PointInRect(&p, &header.text_rect)) {
-        menu_active = true;
-        for (auto &h : menu) {
-          h.visible = false;
-        }
-        header.visible = true;
-        return true;
-      }
-    }
-  }
-
-  if (e.type == SDL_MOUSEMOTION) {
-    SDL_Point p = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
-    bool over_header_or_item = false;
-    for (auto &header : menu) {
-      bool over_header = SDL_PointInRect(&p, &header.text_rect);
-      header.underline = over_header;
-      if (over_header)
-        over_header_or_item = true;
-      if (header.visible) {
-        for (auto &item : header.items) {
-          if (SDL_PointInRect(&p, &item.item_rect)) {
-            item.underline = true;
-            over_header_or_item = true;
-          } else {
-            item.underline = false;
-          }
-        }
-      }
-    }
-    if (over_header_or_item) {
-      if (menu_hand_cursor)
-        SDL_SetCursor(menu_hand_cursor);
-      cursor_shown = true;
-      cursor_handled = true;
-    }
-  }
+  if (clicking)
+    hide();
+  else if (moving && !levels.empty())
+    levels.back().selected = -1;
   return false;
 }
 
 Menu_ID Menu::addHeader(const Menu_Header &h) {
   menu.push_back(h);
-  return menu.size() - 1;
+  return static_cast<Menu_ID>(menu.size()) - 1;
 }
 
-Menu_ID Menu::addItem(int header, int id, const Menu_Item<menuCallback> &i) {
-  menu[header].items.push_back(i);
-  menu[header].items.back().icon = id;
-  return menu[header].items.size() - 1;
+Menu_ID Menu::addItem(int header, int icon, const Menu_Item<menuCallback> &item) {
+  return addItem(menu[header].items, icon, item);
+}
+
+Menu_ID Menu::addItem(MenuItems &items, int icon, const Menu_Item<menuCallback> &item) {
+  items.push_back(item);
+  items.back().icon = icon;
+  return static_cast<Menu_ID>(items.size()) - 1;
 }
 
 } // namespace mx

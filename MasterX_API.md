@@ -216,6 +216,7 @@ actions to the script so document state stays under ls-C control.
 
 ```c
 int mx_menu_add(int window, const char *label);
+int mx_menu_submenu_add(int window, int parent, const char *label);
 int mx_menu_item_add(int window, int menu, const char *label,
                      int action, int shortcut);
 int mx_window_intercept_close(int window, int enabled);
@@ -227,6 +228,9 @@ int mx_dimension_next_action(int dimension, int *window);
   The item call returns its menu item handle. Pass a lowercase letter such
   as `'s'` or one of `'+'`, `'-'`, and `'/'` for a Ctrl shortcut. Pass 0 for a menu-only action.
   `'+'` also accepts Ctrl+= and Ctrl+keypad plus. `'-'` accepts Ctrl+keypad minus.
+- `mx_menu_submenu_add` creates a submenu under a top-level menu or another
+  submenu. Pass the returned handle to `mx_menu_item_add` or to another
+  `mx_menu_submenu_add` call. Hover over or click the submenu label to open it.
 - `mx_window_intercept_close(window, 1)` turns the title-bar close button
   and the built-in window menu's Quit entry into `MX_ACTION_CLOSE`
   notifications. The script can save, discard, or cancel before it calls
@@ -238,6 +242,8 @@ int mx_dimension_next_action(int dimension, int *window);
 ```c
 int file = mx_menu_add(window, "File");
 mx_menu_item_add(window, file, "Save", 1, 's');
+int export_menu = mx_menu_submenu_add(window, file, "Export");
+mx_menu_item_add(window, export_menu, "Plain Text", 2, 0);
 int origin;
 int action = mx_dimension_next_action(dimension, &origin);
 if (action == 1 && origin == window)
@@ -385,9 +391,9 @@ run the focused source file. Run saves modified files and prompts for a
 filename for new files. Select **IDE** on the taskbar to return to your
 open source files.
 
-Choose **File > New Console Program** for a runnable `main` that prints to
-mXTerm, or **File > New MasterX Window** for a window with a button and an
-event loop. New files have syntax highlighting and automatic indentation.
+Choose **File > New from Template**, then **Console Program** for a runnable
+`main` that prints to mXTerm or **MasterX Window** for a window with a button
+and an event loop. New files have syntax highlighting and automatic indentation.
 Use **Edit > Toggle Line Comment** (Ctrl+/) on the current line or selection,
 and **View > Go to Line** (Ctrl+L) to jump to a line number.
 

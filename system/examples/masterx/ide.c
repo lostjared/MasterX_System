@@ -52,8 +52,9 @@ void ide_alert(const char *message) {
 void ide_menus(int window, int document) {
     int file = mx_menu_add(window, "File");
     mx_menu_item_add(window, file, "New        Ctrl+N", IDE_NEW, 'n');
-    mx_menu_item_add(window, file, "New Console Program", IDE_NEW_CONSOLE, 0);
-    mx_menu_item_add(window, file, "New MasterX Window", IDE_NEW_WINDOW, 0);
+    int templates = mx_menu_submenu_add(window, file, "New from Template");
+    mx_menu_item_add(window, templates, "Console Program", IDE_NEW_CONSOLE, 0);
+    mx_menu_item_add(window, templates, "MasterX Window", IDE_NEW_WINDOW, 0);
     mx_menu_item_add(window, file, "Open...    Ctrl+O", IDE_OPEN, 'o');
     if (document) {
         mx_menu_item_add(window, file, "Save       Ctrl+S", IDE_SAVE, 's');
