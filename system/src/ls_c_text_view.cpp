@@ -90,7 +90,7 @@ bool ScriptTextView::adjustFontSize(mxApp &app, int delta) {
   if (size == fontSize)
     return false;
 
-  auto *resizedFont = TTF_OpenFont(getPath(app.term_font).c_str(), size);
+  auto *resizedFont = mx::openFont(getPath(app.term_font).c_str(), size);
   if (!resizedFont)
     return false;
 

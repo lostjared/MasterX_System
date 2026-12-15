@@ -143,7 +143,7 @@ private:
 #endif
   std::string handleBackspaces(const std::string &str);
   std::string inputText;
-  int cursorPosition = 0;
+  size_t cursorPosition = 0;
   std::vector<std::string> outputLines;
   std::vector<std::vector<CharStyle>> outputLineColors;
   void renderText(mxApp &app, const std::string &text, int x, int y);
@@ -180,11 +180,11 @@ private:
   std::string orig_text;
   std::vector<std::string> splitText(const std::string &text);
   std::vector<std::string> stored_commands;
-  int store_offset = 0;
+  size_t store_offset = 0;
   int scrollOffset = 0;
   int maxVisibleLines = 10;
   bool showCursor = true;
-  Uint32 cursorTimer = 0, cursorBlinkInterval = 100;
+  TickCount cursorTimer = 0, cursorBlinkInterval = 100;
   void resetCursorBlink();
   bool cursorBlinkOn() const;
   SDL_Color text_color;
@@ -204,7 +204,7 @@ private:
   TerminalTabs *ownerTabs_ = nullptr;
   unsigned int customEffect_ = 0;
   float shaderTime_ = 0.0f;
-  Uint32 lastEffectMs_ = 0;
+  TickCount lastEffectMs_ = 0;
   unsigned int effectProgram() const;
   void setCustomEffect(unsigned int program);
   void drawEffectBackground(mxApp &app);

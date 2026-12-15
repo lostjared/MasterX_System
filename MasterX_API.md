@@ -434,7 +434,9 @@ move it or its edges to resize it. Scroll to review older entries or choose
 
 Choose **File > New from Template**, then **Console Program** for a runnable
 `main` that prints to mXTerm, **MasterX Window** for a window with a button,
-or **Graphics Window** for an example using the graphics module. New files
+**Graphics Window** for an example using the graphics module, or **MXVK Program**
+for a Vulkan window with an animated clear color. The MXVK template requires
+the installed `mxvk` module and a Vulkan-capable runtime. New files
 have syntax highlighting and automatic indentation. Untitled documents
 receive sequential names. An asterisk in a document title indicates unsaved
 edits. **File > Save All** saves modified documents in slot order and stops

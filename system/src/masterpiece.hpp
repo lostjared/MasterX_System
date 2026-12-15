@@ -30,11 +30,11 @@ private:
   int cur_screen = 0;
   SDL_Texture *draw_tex = 0, *logo = 0, *start = 0, *cursor = 0, *gamebg = 0,
               *blocks[12] = {0}, *alien = 0;
-  Uint32 startTime = 0;
-  Uint32 waitTime = 3000;
+  TickCount startTime = 0;
+  TickCount waitTime = 3000;
   int cursor_pos = 0;
-  Uint32 startTime2 = 0;
-  Uint32 waitTime2 = 1000;
+  TickCount startTime2 = 0;
+  TickCount waitTime2 = 1000;
   bool show_cursor = false;
 
   class TileMatrix {

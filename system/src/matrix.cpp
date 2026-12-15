@@ -69,8 +69,8 @@ void createMatrixRainTexture(SDL_Renderer *renderer, SDL_Texture *texture,
   static std::vector<float> fall_positions(num_columns, 0.0f);
   static std::vector<int> fall_speeds(num_columns, 0);
   static std::vector<int> trail_lengths(num_columns, 0);
-  static Uint32 last_time = 0;
-  float speed_multiplier = 2.0f;
+  static TickCount last_time = 0;
+  constexpr int speed_multiplier = 2;
 
   if (fall_positions[0] == 0.0f) {
     for (int col = 0; col < num_columns; ++col) {
@@ -81,7 +81,7 @@ void createMatrixRainTexture(SDL_Renderer *renderer, SDL_Texture *texture,
     last_time = SDL_GetTicks();
   }
 
-  Uint32 current_time = SDL_GetTicks();
+  const auto current_time = SDL_GetTicks();
   float delta_time = (current_time - last_time) / 1000.0f;
   last_time = current_time;
 

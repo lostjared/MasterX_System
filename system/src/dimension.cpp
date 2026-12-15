@@ -246,8 +246,8 @@ std::string Dimension::selectRandomImage(std::vector<std::string> &logos,
   if (logos.empty()) {
     return "";
   }
-  std::uniform_int_distribution<> dis(0, logos.size() - 1);
-  int random_index = dis(gen);
+  std::uniform_int_distribution<size_t> dis(0, logos.size() - 1);
+  const size_t random_index = dis(gen);
   std::string selected_image = logos[random_index];
   logos.erase(logos.begin() + random_index);
   return selected_image;
@@ -1216,7 +1216,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
   }
   if (getCurrentDimension() == 0 && !handled && e.type == SDL_MOUSEWHEEL &&
       desktopPageCount > 1) {
-    const float delta = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+    const auto delta = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
     if (delta < 0)
       desktopPage = std::min(desktopPage + 1, desktopPageCount - 1);
     else if (delta > 0 && desktopPage > 0)
@@ -1224,8 +1224,8 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
     return true;
   }
   if (e.type == SDL_MOUSEMOTION) {
-    cursor_x = e.motion.x;
-    cursor_y = e.motion.y;
+    cursor_x = static_cast<int>(e.motion.x);
+    cursor_y = static_cast<int>(e.motion.y);
 
     if (getCurrentDimension() == 0) {
       bool hovering_icon = false;
@@ -1280,7 +1280,7 @@ bool Dimension::event(mxApp &app, SDL_Event &e) {
       for (size_t i = 1; i < dimensions.size(); ++i) {
         auto *con = static_cast<DimensionContainer *>(dimensions[i].get());
         if (con && con->hasDashboardIcon() && SDL_PointInRect(&p, &con->icon_rect)) {
-          system_bar->loadDimension(i);
+          system_bar->loadDimension(static_cast<int>(i));
           return true;
         }
       }

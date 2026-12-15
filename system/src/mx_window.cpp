@@ -494,7 +494,7 @@ void Window::toggleMaximize(mxApp &app) {
     return;
   }
   constexpr Uint32 kMaxToggleDebounceMs = 180;
-  const Uint32 now = SDL_GetTicks();
+  const auto now = SDL_GetTicks();
   if (lastMaxToggleTicks_ != 0 &&
       (now - lastMaxToggleTicks_) < kMaxToggleDebounceMs) {
     return;
@@ -514,15 +514,15 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     SDL_SetCursor(SDL_GetDefaultCursor());
   }
 
-  static Uint32 lastClickTime = 0;
+  static TickCount lastClickTime = 0;
   if (e.type == SDL_MOUSEMOTION) {
     SDL_Point mousePoint = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
     minimizeHovered = SDL_PointInRect(&mousePoint, &minimizeButton);
     closeHovered = SDL_PointInRect(&mousePoint, &closeButton);
     maximizeHovered = canResize() && SDL_PointInRect(&mousePoint, &maximizeButton);
     if (resizing_) {
-      int dx = e.motion.x - resizeMouseX_;
-      int dy = e.motion.y - resizeMouseY_;
+      const int dx = static_cast<int>(e.motion.x - resizeMouseX_);
+      const int dy = static_cast<int>(e.motion.y - resizeMouseY_);
       int nx = resizeStartX_, ny = resizeStartY_;
       int nw = resizeStartW_, nh = resizeStartH_;
       if (resizeEdges_ & 1) {
@@ -599,8 +599,8 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     }
     if (dragging) {
       if (e.motion.y > 0) {
-        x = e.motion.x - dragOffsetX;
-        y = e.motion.y - dragOffsetY;
+        x = static_cast<int>(e.motion.x - dragOffsetX);
+        y = static_cast<int>(e.motion.y - dragOffsetY);
         // Clamp so the title bar never slides under the menu bar.
         const int topLimit = kMenuBarHeight;
         if (y < topLimit)
@@ -609,14 +609,16 @@ bool Window::event(mxApp &app, SDL_Event &e) {
       }
     }
     if (can_resize && !dragging && shown && !minimized && !maximized) {
-      int edges = hitTestEdges(e.motion.x, e.motion.y);
+      const int mouseX = static_cast<int>(e.motion.x);
+      const int mouseY = static_cast<int>(e.motion.y);
+      int edges = hitTestEdges(mouseX, mouseY);
       // Use cursor_handled (reset each motion event by Dimension) so
       // we react to *this* frame's prior dispatch (e.g. menu hover)
       // instead of last frame's stale draw-time cursor_shown.
       if (edges && !cursor_handled) {
         applyEdgeCursor(edges);
         cursor_handled = true;
-      } else if (isPointInside(e.motion.x, e.motion.y) && !cursor_handled) {
+      } else if (isPointInside(mouseX, mouseY) && !cursor_handled) {
         // Cursor is over the window but not on an edge; restore
         // the default arrow so it doesn't stay stuck as a resize
         // cursor after leaving an edge.
@@ -640,7 +642,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     // overlap the title bar still resize instead of moving.
     // Do not steal clicks from the window control buttons.
     if (!inWindowButtons) {
-      int edges = hitTestEdges(e.button.x, e.button.y);
+      int edges = hitTestEdges(mousePoint.x, mousePoint.y);
       if (edges) {
         resizing_ = true;
         resizeEdges_ = edges;
@@ -648,8 +650,8 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         resizeStartY_ = y;
         resizeStartW_ = w;
         resizeStartH_ = h;
-        resizeMouseX_ = e.button.x;
-        resizeMouseY_ = e.button.y;
+        resizeMouseX_ = mousePoint.x;
+        resizeMouseY_ = mousePoint.y;
         return true;
       }
     }
@@ -662,8 +664,8 @@ bool Window::event(mxApp &app, SDL_Event &e) {
 
     if (inTitleBar && !inWindowButtons) {
       dragging = true;
-      dragOffsetX = e.button.x - x;
-      dragOffsetY = e.button.y - y;
+      dragOffsetX = static_cast<int>(e.button.x - x);
+      dragOffsetY = static_cast<int>(e.button.y - y);
     }
 
     if (inCloseButton) {
@@ -708,7 +710,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
   if (!shown || minimized) {
 
     if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-      Uint32 currentTime = SDL_GetTicks();
+      const auto currentTime = SDL_GetTicks();
       SDL_Point mousePoint = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
       SDL_Rect titleBarRect = {x, y, w, kTitleBarHeight};
       if (SDL_PointInRect(&mousePoint, &titleBarRect)) {

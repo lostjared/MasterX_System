@@ -51,6 +51,16 @@
 
 namespace mx {
 
+using TickCount = decltype(SDL_GetTicks());
+
+inline TTF_Font *openFont(const char *path, int points) {
+#ifdef MASTERX_SDL3
+  return TTF_OpenFont(path, static_cast<float>(points));
+#else
+  return TTF_OpenFont(path, points);
+#endif
+}
+
 inline SDL_Keycode eventKey(const SDL_Event &event) {
 #ifdef MASTERX_SDL3
   return event.key.key;

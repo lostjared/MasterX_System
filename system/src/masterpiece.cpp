@@ -62,16 +62,16 @@ bool MasterPiece::event(mxApp &app, SDL_Event &e) {
   static const int drag_threshold = 15;
   if (cur_screen == 2 && e.type == SDL_MOUSEBUTTONDOWN &&
       e.button.button == SDL_BUTTON_LEFT) {
-    x1 = e.button.x - ir.x;
-    y1x = e.button.y - ir.y;
+    x1 = static_cast<int>(e.button.x - ir.x);
+    y1x = static_cast<int>(e.button.y - ir.y);
   } else if (cur_screen == 2 && e.type == SDL_MOUSEBUTTONUP &&
              e.button.button == SDL_BUTTON_LEFT) {
     SDL_Point p = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
     if (!SDL_PointInRect(&p, &ir)) {
       return false;
     }
-    x2 = e.button.x - ir.x;
-    y2 = e.button.y - ir.y;
+    x2 = static_cast<int>(e.button.x - ir.x);
+    y2 = static_cast<int>(e.button.y - ir.y);
     if (abs(y1x - y2) > abs(x1 - x2)) {
       if (y1x < y2 && abs(y1x - y2) > drag_threshold) {
         x1 = x2;
@@ -127,7 +127,7 @@ bool MasterPiece::event(mxApp &app, SDL_Event &e) {
     break;
   case SDL_MOUSEBUTTONDOWN: {
     if (e.button.button == SDL_BUTTON_LEFT &&
-        isPointInside(e.button.x, e.button.y)) {
+        isPointInside(static_cast<int>(e.button.x), static_cast<int>(e.button.y))) {
       switch (cur_screen) {
       case 1:
         switch (cur_screen) {
@@ -296,13 +296,9 @@ void MasterPiece::draw_intro(mxApp &app) {
     startTime = SDL_GetTicks();
   }
 
-  Uint32 elapsedTime = SDL_GetTicks() - startTime;
-  if (elapsedTime > waitTime) {
-    elapsedTime = waitTime;
-  }
-
-  Uint8 alphaLogo = 255 - (255 * elapsedTime / waitTime);
-  Uint8 alphaStart = 255 * elapsedTime / waitTime;
+  const auto elapsedTime = std::min(SDL_GetTicks() - startTime, waitTime);
+  const auto alphaStart = static_cast<Uint8>(255 * elapsedTime / waitTime);
+  const auto alphaLogo = static_cast<Uint8>(255 - alphaStart);
 
   SDL_SetTextureAlphaMod(logo, alphaLogo);
   SDL_RenderCopy(app.ren, logo, nullptr, &rc);
@@ -427,11 +423,7 @@ void MasterPiece::draw_game(mxApp &app) {
 
   waitTime2 = matrix.Game.speed;
 
-  Uint32 elapsedTime = SDL_GetTicks() - startTime2;
-  if (elapsedTime > waitTime2) {
-    elapsedTime = waitTime2;
-  }
-  if (elapsedTime >= waitTime2) {
+  if (SDL_GetTicks() - startTime2 >= waitTime2) {
     matrix.block.MoveDown();
     startTime2 = 0;
     matrix.clearBlocks();

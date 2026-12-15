@@ -8,8 +8,8 @@ namespace mx {
 bool EventHandler::pumpEvent(SDL_Event &e) {
   Window *chk = nullptr;
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    int x = e.button.x;
-    int y = e.button.y;
+    const int x = static_cast<int>(e.button.x);
+    const int y = static_cast<int>(e.button.y);
     chk = checkWindowClick(x, y);
   }
 
@@ -80,11 +80,8 @@ Window *EventHandler::checkWindowClick(int x, int y) {
 }
 
 void EventHandler::setFocus(int index) {
-  if (index >= 0 && index < static_cast<int>(window_stack.size())) {
-    if (cur_focus == index)
-      return;
-    cur_focus = index;
-  }
+  if (index >= 0 && static_cast<size_t>(index) < window_stack.size())
+    cur_focus = static_cast<size_t>(index);
 }
 
 void EventHandler::setFocus(Window *window) {

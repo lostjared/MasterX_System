@@ -116,8 +116,8 @@ bool Label::event(mxApp &app, SDL_Event &e) {
     return false;
 
   if (e.type == SDL_MOUSEMOTION) {
-    int mx = e.motion.x;
-    int my = e.motion.y;
+    int mx = static_cast<int>(e.motion.x);
+    int my = static_cast<int>(e.motion.y);
     SDL_Rect rc = {x + wx, y + wy + kTitleBarHeight, w, h};
     SDL_Point cp = {mx, my};
     if (SDL_PointInRect(&cp, &rc)) {
@@ -139,7 +139,7 @@ void Label::setMultiLine(std::vector<std::string> &v) {
 void Label::loadFont(const std::string &name, int sizex) {
   name_ = name;
   size_ = sizex;
-  font_ = TTF_OpenFont(getPath(name).c_str(), size_);
+  font_ = mx::openFont(getPath(name).c_str(), size_);
   if (font_ == nullptr) {
     mx::system_err << "Error opening font: " << getPath(name) << "\n";
     mx::system_err.flush();
@@ -314,8 +314,8 @@ bool Image::event(mxApp &app, SDL_Event &e) {
   int cx = x + wx;
   int cy = y + wy + kTitleBarHeight;
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    int mouseX = e.button.x;
-    int mouseY = e.button.y;
+    int mouseX = static_cast<int>(e.button.x);
+    int mouseY = static_cast<int>(e.button.y);
     if (mouseX >= cx && mouseX <= cx + w && mouseY >= cy && mouseY <= cy + h) {
       if (callback && parent) {
         return callback(app, parent, e);

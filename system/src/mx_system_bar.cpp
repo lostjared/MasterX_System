@@ -383,7 +383,7 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
     mx::getMousePosition(&mouse.x, &mouse.y);
 #endif
     if (SDL_PointInRect(&mouse, &panel)) {
-      const float delta = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
+      const auto delta = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
                               ? -event.wheel.y : event.wheel.y;
       menu->offset = menu->firstVisible(panel) + (delta < 0) - (delta > 0);
       menu->offset = menu->firstVisible(panel);

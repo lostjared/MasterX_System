@@ -7,6 +7,7 @@ enum {
     IDE_FIND, IDE_FIND_NEXT, IDE_REPLACE, IDE_REPLACE_ALL,
     IDE_RUN, IDE_NEW_CONSOLE, IDE_NEW_WINDOW, IDE_TOGGLE_COMMENT, IDE_GOTO_LINE,
     IDE_SAVE_ALL, IDE_NEW_GRAPHICS, IDE_UNDO, IDE_REDO, IDE_CHECK_SYNTAX, IDE_DIAGNOSTICS,
+    IDE_NEW_MXVK,
     IDE_MAX_DOCUMENTS = 24, IDE_PATH_BYTES = 4096
 };
 
@@ -76,6 +77,31 @@ const char *ide_graphics_source =
     "    return 0;\n"
     "}\n";
 
+const char *ide_mxvk_source =
+    "using mxvk;\n"
+    "\n"
+    "int main(void) {\n"
+    "    if (!mxvk_open(\"My MXVK App\", 640, 400))\n"
+    "        return 1;\n"
+    "\n"
+    "    int result = 0;\n"
+    "    int shade = 0;\n"
+    "    int step = 1;\n"
+    "    while (mxvk_running()) {\n"
+    "        if (!mxvk_clear_color(24 + shade, 36, 72, 255) || mxvk_present() < 0) {\n"
+    "            result = 2;\n"
+    "            break;\n"
+    "        }\n"
+    "        shade += step;\n"
+    "        if (shade == 80 || shade == 0)\n"
+    "            step = -step;\n"
+    "        mxvk_delay(16);\n"
+    "    }\n"
+    "\n"
+    "    mxvk_close();\n"
+    "    return result;\n"
+    "}\n";
+
 void ide_alert(const char *message) {
     mx_dialog_message("MasterX IDE", message, 0);
 }
@@ -87,6 +113,7 @@ void ide_menus(int window, int document) {
     mx_menu_item_add(window, templates, "Console Program", IDE_NEW_CONSOLE, 0);
     mx_menu_item_add(window, templates, "MasterX Window", IDE_NEW_WINDOW, 0);
     mx_menu_item_add(window, templates, "Graphics Window", IDE_NEW_GRAPHICS, 0);
+    mx_menu_item_add(window, templates, "MXVK Program", IDE_NEW_MXVK, 0);
     mx_menu_item_add(window, file, "Open...    Ctrl+O", IDE_OPEN, 'o');
     if (document) {
         mx_menu_item_add(window, file, "Save       Ctrl+S", IDE_SAVE, 's');
@@ -358,6 +385,8 @@ int main(int argc, char **argv) {
             ide_open("", ide_window_source);
         else if (action == IDE_NEW_GRAPHICS)
             ide_open("", ide_graphics_source);
+        else if (action == IDE_NEW_MXVK)
+            ide_open("", ide_mxvk_source);
         else if (action == IDE_OPEN) {
             char path[IDE_PATH_BYTES];
             if (mx_dialog_file(0, "", path, sizeof(path)))

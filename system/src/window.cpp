@@ -293,7 +293,7 @@ void mxApp::printText_Solid(int x, int y, const std::string &text,
 }
 
 TTF_Font *mxApp::loadFont(const std::string &font, const int size) {
-  TTF_Font *fnt = TTF_OpenFont(getPath(font).c_str(), size);
+  TTF_Font *fnt = mx::openFont(getPath(font).c_str(), size);
   if (!fnt) {
     mx::system_err << "MasterX System: Error loading font..: " << getPath(font)
                    << "\n";

@@ -275,8 +275,8 @@ void PacWindow::drawGrid(mxApp &app) {
 
   drawCharacter(app.ren, playerX, playerY, 8);
 
-  static Uint32 last = SDL_GetTicks();
-  Uint32 current = SDL_GetTicks();
+  static TickCount last = SDL_GetTicks();
+  const auto current = SDL_GetTicks();
   if (current - last >= 100) {
     movementLogic();
     last = current;

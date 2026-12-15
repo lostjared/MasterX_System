@@ -129,7 +129,7 @@ private:
   std::optional<int> longestLineColumns;
 
   std::string statusMsg;
-  Uint32 statusUntil = 0;
+  TickCount statusUntil = 0;
 
   PromptMode prompt = PromptMode::None;
   std::string promptInput;

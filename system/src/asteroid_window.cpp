@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <numbers>
 
 namespace mx {
 
@@ -60,7 +61,7 @@ void AsteroidsWindow::draw(mxApp &app) {
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
 
-  drawShip(renderer, ship.x, ship.y, ship.angle);
+  drawShip(renderer, static_cast<int>(ship.x), static_cast<int>(ship.y), ship.angle);
   drawAsteroids(renderer);
   drawBullets(renderer);
   app.printText(25, 25, "Lives: " + std::to_string(lives),
@@ -70,9 +71,9 @@ void AsteroidsWindow::draw(mxApp &app) {
   SDL_Rect rc;
   Window::getDrawRect(rc);
   SDL_RenderCopy(renderer, screen, nullptr, &rc);
-  static Uint32 lastUpdate = SDL_GetTicks();
-  Uint32 current = SDL_GetTicks();
-  Uint32 delta = current - lastUpdate;
+  static TickCount lastUpdate = SDL_GetTicks();
+  const auto current = SDL_GetTicks();
+  const auto delta = current - lastUpdate;
 
   if (delta >= 16) {
     lastUpdate = current;
@@ -88,12 +89,12 @@ void AsteroidsWindow::draw(mxApp &app) {
       ship.angle += 5;
     }
     if (state[SDL_SCANCODE_UP]) {
-      ship.speed += 0.1;
+      ship.speed += 0.1f;
     }
 
-    static Uint32 lastFireTime = 0;
-    static const Uint32 fireCooldown = 300;
-    Uint32 currentTime = SDL_GetTicks();
+    static TickCount lastFireTime = 0;
+    constexpr TickCount fireCooldown = 300;
+    const auto currentTime = SDL_GetTicks();
     if (state[SDL_SCANCODE_SPACE] &&
         currentTime - lastFireTime >= fireCooldown) {
       fireBullet();
@@ -119,7 +120,7 @@ void AsteroidsWindow::spawnAsteroid() {
   asteroid.y = static_cast<float>(std::rand() % 480);
   asteroid.dx = (std::rand() % 100 - 50) / 100.0f;
   asteroid.dy = (std::rand() % 100 - 50) / 100.0f;
-  asteroid.radius = 20 + std::rand() % 30;
+  asteroid.radius = static_cast<float>(20 + std::rand() % 30);
   asteroids.push_back(asteroid);
 }
 
@@ -158,8 +159,7 @@ void AsteroidsWindow::updateBullets() {
 
     bool bulletErased = false;
     for (auto asteroidIt = asteroids.begin(); asteroidIt != asteroids.end();) {
-      float dist = std::sqrt(std::pow(bulletIt->x - asteroidIt->x, 2) +
-                             std::pow(bulletIt->y - asteroidIt->y, 2));
+      const float dist = std::hypot(bulletIt->x - asteroidIt->x, bulletIt->y - asteroidIt->y);
 
       if (dist <= asteroidIt->radius) {
         bulletIt = bullets.erase(bulletIt);
@@ -201,8 +201,7 @@ void AsteroidsWindow::resetShip() {
 
 void AsteroidsWindow::checkShipCollision() {
   for (const auto &asteroid : asteroids) {
-    float dist = std::sqrt(std::pow(ship.x - asteroid.x, 2) +
-                           std::pow(ship.y - asteroid.y, 2));
+    const float dist = std::hypot(ship.x - asteroid.x, ship.y - asteroid.y);
     if (dist <= asteroid.radius) {
       lives--;
       if (lives > 0) {
@@ -218,8 +217,9 @@ void AsteroidsWindow::checkShipCollision() {
 }
 
 void AsteroidsWindow::updateShip() {
-  ship.x += ship.speed * std::cos(ship.angle * M_PI / 180.0);
-  ship.y += ship.speed * std::sin(ship.angle * M_PI / 180.0);
+  const float angle = ship.angle * std::numbers::pi_v<float> / 180.0f;
+  ship.x += ship.speed * std::cos(angle);
+  ship.y += ship.speed * std::sin(angle);
   if (ship.x < 0)
     ship.x += 640;
   if (ship.x > 640)
@@ -228,13 +228,13 @@ void AsteroidsWindow::updateShip() {
     ship.y += 480;
   if (ship.y > 480)
     ship.y -= 480;
-  ship.speed *= 0.99;
+  ship.speed *= 0.99f;
 }
 
 void AsteroidsWindow::drawShip(SDL_Renderer *renderer, int ship_x, int ship_y,
                                float ship_angle) {
   // Pseudo-3D wireframe fighter — all SDL_RenderDrawLine, no pixel loops.
-  float ang = ship_angle * M_PI / 180.f;
+  float ang = ship_angle * std::numbers::pi_v<float> / 180.f;
   float cosA = std::cos(ang), sinA = std::sin(ang);
 
   // Rotate a ship-local (lx, ly) point to screen space
@@ -303,7 +303,7 @@ void AsteroidsWindow::draw_circle(SDL_Renderer *renderer, int center_x,
     SDL_SetRenderDrawColor(renderer, cr, cg, cb, 255);
     float x0 = cx + rx, y0 = cy + offY;
     for (int i = 1; i <= segs; ++i) {
-      float a = 2.f * M_PI * i / segs;
+      float a = 2.f * std::numbers::pi_v<float> * i / segs;
       float x1 = cx + rx * std::cos(a);
       float y1 = cy + offY + ry * std::sin(a);
       SDL_RenderDrawLine(renderer, static_cast<int>(x0), static_cast<int>(y0),
@@ -326,7 +326,7 @@ void AsteroidsWindow::draw_circle(SDL_Renderer *renderer, int center_x,
   SDL_SetRenderDrawColor(renderer, 35, 125, 185, 255);
   float x0m = cx + r * 0.28f, y0m = static_cast<float>(cy);
   for (int i = 1; i <= segs; ++i) {
-    float a = 2.f * M_PI * i / segs;
+    float a = 2.f * std::numbers::pi_v<float> * i / segs;
     float x1 = cx + r * 0.28f * std::cos(a);
     float y1 = cy + r * std::sin(a);
     SDL_RenderDrawLine(renderer, static_cast<int>(x0m), static_cast<int>(y0m),
@@ -349,8 +349,9 @@ void AsteroidsWindow::fireBullet() {
   Bullet bullet;
   bullet.x = ship.x;
   bullet.y = ship.y;
-  bullet.dx = 5 * std::cos(ship.angle * M_PI / 180.0);
-  bullet.dy = 5 * std::sin(ship.angle * M_PI / 180.0);
+  const float angle = ship.angle * std::numbers::pi_v<float> / 180.0f;
+  bullet.dx = 5 * std::cos(angle);
+  bullet.dy = 5 * std::sin(angle);
   bullets.push_back(bullet);
 }
 } // namespace mx

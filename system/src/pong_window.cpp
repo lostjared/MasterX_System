@@ -62,8 +62,8 @@ void PongWindow::drawGame(mxApp &app) {
   SDL_RenderFillRect(app.ren, &aiPaddle);
   SDL_RenderFillRect(app.ren, &ball);
 
-  static Uint32 last = SDL_GetTicks();
-  Uint32 current = SDL_GetTicks();
+  static TickCount last = SDL_GetTicks();
+  const auto current = SDL_GetTicks();
   if (current - last >= 25) {
     ballX += ballVelX;
     ballY += ballVelY;

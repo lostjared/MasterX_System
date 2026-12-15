@@ -87,7 +87,7 @@ private:
   int restoreStartX = 0, restoreStartY = 0;
   int restoreStartW = 0, restoreStartH = 0;
   void toggleMaximize(mxApp &app);
-  Uint32 lastMaxToggleTicks_ = 0;
+  TickCount lastMaxToggleTicks_ = 0;
   int originalX;
   int originalY;
   int originalWidth;

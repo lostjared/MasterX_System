@@ -1129,7 +1129,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   if (prompt == PromptMode::None) {
     int cx = edit.x + margin + (cursorCol - leftCol) * charW;
     int cy = edit.y + (cursorRow - topRow) * lineH;
-    Uint32 t = SDL_GetTicks();
+    const auto t = SDL_GetTicks();
     if ((t / 500) % 2 == 0) {
       SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
       SDL_RenderDrawLine(app.ren, cx, cy, cx, cy + lineH);
@@ -1153,7 +1153,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     mx::textSize(font, before.c_str(), &promptWidth, nullptr);
     int cx = area.x + margin + promptWidth;
     int cy = status.y + 2;
-    Uint32 t = SDL_GetTicks();
+    const auto t = SDL_GetTicks();
     if ((t / 500) % 2 == 0) {
       SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
       SDL_RenderDrawLine(app.ren, cx, cy, cx, cy + lineH);

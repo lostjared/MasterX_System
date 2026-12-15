@@ -499,7 +499,7 @@ bool TerminalTabs::event(mxApp &app, SDL_Event &e) {
 
   // Tab bar interactions.
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-    int mxp = e.button.x, myp = e.button.y;
+    const int mxp = static_cast<int>(e.button.x), myp = static_cast<int>(e.button.y);
     auto inRect = [&](const SDL_Rect &r) {
       return r.w > 0 && r.h > 0 && mxp >= r.x && mxp < r.x + r.w &&
              myp >= r.y && myp < r.y + r.h;

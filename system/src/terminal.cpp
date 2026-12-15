@@ -487,7 +487,7 @@ Terminal::Terminal(mxApp &app) : Window(app)
 
   font_name_ = app.term_font;
   font_size_ = 18;
-  font = TTF_OpenFont(getPath(font_name_).c_str(), font_size_);
+  font = mx::openFont(getPath(font_name_).c_str(), font_size_);
   if (!font) {
     mx::system_err << "MasterX System Error: could not load system font.\n";
     mx::system_err.flush();
@@ -710,7 +710,7 @@ bool Terminal::setFontSize(int size) {
   if (size == font_size_)
     return false;
 
-  TTF_Font *newFont = TTF_OpenFont(getPath(font_name_).c_str(), size);
+  TTF_Font *newFont = mx::openFont(getPath(font_name_).c_str(), size);
   if (!newFont) {
     mx::system_err << "MasterX System Error: could not resize terminal font to "
                    << size << "\n";
@@ -2614,7 +2614,7 @@ void Terminal::resetCursorBlink() {
 bool Terminal::cursorBlinkOn() const {
   if (cursorBlinkInterval == 0)
     return true;
-  Uint32 elapsed = SDL_GetTicks() - cursorTimer;
+  const auto elapsed = SDL_GetTicks() - cursorTimer;
   return ((elapsed / cursorBlinkInterval) % 2) == 0;
 }
 
@@ -2636,19 +2636,18 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
     auto renderOneLogicalLine = [&](const std::string &linePrompt,
                                     const std::string &lineText,
-                                    int lineStartIndex) {
+                                    size_t lineStartIndex) {
       int prompt_w = 0;
       mx::textSize(font, linePrompt.c_str(), &prompt_w, nullptr);
       renderText(app, linePrompt, x, y);
 
-      int localCursorPos = -1;
+      size_t localCursorPos = std::string::npos;
       if (cursorPosition >= lineStartIndex &&
-          cursorPosition <=
-              lineStartIndex + static_cast<int>(lineText.size())) {
+          cursorPosition <= lineStartIndex + lineText.size()) {
         localCursorPos = cursorPosition - lineStartIndex;
       }
 
-      int localCount = 0;
+      size_t localCount = 0;
       bool firstVisualLine = true;
       int textX = x + prompt_w;
       int textY = y;
@@ -2677,8 +2676,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
           lineToRender += remainingText[i++];
           localCount++;
-          if (!cursorDrawn && localCursorPos >= 0 &&
-              localCount == localCursorPos) {
+          if (!cursorDrawn && localCount == localCursorPos) {
             cursorX = drawX + currentWidth;
             cursorY = textY;
             cursorDrawn = true;
@@ -2700,7 +2698,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
       x = rc.x + margin;
     };
 
-    int lineStartIndex = 0;
+    size_t lineStartIndex = 0;
     size_t pos = 0;
     size_t next = 0;
     bool firstLine = true;
@@ -2711,7 +2709,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
                              : inputText.substr(pos, next - pos);
       renderOneLogicalLine(firstLine ? prompt : continuationPrompt, line,
                            lineStartIndex);
-      lineStartIndex += static_cast<int>(line.size()) + 1;
+      lineStartIndex += line.size() + 1;
       if (next == std::string::npos)
         break;
       pos = next + 1;
@@ -2739,7 +2737,7 @@ void Terminal::renderTextWrapped(mxApp &app, const std::string &prompt,
 
   int cursorX = x;
   int cursorY = y;
-  int charCount = 0;
+  size_t charCount = 0;
   bool cursorDrawn = false;
 
   std::string remainingPrompt = prompt;
@@ -3036,7 +3034,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
     case SDLK_DELETE:
       if (!inputText.empty() &&
-          cursorPosition < static_cast<int>(inputText.length())) {
+          cursorPosition < inputText.size()) {
         inputText.erase(cursorPosition, 1);
       }
       break;
@@ -3048,7 +3046,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       break;
 
     case SDLK_RIGHT:
-      if (cursorPosition < static_cast<int>(inputText.length())) {
+      if (cursorPosition < inputText.size()) {
         cursorPosition++;
       }
       break;
@@ -3058,7 +3056,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       break;
 
     case SDLK_END:
-      cursorPosition = static_cast<int>(inputText.length());
+      cursorPosition = inputText.size();
       break;
 
     case SDLK_UP:
@@ -3104,7 +3102,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 #endif
 #ifdef FOR_WASM
       if (!stored_commands.empty()) {
-        if (store_offset < static_cast<int>(stored_commands.size() - 1)) {
+        if (store_offset < stored_commands.size() - 1) {
           store_offset++;
           inputText = stored_commands[store_offset];
           cursorPosition = inputText.length();
@@ -3116,7 +3114,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       }
 #else
       if (!stored_commands.empty()) {
-        if (store_offset < static_cast<int>(stored_commands.size() - 1)) {
+        if (store_offset < stored_commands.size() - 1) {
           store_offset++;
           inputText = stored_commands[store_offset];
           cursorPosition = inputText.length();
@@ -3220,7 +3218,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 #else
 #ifdef MASTERX_LSC
       processCommand(app, std::exchange(inputText, {}));
-      store_offset = static_cast<int>(stored_commands.size());
+      store_offset = stored_commands.size();
       cyclingThroughHistory = false;
       cursorPosition = 0;
       resetCursorBlink();
@@ -3244,8 +3242,8 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
   const auto rc = contentRect();
   if (e.type == SDL_MOUSEBUTTONDOWN) {
-    int mouseX = e.button.x;
-    int mouseY = e.button.y;
+    const int mouseX = static_cast<int>(e.button.x);
+    const int mouseY = static_cast<int>(e.button.y);
 
     const SDL_Point pointer{mouseX, mouseY};
     const SDL_Rect thumb{rc.x + rc.w - scrollBarWidth, scrollBarPosY,
@@ -3288,7 +3286,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
   if (e.type == SDL_MOUSEMOTION && selecting) {
     int row, col;
-    if (pointToCell(e.motion.x, e.motion.y, row, col)) {
+    if (pointToCell(static_cast<int>(e.motion.x), static_cast<int>(e.motion.y), row, col)) {
       selFocusRow = row;
       selFocusCol = col;
       hasSelection = true;
@@ -3297,7 +3295,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   }
 
   if (e.type == SDL_MOUSEMOTION && isScrolling) {
-    int mouseY = e.motion.y;
+    const int mouseY = static_cast<int>(e.motion.y);
     int newScrollPosY = mouseY - scrollBarDragOffset;
     int availableHeight = rc.h;
     int scrollableRange = availableHeight - scrollBarHeight;
@@ -3336,7 +3334,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
   }
 
   if (e.type == SDL_MOUSEWHEEL) {
-    handleScrolling(e.wheel.y);
+    handleScrolling(static_cast<int>(e.wheel.y));
     render_text = false;
     return true;
   }
@@ -5146,7 +5144,7 @@ void Terminal::drawEffectBackground(mxApp &app) {
     return;
 
   // Advance shader time
-  Uint32 now = SDL_GetTicks();
+  const auto now = SDL_GetTicks();
   if (lastEffectMs_ == 0)
     lastEffectMs_ = now;
   shaderTime_ += static_cast<float>(now - lastEffectMs_) * 0.001f;

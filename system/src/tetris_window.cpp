@@ -190,10 +190,10 @@ void TetrisWindow::draw(mxApp &app) {
       }
     }
 
-    static Uint32 fallTime = SDL_GetTicks();
-    static Uint32 fallInterval = 1000;
+  static TickCount fallTime = SDL_GetTicks();
+  constexpr TickCount fallInterval = 1000;
 
-    Uint32 currentTime = SDL_GetTicks();
+  const auto currentTime = SDL_GetTicks();
     if (currentTime - fallTime >= fallInterval) {
       movePieceDown();
       fallTime = currentTime;

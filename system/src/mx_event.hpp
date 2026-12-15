@@ -25,7 +25,7 @@ public:
 
 private:
   mxApp &app_;
-  int cur_focus = 0;
+  size_t cur_focus = 0;
 };
 } // namespace mx
 
