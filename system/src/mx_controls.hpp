@@ -70,6 +70,56 @@ private:
   SDL_Color textColor = {0};
 };
 
+class ValueControl : public Control {
+public:
+  int value() const { return value_; }
+  void setValue(int value);
+  void setWindowPos(int, int) override {}
+
+protected:
+  ValueControl(Window &window, SDL_Rect geometry, int minimum, int maximum, int value);
+  SDL_Rect bounds() const;
+  bool hit(const mxApp &app, SDL_Point point) const;
+  int positionForValue(int extent) const;
+  void changeValue(mxApp &app, SDL_Event &event, int value);
+  int valueAtPosition(int position, int extent) const;
+
+private:
+  SDL_Rect geometry_;
+  int minimum_, maximum_, value_;
+};
+
+class CheckBox final : public ValueControl {
+public:
+  CheckBox(Window &window, SDL_Rect geometry, std::string text, bool checked);
+  void draw(mxApp &app) override;
+  bool event(mxApp &app, SDL_Event &event) override;
+  void setText(std::string text);
+
+private:
+  std::string text_;
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> label_{nullptr, SDL_DestroyTexture};
+  bool pressed_ = false;
+};
+
+class Slider final : public ValueControl {
+public:
+  Slider(Window &window, SDL_Rect geometry, int minimum, int maximum, int value);
+  void draw(mxApp &app) override;
+  bool event(mxApp &app, SDL_Event &event) override;
+
+private:
+  void moveTo(mxApp &app, SDL_Event &event, int x);
+  bool dragging_ = false;
+};
+
+class ProgressBar final : public ValueControl {
+public:
+  ProgressBar(Window &window, SDL_Rect geometry, int minimum, int maximum, int value);
+  void draw(mxApp &app) override;
+  bool event(mxApp &, SDL_Event &) override { return false; }
+};
+
 class Image : public Control {
 public:
   Image(mxApp &app);

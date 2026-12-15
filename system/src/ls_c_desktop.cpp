@@ -251,6 +251,26 @@ Control &getControl(ScriptWindow &window, int id) {
   return *window.children[id - 1];
 }
 
+ValueControl &getValueControl(ScriptWindow &window, int id) {
+  auto *control = dynamic_cast<ValueControl *>(&getControl(window, id));
+  if (!control)
+    throw std::runtime_error("MasterX control does not have a numeric value");
+  return *control;
+}
+
+int addValueControl(ScriptWindow &window, std::unique_ptr<ValueControl> control, int action = 0) {
+  if (action < 0)
+    throw std::runtime_error("MasterX control action must be zero or positive");
+  if (action > 0) {
+    control->setCallback([action](mxApp &, Window *parent, SDL_Event &) {
+      static_cast<ScriptWindow *>(parent)->postAction(action);
+      return true;
+    });
+  }
+  window.children.push_back(std::move(control));
+  return static_cast<int>(window.children.size());
+}
+
 ScriptTextView &getTextView(ScriptWindow &window, int control) {
   auto *view = dynamic_cast<ScriptTextView *>(&getControl(window, control));
   if (!view)
@@ -1104,8 +1124,10 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           label->setText(text, labelColor);
         else if (auto *button = dynamic_cast<ScriptButton *>(&widget))
           button->setText(text);
+        else if (auto *checkbox = dynamic_cast<CheckBox *>(&widget))
+          checkbox->setText(std::move(text));
         else
-          throw std::runtime_error("MasterX control has no label or button text");
+          throw std::runtime_error("MasterX control has no editable label");
         return 1;
       });
   bindCommand("mx_button_clicked", "int window, int button",
@@ -1119,6 +1141,49 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         if (button->clicks == 0)
           return 0;
         --button->clicks;
+        return 1;
+      });
+  bindCommand("mx_checkbox_create", "int window, const char *text, int x, int y, int width, int height,"
+                                    " int checked, int action",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, std::string text, int x, int y,
+          int width, int height, int checked, int action) {
+        auto &window = getWindow(desktop, id);
+        checkPosition(x, y);
+        checkSize(width, height, 10, 10);
+        return addValueControl(window, std::make_unique<CheckBox>(
+            window, SDL_Rect{x, y, width, height}, std::move(text), checked != 0), action);
+      });
+  bindCommand("mx_slider_create", "int window, int x, int y, int width, int height,"
+                                  " int minimum, int maximum, int value, int action",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int x, int y, int width, int height,
+          int minimum, int maximum, int value, int action) {
+        auto &window = getWindow(desktop, id);
+        checkPosition(x, y);
+        checkSize(width, height, 13, 8);
+        return addValueControl(window, std::make_unique<Slider>(
+            window, SDL_Rect{x, y, width, height}, minimum, maximum, value), action);
+      });
+  bindCommand("mx_progress_create", "int window, int x, int y, int width, int height,"
+                                    " int minimum, int maximum, int value",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int x, int y, int width, int height,
+          int minimum, int maximum, int value) {
+        auto &window = getWindow(desktop, id);
+        checkPosition(x, y);
+        checkSize(width, height, 3, 3);
+        return addValueControl(window, std::make_unique<ProgressBar>(
+            window, SDL_Rect{x, y, width, height}, minimum, maximum, value));
+      });
+  bindCommand("mx_control_get_value", "int window, int control",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
+        auto *window = findWindow(desktop, id);
+        return window ? getValueControl(*window, control).value() : 0;
+      });
+  bindCommand("mx_control_set_value", "int window, int control, int value",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int value) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        getValueControl(*window, control).setValue(value);
         return 1;
       });
   bindCommand("mx_canvas_create", "int window, int x, int y, int width, int height",

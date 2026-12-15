@@ -1,6 +1,10 @@
 #include "mx_controls.hpp"
 #include "mx_chrome.hpp"
 #include "mx_window.hpp"
+#include <algorithm>
+#include <cstdint>
+#include <stdexcept>
+#include <utility>
 
 namespace mx {
 
@@ -270,6 +274,203 @@ void Button::resizeWindow(int w, int h) {
   if (rcallback && parent) {
     rcallback(parent, w, h);
   }
+}
+
+namespace {
+
+constexpr SDL_Color controlLight{255, 255, 255, 255};
+constexpr SDL_Color controlDark{96, 96, 96, 255};
+constexpr SDL_Color controlFace{235, 235, 235, 255};
+constexpr SDL_Color controlInk{25, 25, 25, 255};
+constexpr SDL_Color controlAccent{40, 82, 186, 255};
+constexpr int sliderThumbWidth = 12;
+
+void fillControl(SDL_Renderer *renderer, const SDL_Rect &bounds, SDL_Color color) {
+  SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+  SDL_RenderFillRect(renderer, &bounds);
+}
+
+bool pointerLeft(const SDL_Event &event) {
+#ifdef MASTERX_SDL3
+  return mx::mouseLeftWindow(event) || event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
+#else
+  return mx::mouseLeftWindow(event) ||
+         (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST);
+#endif
+}
+
+} // namespace
+
+ValueControl::ValueControl(Window &window, SDL_Rect geometry, int minimum, int maximum, int value)
+    : geometry_(geometry), minimum_(minimum), maximum_(maximum) {
+  if (minimum >= maximum)
+    throw std::invalid_argument("MasterX control minimum must be smaller than its maximum");
+  parent = &window;
+  setValue(value);
+}
+
+void ValueControl::setValue(int value) {
+  value_ = std::clamp(value, minimum_, maximum_);
+}
+
+SDL_Rect ValueControl::bounds() const {
+  SDL_Rect client{};
+  parent->getDrawRect(client);
+  return {client.x + geometry_.x, client.y + geometry_.y, geometry_.w, geometry_.h};
+}
+
+bool ValueControl::hit(const mxApp &app, SDL_Point point) const {
+  SDL_Rect client{};
+  parent->getDrawRect(client);
+  const auto area = bounds();
+  const SDL_Rect workspace{0, kMenuBarHeight, app.width,
+                           std::max(0, app.height - kMenuBarHeight - kTaskbarHeight)};
+  return show && SDL_PointInRect(&point, &area) && SDL_PointInRect(&point, &client) &&
+         SDL_PointInRect(&point, &workspace);
+}
+
+int ValueControl::positionForValue(int extent) const {
+  const auto span = static_cast<std::int64_t>(maximum_) - minimum_;
+  const auto offset = static_cast<std::int64_t>(value_) - minimum_;
+  return static_cast<int>((offset * extent + span / 2) / span);
+}
+
+int ValueControl::valueAtPosition(int position, int extent) const {
+  const auto span = static_cast<std::int64_t>(maximum_) - minimum_;
+  const auto distance = static_cast<std::int64_t>(std::clamp(position, 0, extent));
+  return static_cast<int>(minimum_ + (span * distance + extent / 2) / extent);
+}
+
+void ValueControl::changeValue(mxApp &app, SDL_Event &event, int value) {
+  const int previous = value_;
+  setValue(value);
+  if (value_ != previous && callback)
+    callback(app, parent, event);
+}
+
+CheckBox::CheckBox(Window &window, SDL_Rect geometry, std::string text, bool checked)
+    : ValueControl(window, geometry, 0, 1, checked), text_(std::move(text)) {}
+
+void CheckBox::setText(std::string text) {
+  text_ = std::move(text);
+  label_.reset();
+}
+
+void CheckBox::draw(mxApp &app) {
+  if (!show)
+    return;
+  const auto rect = bounds();
+  const int side = std::min({16, rect.w, rect.h});
+  const SDL_Rect box{rect.x, rect.y + (rect.h - side) / 2, side, side};
+  fillControl(app.ren, box, pressed_ ? controlFace : controlLight);
+  drawBevel(app.ren, box, controlDark, controlLight);
+  if (value() && side >= 10) {
+    SDL_SetRenderDrawColor(app.ren, controlAccent.r, controlAccent.g, controlAccent.b, 255);
+    SDL_RenderDrawLine(app.ren, box.x + 3, box.y + side / 2, box.x + 6, box.y + side - 4);
+    SDL_RenderDrawLine(app.ren, box.x + 6, box.y + side - 4, box.x + side - 3, box.y + 3);
+  }
+
+  const int textWidth = rect.w - side - 6;
+  if (text_.empty() || textWidth <= 0 || !app.font)
+    return;
+  if (!label_) {
+    const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> surface(
+        mx::blendedText(app.font, text_.c_str(), controlInk), SDL_FreeSurface);
+    if (surface)
+      label_.reset(SDL_CreateTextureFromSurface(app.ren, surface.get()));
+  }
+  if (label_) {
+    const SDL_Rect source{0, 0, std::min(textWidth, label_->w), std::min(rect.h, label_->h)};
+    const SDL_Rect destination{box.x + side + 6, rect.y + (rect.h - source.h) / 2, source.w, source.h};
+    SDL_RenderCopy(app.ren, label_.get(), &source, &destination);
+  }
+}
+
+bool CheckBox::event(mxApp &app, SDL_Event &event) {
+  if (!show || pointerLeft(event))
+    pressed_ = false;
+  if ((event.type != SDL_MOUSEBUTTONDOWN && event.type != SDL_MOUSEBUTTONUP) ||
+      event.button.button != SDL_BUTTON_LEFT)
+    return false;
+
+  const SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+  if (event.type == SDL_MOUSEBUTTONDOWN) {
+    pressed_ = hit(app, point);
+    return pressed_;
+  }
+  const bool clicked = std::exchange(pressed_, false) && hit(app, point);
+  if (clicked)
+    changeValue(app, event, !value());
+  return clicked;
+}
+
+Slider::Slider(Window &window, SDL_Rect geometry, int minimum, int maximum, int value)
+    : ValueControl(window, geometry, minimum, maximum, value) {
+  if (geometry.w <= sliderThumbWidth || geometry.h < 8)
+    throw std::invalid_argument("MasterX slider requires at least 13 by 8 pixels");
+}
+
+void Slider::draw(mxApp &app) {
+  if (!show)
+    return;
+  const auto rect = bounds();
+  const int travel = rect.w - sliderThumbWidth;
+  const SDL_Rect track{rect.x + sliderThumbWidth / 2, rect.y + (rect.h - 4) / 2, travel + 1, 4};
+  fillControl(app.ren, track, controlDark);
+  drawBevel(app.ren, track, controlDark, controlLight);
+  const SDL_Rect thumb{rect.x + positionForValue(travel), rect.y, sliderThumbWidth, rect.h};
+  fillControl(app.ren, thumb, dragging_ ? controlAccent : controlFace);
+  drawBevel(app.ren, thumb, controlLight, controlDark);
+}
+
+void Slider::moveTo(mxApp &app, SDL_Event &event, int x) {
+  const auto rect = bounds();
+  changeValue(app, event, valueAtPosition(x - rect.x - sliderThumbWidth / 2,
+                                         rect.w - sliderThumbWidth));
+}
+
+bool Slider::event(mxApp &app, SDL_Event &event) {
+  if (!show || pointerLeft(event)) {
+    dragging_ = false;
+    return false;
+  }
+  if (event.type == SDL_MOUSEMOTION) {
+    dragging_ = dragging_ && (event.motion.state & SDL_BUTTON_LMASK);
+    if (dragging_)
+      moveTo(app, event, static_cast<int>(event.motion.x));
+    return dragging_;
+  }
+  if ((event.type != SDL_MOUSEBUTTONDOWN && event.type != SDL_MOUSEBUTTONUP) ||
+      event.button.button != SDL_BUTTON_LEFT)
+    return false;
+
+  const SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+  if (event.type == SDL_MOUSEBUTTONDOWN) {
+    dragging_ = hit(app, point);
+    if (!dragging_)
+      return false;
+  } else if (!std::exchange(dragging_, false)) {
+    return false;
+  }
+  moveTo(app, event, point.x);
+  return true;
+}
+
+ProgressBar::ProgressBar(Window &window, SDL_Rect geometry, int minimum, int maximum, int value)
+    : ValueControl(window, geometry, minimum, maximum, value) {
+  if (geometry.w < 3 || geometry.h < 3)
+    throw std::invalid_argument("MasterX progress bar requires at least 3 by 3 pixels");
+}
+
+void ProgressBar::draw(mxApp &app) {
+  if (!show)
+    return;
+  const auto rect = bounds();
+  fillControl(app.ren, rect, controlFace);
+  drawBevel(app.ren, rect, controlDark, controlLight);
+  const SDL_Rect progress{rect.x + 1, rect.y + 1, positionForValue(rect.w - 2), rect.h - 2};
+  if (progress.w > 0)
+    fillControl(app.ren, progress, controlAccent);
 }
 
 Image::Image(mxApp &app) : x(0), y(0), w(0), h(0), image(nullptr) {}

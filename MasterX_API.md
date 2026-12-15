@@ -131,7 +131,7 @@ int mx_button_clicked(int window, int button);
 | --- | --- |
 | `mx_label_create` | Adds a label using MasterX's system font. Returns the label handle. |
 | `mx_button_create` | Adds a button at the requested position and size. Returns the button handle. Width and height must be positive. |
-| `mx_control_set_text` | Updates a label or button and returns 1. Returns 0 if the window was closed. |
+| `mx_control_set_text` | Updates the text of a label, button, or checkbox and returns 1. Returns 0 if the window was closed. |
 | `mx_button_clicked` | Consumes one queued click and returns 1. Returns 0 if the window is gone or the button has no pending clicks. |
 
 Poll click events from the script and use `mx_ui_wait` between polls. A
@@ -145,6 +145,37 @@ while (mx_window_is_open(window)) {
     mx_ui_wait(20);
 }
 ```
+
+## Checkboxes, sliders, and progress bars
+
+```c
+int mx_checkbox_create(int window, const char *text, int x, int y,
+                       int width, int height, int checked, int action);
+int mx_slider_create(int window, int x, int y, int width, int height,
+                     int minimum, int maximum, int value, int action);
+int mx_progress_create(int window, int x, int y, int width, int height,
+                       int minimum, int maximum, int value);
+int mx_control_get_value(int window, int control);
+int mx_control_set_value(int window, int control, int value);
+```
+
+- A checkbox toggles between `0` and `1` when clicked. Pass a nonzero
+  `checked` value to start checked. Its minimum size is 10 × 10 pixels.
+- A horizontal slider accepts clicks and drags. Its minimum size is
+  13 × 8 pixels. A progress bar displays a value and accepts no input.
+  Its minimum size is 3 × 3 pixels.
+- Slider and progress ranges are inclusive. `minimum` must be less than
+  `maximum`. Initial values and values set by scripts clamp to the range.
+  Setting a checkbox value clamps it to `0` or `1`.
+- Pass a positive `action` to queue it through `mx_dimension_next_action`
+  when a user changes a checkbox or slider. Use `0` to skip notifications.
+  Script calls to `mx_control_set_value` update the control without queuing
+  an action. An action identifies the control using the code you supplied.
+- `mx_control_get_value` returns the current value, or `0` for a closed
+  window. `mx_control_set_value` returns `1` on success, or `0` for a closed
+  window. Both raise an error for a control without a numeric value.
+
+Run `run("examples/masterx/basic-controls.c");` in mXTerm to try all three.
 
 ## TextView
 
@@ -404,6 +435,7 @@ directory that contains `examples`.
 | --- | --- |
 | `hello-window.c` | Creates a window and label in the current dimension, then leaves the window open when the script returns. |
 | `masterx-desktop.c` | Creates a dimension with a click counter, updates a label in response to a button, and returns to the previous dimension when closed. |
+| `basic-controls.c` | Links a slider to a progress bar and uses a checkbox to turn the link on or off. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
 | `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |
