@@ -70,6 +70,11 @@ public:
     postAction(closeAction);
     return true;
   }
+  void clearItemViewFocus() {
+    for (auto &control : children)
+      if (auto *view = dynamic_cast<ItemView *>(control.get()))
+        view->clearKeyboardFocus();
+  }
   bool event(mxApp &app, SDL_Event &event) override {
 #ifdef MASTERX_SDL3
     const bool focusLost = event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
@@ -102,12 +107,18 @@ public:
         }
       }
     }
-    if (isDraw() && textView && (event.type == SDL_TEXTINPUT || event.type == SDL_KEYDOWN))
-      return textView->event(app, event);
-    if (isDraw() && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
-      for (auto &control : children)
-        if (auto *view = dynamic_cast<ItemView *>(control.get()); view && view->event(app, event))
-          return true;
+    const bool keyEvent = event.type == SDL_KEYDOWN || event.type == SDL_KEYUP;
+    if (isDraw() && (keyEvent || event.type == SDL_TEXTINPUT)) {
+      const auto focused = std::ranges::find_if(children, [](const auto &control) {
+        const auto *view = dynamic_cast<const ItemView *>(control.get());
+        return view && view->hasKeyboardFocus();
+      });
+      if (focused != children.end() && (*focused)->event(app, event))
+        return true;
+      if (textView && event.type != SDL_KEYUP && focused == children.end())
+        return textView->event(app, event);
+      if (!keyEvent)
+        return false;
       const auto key = mx::eventKey(event);
       if (!event.key.repeat && key > 1 && std::in_range<int>(key)) {
         const int value = static_cast<int>(key);
@@ -116,9 +127,7 @@ public:
       return true;
     }
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
-      for (auto &control : children)
-        if (auto *view = dynamic_cast<ItemView *>(control.get()))
-          view->clearKeyboardFocus();
+      clearItemViewFocus();
     return Window::event(app, event);
   }
 
@@ -294,10 +303,11 @@ ScriptTextView &getTextView(ScriptWindow &window, int control) {
   return *view;
 }
 
-int createTextView(mxApp &app, ScriptWindow &window, TextEditor::Mode mode) {
+int createTextView(mxApp &app, ScriptWindow &window, TextEditor::Mode mode,
+                   std::optional<SDL_Rect> bounds = std::nullopt) {
   if (window.textView)
     throw std::runtime_error("A MasterX window can have one TextView");
-  auto view = std::make_unique<ScriptTextView>(app, window, mode);
+  auto view = std::make_unique<ScriptTextView>(app, window, mode, bounds);
   auto *created = view.get();
   window.children.push_back(std::move(view));
   window.textView = created;
@@ -921,6 +931,22 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
         return createTextView(app, getWindow(desktop, id), TextEditor::Mode::document);
       });
+  bindCommand("mx_textview_create_at", "int window, int x, int y, int width, int height",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, int x, int y, int width, int height) {
+        checkPosition(x, y);
+        checkSize(width, height, 32, 48);
+        return createTextView(app, getWindow(desktop, id), TextEditor::Mode::document,
+                              SDL_Rect{x, y, width, height});
+      });
+  bindCommand("mx_textview_focus", "int window, int view",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        getTextView(*window, control);
+        window->clearItemViewFocus();
+        return 1;
+      });
   bindCommand("mx_textview_create_log", "int window",
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
         return createTextView(app, getWindow(desktop, id), TextEditor::Mode::log);
@@ -1233,6 +1259,25 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int node) {
         return getItemView<TreeView>(getWindow(desktop, id), control).isExpanded(node) ? 1 : 0;
       });
+  bindCommand("mx_treeview_set_activate_action", "int window, int tree, int action",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int action) {
+        if (action < 0)
+          throw std::runtime_error("MasterX tree action must be zero or positive");
+        auto &tree = getItemView<TreeView>(getWindow(desktop, id), control);
+        if (action == 0)
+          tree.setActivateCallback({});
+        else
+          tree.setActivateCallback([action](mxApp &, Window *window, SDL_Event &) {
+            static_cast<ScriptWindow *>(window)->postAction(action);
+            return true;
+          });
+        return 1;
+      });
+  bindCommand("mx_treeview_get_activated", "int window, int tree",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
+        auto *window = findWindow(desktop, id);
+        return window ? getItemView<TreeView>(*window, control).activated() : 0;
+      });
   bindCommand("mx_item_view_get_selected", "int window, int view",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
         auto *window = findWindow(desktop, id);
@@ -1245,13 +1290,36 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       });
   bindCommand("mx_item_view_set_text", "int window, int view, int item, const char *text",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int item, std::string text) {
-        getItemView(getWindow(desktop, id), control).setText(item, std::move(text));
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        getItemView(*window, control).setText(item, std::move(text));
         return 1;
       });
   bindCommand("mx_item_view_clear", "int window, int view",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
         getItemView(getWindow(desktop, id), control).clear();
         return 1;
+      });
+  interpreter.register_function("mx_config_read", NativeCallback(
+      [](const std::vector<NativeObject> &arguments) -> ExecutionValue {
+        const int capacity = arguments.at(1).as<int>();
+        const auto text = readTextFile(utf8Path(getPath("mx.cfg")));
+        if (!text || capacity <= 0 || text->size() >= static_cast<size_t>(capacity))
+          return int64_t{-1};
+        writeString(arguments.at(0), capacity, *text);
+        return static_cast<int64_t>(text->size());
+      }));
+  interpreter.submit("int mx_config_read(char *buffer, int capacity);");
+  bindCommand("mx_config_replace", "const char *original, const char *updated",
+      +[](LsCDesktop &, mxApp &, Dimension &, std::string original, std::string updated) {
+        const auto path = utf8Path(getPath("mx.cfg"));
+        const auto current = readTextFile(path);
+        if (!current)
+          return 0;
+        if (*current != original)
+          return -1;
+        return replaceTextFile(path, updated) ? 1 : 0;
       });
   bindCommand("mx_canvas_create", "int window, int x, int y, int width, int height",
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id,

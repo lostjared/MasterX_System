@@ -186,6 +186,8 @@ int mx_treeview_create(int window, int x, int y, int width, int height, int acti
 int mx_treeview_add(int window, int tree, int parent, const char *text);
 int mx_treeview_set_expanded(int window, int tree, int node, int expanded);
 int mx_treeview_is_expanded(int window, int tree, int node);
+int mx_treeview_set_activate_action(int window, int tree, int action);
+int mx_treeview_get_activated(int window, int tree);
 int mx_item_view_get_selected(int window, int view);
 int mx_item_view_select(int window, int view, int item);
 int mx_item_view_set_text(int window, int view, int item, const char *text);
@@ -208,7 +210,11 @@ int mx_item_view_clear(int window, int view);
 - A positive `action` is queued through `mx_dimension_next_action` when
   user input changes the selection. Pass `0` to skip notifications.
   Programmatic selection and expansion changes are silent. Setters and
-  `clear` return `1` on success. Invalid handles raise an ls-C error.
+  `clear` return `1` on success. Setting item text returns `0` if the window
+  has closed. Invalid handles on an existing window raise an ls-C error.
+- Set a positive activation action to receive a separate event on leaf-node
+  double-click or Enter. Read the last activated node with
+  `mx_treeview_get_activated`. Use `0` to disable activation events.
 
 Open both controls with `run("examples/masterx/item-views.c");` in mXTerm.
 
@@ -221,6 +227,8 @@ window. Keyboard input follows the focused MasterX window.
 
 ```c
 int mx_textview_create(int window);
+int mx_textview_create_at(int window, int x, int y, int width, int height);
+int mx_textview_focus(int window, int view);
 int mx_textview_create_log(int window);
 int mx_textview_append_log(int window, int view, const char *text);
 int mx_textview_load(int window, int view, const char *path);
@@ -238,6 +246,8 @@ int mx_textview_set_source_mode(int window, int view, int enabled);
 | Function | Behavior |
 | --- | --- |
 | `mx_textview_create` | Creates an empty TextView and returns its control handle. |
+| `mx_textview_create_at` | Creates a TextView in a client-area rectangle, leaving room for other controls. The minimum size is 32 × 48 pixels. |
+| `mx_textview_focus` | Gives the TextView keyboard input within its window. Returns `1`, or `0` if the window has closed. |
 | `mx_textview_create_log` | Creates a read-only TextView for scrollable messages and returns its control handle. The user can select and copy text. |
 | `mx_textview_append_log` | Adds an entry to a log TextView and scrolls to the newest line. Returns 1 when appended or 0 for empty text, a closed window, or a regular TextView. The log retains its latest 500 lines. |
 | `mx_textview_load` | Replaces the buffer with the contents of a UTF-8 file. Returns 1 on success or 0 on a read or format error. A successful load starts a clean buffer with empty history. |
@@ -460,6 +470,20 @@ while ((key = mx_window_next_key(window)) != 0) {
 }
 ```
 
+## Configuration file
+
+```c
+int mx_config_read(char *buffer, int capacity);
+int mx_config_replace(const char *original, const char *updated);
+```
+
+`mx_config_read` copies the UTF-8 contents of the active `mx.cfg`, preserving
+its line endings and any UTF-8 BOM. It returns the byte count or `-1` if the
+file cannot be read or does not fit. Pass the buffer size including its NUL
+terminator. `mx_config_replace` saves updated text and returns `1`. It returns
+`-1` if the file differs from `original`, or `0` on a read or write failure.
+Saved settings take effect the next time MasterX starts.
+
 ## Installed examples
 
 These programs are in `examples/masterx` under the Windows install directory
@@ -472,6 +496,7 @@ directory that contains `examples`.
 | `masterx-desktop.c` | Creates a dimension with a click counter, updates a label in response to a button, and returns to the previous dimension when closed. |
 | `basic-controls.c` | Links a slider to a progress bar and uses a checkbox to turn the link on or off. |
 | `item-views.c` | Shows a scrollable ListBox and a hierarchical TreeView with selection notifications. |
+| `config.c` | Opens the active `mx.cfg` as a tree. Double-click a setting, edit its value below the tree, and click Save. Open Config from the Dashboard or Launch menu. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
 | `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |

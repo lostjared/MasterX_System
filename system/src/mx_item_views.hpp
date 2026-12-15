@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mx_abstract_control.hpp"
+#include <utility>
 
 namespace mx {
 
@@ -14,6 +15,9 @@ public:
   void select(int item);
   void setText(int item, std::string text);
   void clearKeyboardFocus() { keyboardFocused_ = false; }
+  bool hasKeyboardFocus() const { return keyboardFocused_; }
+  int activated() const { return activated_; }
+  void setActivateCallback(EventCallback callback) { activateCallback_ = std::move(callback); }
 
 protected:
   ItemView(Window &window, SDL_Rect geometry, bool tree);
@@ -45,6 +49,7 @@ private:
   void drawRow(mxApp &app, int item, const SDL_Rect &row);
   int disclosureX(const SDL_Rect &row, const Item &item) const;
   void notifySelection(mxApp &app, SDL_Event &event, int previous);
+  void activate(mxApp &app, SDL_Event &event);
   bool keyEvent(mxApp &app, SDL_Event &event, const Layout &layout);
 
   SDL_Rect geometry_;
@@ -52,6 +57,8 @@ private:
   std::vector<Item> items_{1};
   std::vector<int> rows_;
   int selected_ = 0;
+  int activated_ = 0;
+  EventCallback activateCallback_;
   int first_ = 0;
   int thumbOffset_ = -1;
   bool rowsDirty_ = false;

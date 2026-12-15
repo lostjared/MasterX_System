@@ -70,7 +70,7 @@ void ItemView::clear() {
   items_.resize(1);
   items_[0] = Item{};
   rows_.clear();
-  selected_ = first_ = 0;
+  selected_ = activated_ = first_ = 0;
   thumbOffset_ = -1;
   rowsDirty_ = revealSelection_ = false;
 }
@@ -230,10 +230,22 @@ void ItemView::notifySelection(mxApp &app, SDL_Event &event, int previous) {
     callback(app, parent, event);
 }
 
+void ItemView::activate(mxApp &app, SDL_Event &event) {
+  if (selected_ && activateCallback_) {
+    activated_ = selected_;
+    activateCallback_(app, parent, event);
+  }
+}
+
 bool ItemView::keyEvent(mxApp &app, SDL_Event &event, const Layout &view) {
   if (!keyboardFocused_ || rows_.empty())
     return false;
   const auto key = mx::eventKey(event);
+  if (activateCallback_ && (key == SDLK_RETURN || key == SDLK_KP_ENTER)) {
+    if (event.type == SDL_KEYDOWN && !event.key.repeat)
+      activate(app, event);
+    return true;
+  }
   const bool vertical = key == SDLK_UP || key == SDLK_DOWN || key == SDLK_HOME || key == SDLK_END ||
                         key == SDLK_PAGEUP || key == SDLK_PAGEDOWN;
   if (!vertical && !(tree_ && (key == SDLK_LEFT || key == SDLK_RIGHT)))
@@ -350,6 +362,8 @@ bool ItemView::event(mxApp &app, SDL_Event &event) {
       else
         select(item);
       notifySelection(app, event, previous);
+      if (event.button.clicks == 2 && (!tree_ || !entry.firstChild))
+        activate(app, event);
     }
   }
   return true;

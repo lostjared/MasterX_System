@@ -60,9 +60,10 @@ bool validText(std::string_view text) {
 
 } // namespace
 
-ScriptTextView::ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode)
+ScriptTextView::ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode,
+                               std::optional<SDL_Rect> bounds)
     : font(app.loadFont(app.term_font, defaultFontSize), TTF_CloseFont),
-      editor(font.get(), SDL_Color{20, 20, 20, 255}, mode), fontSize(defaultFontSize) {
+      editor(font.get(), SDL_Color{20, 20, 20, 255}, mode), fontSize(defaultFontSize), bounds(bounds) {
   parent = &window;
 }
 
@@ -73,6 +74,12 @@ void ScriptTextView::draw(mxApp &app) {
   area.y += kTitleBarHeight + 1;
   area.w -= 2;
   area.h -= kTitleBarHeight + 2;
+  if (bounds) {
+    area.x += bounds->x;
+    area.y += bounds->y;
+    area.w = std::min(area.w - bounds->x, bounds->w);
+    area.h = std::min(area.h - bounds->y, bounds->h);
+  }
   if (show && area.w > 0 && area.h > 0) {
     const bool focused = parent->dim->events.currentWindow() == parent &&
                          (SDL_GetWindowFlags(app.win) & SDL_WINDOW_INPUT_FOCUS);
@@ -100,15 +107,23 @@ bool ScriptTextView::adjustFontSize(mxApp &app, int delta) {
   return true;
 }
 
-bool ScriptTextView::load(const std::filesystem::path &path) {
+std::optional<std::string> readTextFile(const std::filesystem::path &path) {
   std::ifstream stream(path, std::ios::binary | std::ios::ate);
   const auto size = stream.tellg();
   if (size < 0 || size > static_cast<std::streamoff>(maxTextBytes))
-    return false;
+    return std::nullopt;
   std::string content(static_cast<size_t>(size), '\0');
   stream.seekg(0);
   if (!stream.read(content.data(), size) || !validText(content))
+    return std::nullopt;
+  return content;
+}
+
+bool ScriptTextView::load(const std::filesystem::path &path) {
+  auto loaded = readTextFile(path);
+  if (!loaded)
     return false;
+  auto &content = *loaded;
 
   const bool hasBom = content.starts_with("\xef\xbb\xbf");
   if (hasBom)
@@ -134,7 +149,16 @@ bool ScriptTextView::save(const std::filesystem::path &path) {
       output += '\r';
     output += byte;
   }
-  if (output.size() > maxTextBytes)
+  if (!replaceTextFile(path, output))
+    return false;
+  const auto name = path.filename().u8string();
+  editor.setFilename(std::string(name.begin(), name.end()));
+  editor.markSaved();
+  return true;
+}
+
+bool replaceTextFile(const std::filesystem::path &path, std::string_view output) {
+  if (path.filename().empty() || !validText(output))
     return false;
 
   // Write beside the destination and replace it only after a successful flush.
@@ -180,9 +204,6 @@ bool ScriptTextView::save(const std::filesystem::path &path) {
     return false;
   }
 #endif
-  const auto name = path.filename().u8string();
-  editor.setFilename(std::string(name.begin(), name.end()));
-  editor.markSaved();
   return true;
 }
 

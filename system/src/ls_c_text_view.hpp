@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <optional>
+#include <string_view>
 
 namespace mx {
 
@@ -13,7 +15,8 @@ private:
   std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font;
 
 public:
-  ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode);
+  ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode,
+                 std::optional<SDL_Rect> bounds = std::nullopt);
   void setWindowPos(int, int) override {}
   void draw(mxApp &app) override;
   bool event(mxApp &app, SDL_Event &event) override;
@@ -30,9 +33,13 @@ private:
   static constexpr bool defaultCrLf = false;
 #endif
   int fontSize;
+  std::optional<SDL_Rect> bounds;
   bool crlf = defaultCrLf;
   bool bom = false;
 };
+
+std::optional<std::string> readTextFile(const std::filesystem::path &path);
+bool replaceTextFile(const std::filesystem::path &path, std::string_view text);
 
 #ifdef _WIN32
 std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial);
