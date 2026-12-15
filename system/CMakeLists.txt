@@ -3,6 +3,8 @@ project(MasterX LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 option(MASTERX_USE_SDL2 "Use SDL2 for older desktop runtimes" OFF)
 if(MASTERX_USE_SDL2)
   find_package(SDL2 CONFIG REQUIRED)
