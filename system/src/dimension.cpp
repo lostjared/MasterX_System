@@ -180,9 +180,30 @@ void DimensionContainer::startTransition(SDL_Texture *nextWp) {
   nextWallpaper = nextWp;
 }
 
+void DimensionContainer::startTransitionFromFrame(mxApp &app) {
+  if (!app.tex)
+    return;
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> frame(
+      app.ren->createTarget(app.width, app.height), SDL_DestroyTexture);
+  if (!frame)
+    return;
+
+  auto *target = SDL_GetRenderTarget(app.ren);
+  const auto blend = app.tex->blend;
+  SDL_SetRenderTarget(app.ren, frame.get());
+  SDL_SetTextureBlendMode(app.tex, SDL_BLENDMODE_NONE);
+  SDL_RenderCopy(app.ren, app.tex, nullptr, nullptr);
+  SDL_SetTextureBlendMode(app.tex, blend);
+  SDL_SetRenderTarget(app.ren, target);
+
+  finishTransition();
+  transitionTexture = std::move(frame);
+  nextWallpaper = transitionTexture.get();
+}
+
 void DimensionContainer::finishTransition() {
   nextWallpaper = nullptr;
-  closingWallpaper.reset();
+  transitionTexture.reset();
   transitionAlpha = 255;
 }
 
@@ -198,9 +219,9 @@ void DimensionContainer::retainClosingWallpaper(mxApp &app, DimensionContainer &
   if (closing.wallpaperShader) {
     // Keep the rendered effect after the closing dimension releases its shader.
     auto *target = SDL_GetRenderTarget(app.ren);
-    closingWallpaper.reset(app.ren->createTarget(app.width, app.height));
-    if (closingWallpaper) {
-      SDL_SetRenderTarget(app.ren, closingWallpaper.get());
+    transitionTexture.reset(app.ren->createTarget(app.width, app.height));
+    if (transitionTexture) {
+      SDL_SetRenderTarget(app.ren, transitionTexture.get());
       const auto blend = closing.wallpaper->blend;
       SDL_SetTextureBlendMode(closing.wallpaper, SDL_BLENDMODE_NONE);
       SDL_RenderCopy(app.ren, closing.wallpaper, nullptr, nullptr);
@@ -213,9 +234,9 @@ void DimensionContainer::retainClosingWallpaper(mxApp &app, DimensionContainer &
       SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
     }
   }
-  if (!closingWallpaper)
-    closingWallpaper.reset(std::exchange(closing.wallpaper, nullptr));
-  nextWallpaper = closingWallpaper.get();
+  if (!transitionTexture)
+    transitionTexture.reset(std::exchange(closing.wallpaper, nullptr));
+  nextWallpaper = transitionTexture.get();
 }
 
 void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {

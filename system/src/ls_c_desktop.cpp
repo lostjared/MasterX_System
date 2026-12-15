@@ -585,7 +585,8 @@ void LsCDesktop::post(Command command, const std::shared_ptr<Run> &run) {
 }
 
 int LsCDesktop::createScriptWindow(mxApp &app, Dimension &desktop, int id,
-                                  const std::string &title, int x, int y, int width, int height) {
+                                  const std::string &title, int x, int y, int width, int height,
+                                  bool visible) {
   auto &dimension = getDimension(desktop, id);
   checkPosition(x, y);
   checkSize(width, height, 160, 80);
@@ -599,10 +600,12 @@ int LsCDesktop::createScriptWindow(mxApp &app, Dimension &desktop, int id,
   created->setRect({x, y, width, height});
   created->setSystemBar(desktop.system_bar);
   created->removeAtClose(true);
-  created->show(true);
   dimension.objects.push_back(std::move(window));
-  dimension.events.addWindow(created);
-  dimension.events.setFocus(created);
+  if (visible) {
+    created->show(true);
+    dimension.events.addWindow(created);
+    dimension.events.setFocus(created);
+  }
   return created->id;
 }
 
@@ -700,9 +703,12 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       }));
   interpreter.submit("int mx_dimension_create(const char *name);");
   bindCommand("mx_dimension_show", "int dimension",
-      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
-        getDimension(desktop, id);
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
+        auto &dimension = getDimension(desktop, id);
+        const bool opening = !dimension.isActive() && desktop.getCurrentDimension() != id - 1;
         desktop.setCurrentDimension(id - 1);
+        if (opening)
+          dimension.startTransitionFromFrame(app);
         desktop.system_bar->activateDimension(id - 1);
         return 1;
       });
@@ -752,6 +758,11 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           int x, int y, int width, int height) {
         return api.createScriptWindow(app, desktop, id, title, x, y, width, height);
       });
+  bindCommand("mx_window_create_hidden", "int dimension, const char *title, int x, int y, int width, int height",
+      +[](LsCDesktop &api, mxApp &app, Dimension &desktop, int id, std::string title,
+          int x, int y, int width, int height) {
+        return api.createScriptWindow(app, desktop, id, title, x, y, width, height, false);
+      });
   bindCommand("mx_window_create_bottom", "int dimension, const char *title, int width, int height",
       +[](LsCDesktop &api, mxApp &app, Dimension &desktop, int id, std::string title,
           int width, int height) {
@@ -785,8 +796,11 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           desktop.system_bar->activateDimension(index);
           if (window->minimized)
             desktop.system_bar->restoreWindow(window);
+          auto &events = window->dim->events;
+          if (std::ranges::find(events.window_stack, window) == events.window_stack.end())
+            events.addWindow(window);
           window->show(true);
-          window->dim->events.setFocus(window);
+          events.setFocus(window);
           return 1;
         }
         return 0;

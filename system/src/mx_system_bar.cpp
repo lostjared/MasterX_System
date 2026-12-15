@@ -224,17 +224,26 @@ SystemBar::Layout SystemBar::layoutFor(const mxApp &app) {
   if (!animationComplete || !dimensions)
     return layout;
 
+  const int buttonY = layout.bar.y + (layout.bar.h - buttonHeight) / 2;
+  const int dashboardWidth = std::clamp(layout.launch.x - 2 * buttonGap, 0, buttonWidth);
+  if (dashboardWidth > 0 && !dimensions->empty() && dimensions->front())
+    layout.buttons.push_back({0, {buttonGap, buttonY, dashboardWidth, buttonHeight}, {}});
+
   std::vector<int> active;
   for (int index : activeDimensionsStack) {
+    if (index == 0)
+      continue;
     const auto *dimension = static_cast<DimensionContainer *>((*dimensions)[index].get());
     if (dimension && dimension->isActive())
       active.push_back(index);
   }
 
   const int pitch = buttonWidth + buttonGap;
-  int capacity = std::max(0, (layout.launch.x - buttonGap) / pitch);
+  const int firstX = buttonGap + static_cast<int>(layout.buttons.size()) * pitch;
+  const int availableWidth = layout.launch.x - firstX;
+  int capacity = std::max(0, availableWidth / pitch);
   if (static_cast<int>(active.size()) > capacity) {
-    capacity = std::max(0, (layout.launch.x - buttonGap - 2 * (arrowWidth + buttonGap)) / pitch);
+    capacity = std::max(0, (availableWidth - 2 * (arrowWidth + buttonGap)) / pitch);
     const int rightX = layout.launch.x - buttonGap - arrowWidth;
     const int arrowY = layout.bar.y + (layout.bar.h - arrowHeight) / 2;
     if (capacity > 0) {
@@ -248,16 +257,12 @@ SystemBar::Layout SystemBar::layoutFor(const mxApp &app) {
   layout.canScrollLeft = visible > 0 && bar_offset > 0;
   layout.canScrollRight = visible > 0 && bar_offset + visible < active.size();
 
-  const int buttonY = layout.bar.y + (layout.bar.h - buttonHeight) / 2;
   for (size_t slot = 0; slot < visible; ++slot) {
     const int index = active[bar_offset + slot];
-    const auto *dimension = static_cast<DimensionContainer *>((*dimensions)[index].get());
-    const int x = buttonGap + static_cast<int>(slot) * pitch;
+    const int x = firstX + static_cast<int>(slot) * pitch;
     const SDL_Rect bounds{x, buttonY, buttonWidth, buttonHeight};
-    SDL_Rect close{};
-    if (dimension->name != "Dashboard")
-      close = {x + buttonWidth - closeSize - 5, buttonY + (buttonHeight - closeSize) / 2,
-               closeSize, closeSize};
+    const SDL_Rect close{x + buttonWidth - closeSize - 5, buttonY + (buttonHeight - closeSize) / 2,
+                         closeSize, closeSize};
     layout.buttons.push_back({index, bounds, close});
   }
   return layout;

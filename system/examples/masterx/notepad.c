@@ -91,8 +91,8 @@ int note_open(const char *path) {
     }
     cstd_snprintf(document->path, sizeof(document->path), "%s", path);
     int offset = (slot % 7) * 27;
-    document->window = mx_window_create(note_dimension, "Untitled - MasterX Notepad",
-                                        84 + offset, 60 + offset, 650, 411);
+    document->window = mx_window_create_hidden(note_dimension, "Untitled - MasterX Notepad",
+                                               84 + offset, 60 + offset, 650, 411);
     document->view = mx_textview_create(document->window);
     if (path[0] && !mx_textview_load(document->window, document->view, path)) {
         mx_window_close(document->window);
@@ -102,6 +102,7 @@ int note_open(const char *path) {
     }
     note_title(document);
     note_menus(document->window, 1);
+    mx_window_focus(document->window);
     return 1;
 }
 
@@ -177,11 +178,11 @@ void note_document_action(int window, int action) {
 int main(int argc, char **argv) {
     int previous = mx_dimension_current();
     note_dimension = mx_dimension_create("Notepad");
-    note_launcher = mx_window_create(note_dimension, "MasterX Notepad", 45, 48, 420, 120);
+    mx_dimension_show(note_dimension);
+    note_launcher = mx_window_create_hidden(note_dimension, "MasterX Notepad", 45, 48, 420, 120);
     mx_label_create(note_launcher, "Use File > New or Open to start a document.", 14, 15);
     note_menus(note_launcher, 0);
-    mx_dimension_show(note_dimension);
-
+    mx_window_focus(note_launcher);
     if (argc == 1)
         note_open("");
     else

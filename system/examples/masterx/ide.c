@@ -213,8 +213,8 @@ int ide_open(const char *path, const char *starter) {
         cstd_snprintf(document->untitled_name, sizeof(document->untitled_name),
                       "Untitled-%d.c", document->untitled_id);
     int offset = (slot % 7) * 27;
-    document->window = mx_window_create(ide_dimension, ide_name(document),
-                                        84 + offset, 60 + offset, 760, 470);
+    document->window = mx_window_create_hidden(ide_dimension, ide_name(document),
+                                               84 + offset, 60 + offset, 760, 470);
     mx_window_intercept_close(document->window, 1);
     document->view = mx_textview_create(document->window);
     mx_textview_set_source_mode(document->window, document->view, 1);
@@ -228,6 +228,7 @@ int ide_open(const char *path, const char *starter) {
         mx_textview_set_text(document->window, document->view, starter);
     ide_title(document);
     ide_menus(document->window, 1);
+    mx_window_focus(document->window);
     return 1;
 }
 
@@ -360,13 +361,13 @@ void ide_document_action(int window, int action) {
 int main(int argc, char **argv) {
     int previous = mx_dimension_current();
     ide_dimension = mx_dimension_create("IDE");
-    ide_launcher = mx_window_create(ide_dimension, "MasterX IDE", 45, 48, 485, 120);
+    mx_dimension_show(ide_dimension);
+    ide_launcher = mx_window_create_hidden(ide_dimension, "MasterX IDE", 45, 48, 485, 120);
     mx_window_intercept_close(ide_launcher, 1);
     mx_label_create(ide_launcher, "Use File to open source or start from a template.", 14, 15);
     mx_label_create(ide_launcher, "Use Run > Run in a source window to launch it in mXTerm.", 14, 42);
     ide_menus(ide_launcher, 0);
-    mx_dimension_show(ide_dimension);
-
+    mx_window_focus(ide_launcher);
     if (argc == 1)
         ide_open("", "");
     else

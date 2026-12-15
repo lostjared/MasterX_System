@@ -53,6 +53,7 @@ public:
   void hideDashboardIcon() { dashboardIconHidden = true; }
   bool hasDashboardIcon() const { return !dashboardIconHidden; }
   void startTransition(SDL_Texture *);
+  void startTransitionFromFrame(mxApp &app);
   void finishTransition();
   void forgetTransition(SDL_Texture *);
   void retainClosingWallpaper(mxApp &app, DimensionContainer &closing);
@@ -78,7 +79,7 @@ private:
   bool visible = false;
   bool dashboardIconHidden = false;
   int transitionAlpha = 255;
-  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> closingWallpaper{
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> transitionTexture{
       nullptr, SDL_DestroyTexture};
   bool matrix_on = false;
   unsigned int wallpaperShader = 0;

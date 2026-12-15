@@ -79,7 +79,8 @@ private:
   int submit(Command command, const std::shared_ptr<Run> &run);
   void post(Command command, const std::shared_ptr<Run> &run);
   int createScriptWindow(mxApp &app, Dimension &desktop, int id,
-                         const std::string &title, int x, int y, int width, int height);
+                         const std::string &title, int x, int y, int width, int height,
+                         bool visible = true);
 
   static void loadStandardIO(Interpreter &interpreter);
   Run *findRun(int dimension);

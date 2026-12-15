@@ -76,8 +76,9 @@ int mx_window_set_title(int window, const char *title);
 | --- | --- |
 | `mx_dimension_current` | Returns the active dimension's handle. Save it before switching if your script should restore the user's previous workspace. |
 | `mx_dimension_create` | Creates a dimension and returns its handle. Supply a nonempty name, optionally followed by a background and a shader. |
-| `mx_dimension_show` | Switches to the requested dimension and adds or brings it forward in the MasterX taskbar. Returns 1. |
+| `mx_dimension_show` | Switches to the requested dimension and adds or brings it forward in the MasterX taskbar. On first entry, the previous workspace fades out while the script continues setup. Returns 1. |
 | `mx_window_create` | Creates a visible, resizable window in the specified dimension and returns its handle. Supply a nonempty title. The dimension becomes visible when selected. |
+| `mx_window_create_hidden` | Takes the same arguments as `mx_window_create` and returns a window handle. Add menus and controls, then call `mx_window_focus` to show the finished window. |
 | `mx_window_create_bottom` | Creates a movable, resizable window centered just above the taskbar. The initial size shrinks to fit the workspace, down to the normal minimum window size. |
 | `mx_window_is_open` | Returns 1 for an existing window, including a minimized one, and 0 for a closed or missing window. |
 | `mx_window_close` | Closes the window and returns 1. Returns 0 if it was already closed or the handle does not exist. |
