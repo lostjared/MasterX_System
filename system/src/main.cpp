@@ -365,6 +365,7 @@ int main(int argc, char **argv) {
   bool start_terminal = false;
   int value = 0;
   int window_width = 1280, window_height = 720;
+  bool resolution_override = false;
   Argument<std::string> arg;
   try {
     while ((value = argz.proc(arg)) != -1) {
@@ -397,6 +398,7 @@ int main(int argc, char **argv) {
         std::string right = arg.arg_value.substr(pos + 1);
         window_width = atoi(left.c_str());
         window_height = atoi(right.c_str());
+        resolution_override = true;
         mx::system_out << "MasterX System: setting resolution: "
                        << arg.arg_value << "\n";
       } break;
@@ -473,7 +475,8 @@ int main(int argc, char **argv) {
 
   std::vector<std::unique_ptr<mx::Screen>> screen_obj;
   screens = &screen_obj;
-  if (!app.init("MasterX System", window_width, window_height)) {
+  if (!app.init("MasterX System", window_width, window_height,
+                !resolution_override)) {
 #ifdef _WIN32
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MasterX System",
                              "Could not start the renderer. MasterX requires "
