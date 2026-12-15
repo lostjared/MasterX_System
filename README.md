@@ -22,8 +22,6 @@ MXVM is intended to replace the original ETL (Easy Toy Language). It includes a 
 
 ## Linux build
 
-*Note: On Wayland run it with this command for now: SDL_VIDEODRIVER=x11 ./MasterX
-
 The native desktop uses SDL 3.2 or newer, SDL3_ttf 3.2 or newer, OpenGL ES 2,
 and libpng. Build with CMake, Ninja and a recent C++ compiler. The ls-C SDK
 requires C++23, libffi, and PCRE2. On Arch, install the desktop dependencies
