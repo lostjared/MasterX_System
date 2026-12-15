@@ -106,7 +106,7 @@ public:
   int getCurrentDimension() const;
   void removeScriptDimension(mxApp &app, int index, int previous);
 #ifdef MASTERX_LSC
-  void queueTerminalScript(std::filesystem::path path);
+  void queueTerminalScript(std::filesystem::path path, TerminalScriptReport report = {});
 #endif
   virtual void draw(mxApp &app) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
@@ -173,7 +173,11 @@ private:
   Terminal *termx;
   TerminalTabs *termtabs;
 #ifdef MASTERX_LSC
-  std::deque<std::filesystem::path> terminalScripts;
+  struct QueuedScript {
+    std::filesystem::path path;
+    TerminalScriptReport report;
+  };
+  std::deque<QueuedScript> terminalScripts;
 #endif
   DimensionContainer *piece_cont;
   MasterPiece *piece;

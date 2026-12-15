@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <tuple>
 #include <unordered_set>
@@ -84,8 +85,8 @@ bool cKeyword(std::string_view word) {
 }
 }
 
-TextEditor::TextEditor(TTF_Font *f, SDL_Color c, bool embedded)
-    : font(f), color(c), embedded(embedded) {
+TextEditor::TextEditor(TTF_Font *f, SDL_Color c, Mode mode)
+    : font(f), color(c), embedded(mode != Mode::terminal), logView(mode == Mode::log) {
   lines.emplace_back("");
 }
 
@@ -99,19 +100,25 @@ std::string TextEditor::buffer() const {
   return result;
 }
 
-void TextEditor::setBuffer(std::string_view text, bool dirty) {
-  std::vector<std::string> replacement;
+namespace {
+std::vector<std::string> splitLines(std::string_view text) {
+  std::vector<std::string> result;
   size_t start = 0;
   for (size_t i = 0; i < text.size(); ++i) {
     if (text[i] == '\n' || text[i] == '\r') {
-      replacement.emplace_back(text.substr(start, i - start));
+      result.emplace_back(text.substr(start, i - start));
       if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
         ++i;
       start = i + 1;
     }
   }
-  replacement.emplace_back(text.substr(start));
-  lines = std::move(replacement);
+  result.emplace_back(text.substr(start));
+  return result;
+}
+}
+
+void TextEditor::setBuffer(std::string_view text, bool dirty) {
+  lines = splitLines(text);
   highlightedLines.clear();
   longestLineColumns.reset();
   cursorRow = cursorCol = topRow = leftCol = 0;
@@ -121,7 +128,29 @@ void TextEditor::setBuffer(std::string_view text, bool dirty) {
   searchAction.reset();
   searchQuery.clear();
   statusMsg.clear();
-  modified = dirty;
+  resetHistory(dirty && !logView);
+}
+
+bool TextEditor::appendLog(std::string_view text) {
+  if (!logView || text.empty())
+    return false;
+  auto added = splitLines(text);
+  if (lines.size() == 1 && lines.front().empty())
+    lines.clear();
+  lines.insert(lines.end(), std::make_move_iterator(added.begin()),
+               std::make_move_iterator(added.end()));
+  constexpr size_t maxLines = 500;
+  if (lines.size() > maxLines)
+    lines.erase(lines.begin(), lines.end() - maxLines);
+
+  selectionAnchor.reset();
+  selecting = false;
+  draggedScrollbar.reset();
+  cursorRow = static_cast<int>(lines.size()) - 1;
+  cursorCol = leftCol = 0;
+  markEdited(0);
+  ensureVisible();
+  return true;
 }
 
 void TextEditor::setFilename(std::string_view name) {
@@ -135,8 +164,8 @@ void TextEditor::setSourceMode(bool enabled) {
 }
 
 void TextEditor::updateSyntaxMode() {
-  const bool useC = sourceMode || filename.ends_with(".c") || filename.ends_with(".h") ||
-                    filename.ends_with(".C") || filename.ends_with(".H");
+  const bool useC = !logView && (sourceMode || filename.ends_with(".c") ||
+                    filename.ends_with(".h") || filename.ends_with(".C") || filename.ends_with(".H"));
   if (highlightC != useC) {
     highlightC = useC;
     highlightedLines.clear();
@@ -149,8 +178,72 @@ void TextEditor::markEdited(size_t row) {
   if (embedded) {
     longestLineColumns.reset();
     revealCursorAfterLayout = true;
+  } else {
+    revision = ++nextRevision;
   }
-  modified = true;
+}
+
+void TextEditor::resetHistory(bool dirty) {
+  history.clear();
+  historyPosition = historyBytes = 0;
+  revision = nextRevision = 0;
+  savedRevision.reset();
+  if (!dirty)
+    markSaved();
+}
+
+TextEditor::EditState TextEditor::captureEdit(size_t firstRow, size_t count) const {
+  const auto first = lines.begin() + firstRow;
+  return {{first, first + count}, {cursorRow, cursorCol}, selectionAnchor, revision};
+}
+
+void TextEditor::recordEdit(size_t firstRow, EditState before, size_t afterCount) {
+  if (before.lines.size() == afterCount &&
+      std::equal(before.lines.begin(), before.lines.end(), lines.begin() + firstRow))
+    return;
+
+  revision = ++nextRevision;
+  while (history.size() > historyPosition) {
+    historyBytes -= history.back().bytes;
+    history.pop_back();
+  }
+  auto after = captureEdit(firstRow, afterCount);
+  size_t bytes = sizeof(EditRecord);
+  for (const auto *state : {&before, &after}) {
+    for (const auto &line : state->lines)
+      bytes += sizeof(line) + line.capacity();
+  }
+  constexpr size_t byteLimit = 32 * 1024 * 1024;
+  constexpr size_t entryLimit = 256;
+  while (!history.empty() &&
+         (historyBytes + bytes > byteLimit || history.size() >= entryLimit)) {
+    historyBytes -= history.front().bytes;
+    history.pop_front();
+  }
+  if (bytes <= byteLimit) {
+    history.push_back({firstRow, std::move(before), std::move(after), bytes});
+    historyBytes += bytes;
+  }
+  historyPosition = history.size();
+}
+
+void TextEditor::stepHistory(bool redo) {
+  if (redo ? historyPosition == history.size() : historyPosition == 0)
+    return;
+  const auto &record = history[redo ? historyPosition : historyPosition - 1];
+  const auto &target = redo ? record.after : record.before;
+  const auto &current = redo ? record.before : record.after;
+  auto first = lines.erase(lines.begin() + record.firstRow,
+                           lines.begin() + record.firstRow + current.lines.size());
+  lines.insert(first, target.lines.begin(), target.lines.end());
+  std::tie(cursorRow, cursorCol) = target.cursor;
+  selectionAnchor = target.anchor;
+  revision = target.revision;
+  markEdited(record.firstRow);
+  if (redo)
+    ++historyPosition;
+  else
+    --historyPosition;
 }
 
 bool TextEditor::hasSelection() const {
@@ -193,6 +286,8 @@ bool TextEditor::deleteSelection() {
 }
 
 void TextEditor::edit(TextEditAction action) {
+  if (logView && action != TextEditAction::copy && action != TextEditAction::selectAll)
+    return;
   switch (action) {
   case TextEditAction::selectAll:
     selectionAnchor = Position{0, 0};
@@ -200,21 +295,27 @@ void TextEditor::edit(TextEditAction action) {
     cursorCol = static_cast<int>(lines.back().size());
     break;
   case TextEditAction::toggleComment:
-    toggleComment();
+    editLines(selection().first.first, selection().second.first, [&] { toggleComment(); });
+    break;
+  case TextEditAction::undo:
+  case TextEditAction::redo:
+    stepHistory(action == TextEditAction::redo);
     break;
   case TextEditAction::copy:
   case TextEditAction::cut:
     if (hasSelection()) {
       SDL_SetClipboardText(selectedText().c_str());
       if (action == TextEditAction::cut)
-        deleteSelection();
+        editLines(selection().first.first, selection().second.first, [&] { deleteSelection(); });
     }
     break;
   case TextEditAction::paste: {
     const std::unique_ptr<char, decltype(&SDL_free)> pasted(SDL_GetClipboardText(), SDL_free);
     if (pasted && *pasted.get()) {
-      deleteSelection();
-      insertString(pasted.get());
+      editLines(selection().first.first, selection().second.first, [&] {
+        deleteSelection();
+        insertString(pasted.get());
+      });
     }
     break;
   }
@@ -255,6 +356,8 @@ void TextEditor::toggleComment() {
 }
 
 void TextEditor::search(TextSearchAction action) {
+  if (logView)
+    return;
   if (action == TextSearchAction::next && !searchQuery.empty()) {
     searchAction.reset();
     findNext();
@@ -290,18 +393,27 @@ void TextEditor::replaceMatches(bool all) {
     if (selectedText() != searchQuery && !findNext())
       return;
     const auto [row, column] = selection().first;
-    if (promptInput != searchQuery) {
-      lines[row].replace(column, searchQuery.size(), promptInput);
-      markEdited(row);
-    }
-    cursorRow = row;
-    cursorCol = column + static_cast<int>(promptInput.size());
-    selectionAnchor.reset();
+    editLines(row, row, [&] {
+      if (promptInput != searchQuery) {
+        lines[row].replace(column, searchQuery.size(), promptInput);
+        markEdited(row);
+      }
+      cursorRow = row;
+      cursorCol = column + static_cast<int>(promptInput.size());
+      selectionAnchor.reset();
+    });
     ensureVisible();
     setStatus("Replaced 1 match");
     return;
   }
 
+  size_t matches = 0;
+  editLines(0, lines.size() - 1, [&] { matches = replaceAllMatches(); });
+  setStatus(matches ? "Replaced " + std::to_string(matches) + (matches == 1 ? " match" : " matches")
+                    : "No matches found");
+}
+
+size_t TextEditor::replaceAllMatches() {
   size_t matches = 0;
   for (size_t row = 0; row < lines.size(); ++row) {
     auto &line = lines[row];
@@ -328,8 +440,7 @@ void TextEditor::replaceMatches(bool all) {
     clampCursor();
     ensureVisible();
   }
-  setStatus(matches ? "Replaced " + std::to_string(matches) + (matches == 1 ? " match" : " matches")
-                    : "No matches found");
+  return matches;
 }
 
 bool TextEditor::searchEvent(SDL_Event &event) {
@@ -404,11 +515,19 @@ void TextEditor::goToLine() {
     setStatus("Enter a line number from 1 to " + std::to_string(lines.size()));
     return;
   }
-  selectionAnchor.reset();
-  cursorRow = line - 1;
-  cursorCol = 0;
-  ensureVisible();
+  goToSourceLocation(line, 1);
   statusMsg.clear();
+}
+
+void TextEditor::goToSourceLocation(size_t line, size_t column) {
+  selectionAnchor.reset();
+  cursorRow = static_cast<int>(std::clamp(line, size_t{1}, lines.size()) - 1);
+  const auto &text = lines[cursorRow];
+  auto byte = std::min(std::max<size_t>(column, 1) - 1, text.size());
+  while (byte > 0 && byte < text.size() && continuationByte(text[byte]))
+    --byte;
+  cursorCol = static_cast<int>(byte);
+  ensureVisible();
 }
 
 bool TextEditor::open(const std::string &fname) {
@@ -419,7 +538,7 @@ bool TextEditor::open(const std::string &fname) {
   draggedScrollbar.reset();
   cursorRow = cursorCol = 0;
   topRow = leftCol = 0;
-  modified = false;
+  resetHistory(false);
   std::ifstream in(filename);
   if (!in) {
     // New file.
@@ -459,7 +578,7 @@ bool TextEditor::saveAs(const std::string &name) {
   }
   out.close();
   setFilename(name);
-  modified = false;
+  markSaved();
   setStatus("Wrote " + std::to_string(lines.size()) + " lines");
   return true;
 }
@@ -829,14 +948,14 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     mx::textSize(font, "M", &charW, nullptr);
     charW = std::max(1, charW);
     constexpr int margin = 5;
-    const SDL_Rect status{area.x, area.y + area.h - lineH - margin,
-                          area.w, lineH + margin};
+    const int statusHeight = logView ? 0 : lineH + margin;
+    const SDL_Rect status{area.x, area.y + area.h - statusHeight, area.w, statusHeight};
     editArea = {area.x + margin, area.y + margin, std::max(1, area.w - 2 * margin),
-                std::max(1, status.y - area.y - margin)};
+                std::max(1, status.y - area.y - margin * (logView ? 2 : 1))};
     const int numberWidth = static_cast<int>(std::to_string(lines.size()).size()) * charW;
     const int gutterWidth = numberWidth + 2 * margin;
     lineNumberArea = {editArea.x, editArea.y,
-                      editArea.w >= gutterWidth + charW ? gutterWidth : 0, 0};
+                      !logView && editArea.w >= gutterWidth + charW ? gutterWidth : 0, 0};
     editArea.x += lineNumberArea.w;
     editArea.w -= lineNumberArea.w;
     clampCursor();
@@ -875,7 +994,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
       renderSourceLine(app, row, first, last, editArea.x, y);
     }
     const int column = cells(std::string_view(lines[cursorRow]).substr(0, cursorCol));
-    if (focused && !hasTextPrompt() && cursorRow >= topRow && cursorRow < topRow + viewRows &&
+    if (!logView && focused && !hasTextPrompt() && cursorRow >= topRow && cursorRow < topRow + viewRows &&
         column >= leftCol && column <= leftCol + viewCols &&
         (SDL_GetTicks() / 500) % 2 == 0) {
       const int x = editArea.x + std::min((column - leftCol) * charW, editArea.w - 1);
@@ -890,6 +1009,8 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
         fillRect(app, bar->thumb, 140, 140, 140, 255);
       }
     }
+    if (logView)
+      return;
     fillRect(app, status, 235, 235, 235, 255);
     if (hasTextPrompt()) {
       std::string label = "Find: ";
@@ -920,7 +1041,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
       renderLine(app, statusMsg, status.x + margin, status.y + 2);
     } else {
       renderLine(app, "Ln " + std::to_string(cursorRow + 1) + "   Col " +
-                      std::to_string(column + 1) + (modified ? "   Modified" : "") +
+                      std::to_string(column + 1) + (isModified() ? "   Modified" : "") +
                       (highlightC ? "   C syntax" : ""),
                  status.x + margin, status.y + 2);
     }
@@ -947,7 +1068,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   fillRect(app, title, 40, 40, 80, 255);
   std::string tname = filename.empty() ? std::string("[New Buffer]") : filename;
   std::string titleText =
-      " MX Editor   File: " + tname + (modified ? "  [Modified]" : "") +
+      " MX Editor   File: " + tname + (isModified() ? "  [Modified]" : "") +
       (highlightC ? "  [C syntax]" : "");
   renderLine(app, titleText, area.x + margin, area.y + 2);
 
@@ -1135,8 +1256,12 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
     return true;
   }
   if (event.type == SDL_TEXTINPUT) {
-    deleteSelection();
-    insertString(event.text.text);
+    if (logView)
+      return true;
+    editLines(selection().first.first, selection().second.first, [&] {
+      deleteSelection();
+      insertString(event.text.text);
+    });
     ensureVisible();
     return true;
   }
@@ -1152,6 +1277,8 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
     case SDLK_c: edit(TextEditAction::copy); break;
     case SDLK_v: edit(TextEditAction::paste); break;
     case SDLK_x: edit(TextEditAction::cut); break;
+    case SDLK_z: edit(TextEditAction::undo); break;
+    case SDLK_y: edit(TextEditAction::redo); break;
     default: break;
     }
   }
@@ -1178,17 +1305,29 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
     case SDLK_PAGEUP: pageUp(); break;
     case SDLK_PAGEDOWN: pageDown(); break;
     }
-  } else if (!ctrl) {
-    if (key == SDLK_BACKSPACE && !deleteSelection())
-      backspace();
-    else if (key == SDLK_DELETE && !deleteSelection())
-      deleteChar();
-    else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_TAB) {
-      deleteSelection();
-      if (key == SDLK_TAB)
-        insertString("    ");
-      else
-        newline(sourceMode);
+  } else if (!ctrl && !logView) {
+    if (key == SDLK_BACKSPACE || key == SDLK_DELETE || key == SDLK_RETURN ||
+        key == SDLK_KP_ENTER || key == SDLK_TAB) {
+      auto [first, last] = selection();
+      if (!hasSelection() && key == SDLK_BACKSPACE && cursorCol == 0 && cursorRow > 0)
+        --first.first;
+      if (!hasSelection() && key == SDLK_DELETE && cursorCol == static_cast<int>(lines[cursorRow].size()) &&
+          cursorRow + 1 < static_cast<int>(lines.size()))
+        ++last.first;
+      editLines(first.first, last.first, [&] {
+        const bool removed = deleteSelection();
+        if (key == SDLK_BACKSPACE) {
+          if (!removed)
+            backspace();
+        } else if (key == SDLK_DELETE) {
+          if (!removed)
+            deleteChar();
+        } else if (key == SDLK_TAB) {
+          insertString("    ");
+        } else {
+          newline(sourceMode);
+        }
+      });
     }
   }
   clampCursor();
@@ -1310,7 +1449,7 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
     if (ctrl) {
       switch (k) {
       case SDLK_x: // Exit
-        if (modified) {
+        if (isModified()) {
           prompt = PromptMode::ExitConfirm;
           promptInput.clear();
           promptCursor = 0;

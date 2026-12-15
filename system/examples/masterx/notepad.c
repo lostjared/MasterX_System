@@ -5,6 +5,7 @@ enum {
     NOTE_CUT, NOTE_COPY, NOTE_PASTE, NOTE_SELECT_ALL,
     NOTE_ZOOM_IN, NOTE_ZOOM_OUT,
     NOTE_FIND, NOTE_FIND_NEXT, NOTE_REPLACE, NOTE_REPLACE_ALL,
+    NOTE_UNDO, NOTE_REDO,
     NOTE_MAX_DOCUMENTS = 24, NOTE_PATH_BYTES = 4096
 };
 
@@ -35,6 +36,8 @@ void note_menus(int window, int document) {
 
     if (document) {
         int edit = mx_menu_add(window, "Edit");
+        mx_menu_item_add(window, edit, "Undo       Ctrl+Z", NOTE_UNDO, 0);
+        mx_menu_item_add(window, edit, "Redo       Ctrl+Y", NOTE_REDO, 0);
         mx_menu_item_add(window, edit, "Cut        Ctrl+X", NOTE_CUT, 'x');
         mx_menu_item_add(window, edit, "Copy       Ctrl+C", NOTE_COPY, 'c');
         mx_menu_item_add(window, edit, "Paste      Ctrl+V", NOTE_PASTE, 'v');
@@ -160,6 +163,8 @@ void note_document_action(int window, int action) {
             }
         } else if (action >= NOTE_CUT && action <= NOTE_SELECT_ALL) {
             mx_textview_edit(window, document->view, action - NOTE_CUT + MX_TEXT_CUT);
+        } else if (action == NOTE_UNDO || action == NOTE_REDO) {
+            mx_textview_edit(window, document->view, action == NOTE_UNDO ? MX_TEXT_UNDO : MX_TEXT_REDO);
         } else if (action == NOTE_ZOOM_IN || action == NOTE_ZOOM_OUT) {
             mx_textview_adjust_font_size(window, document->view, action == NOTE_ZOOM_IN ? 1 : -1);
         } else if (action >= NOTE_FIND && action <= NOTE_REPLACE_ALL) {

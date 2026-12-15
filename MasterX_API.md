@@ -65,6 +65,7 @@ int mx_dimension_show(int dimension);
 
 int mx_window_create(int dimension, const char *title,
                      int x, int y, int width, int height);
+int mx_window_create_bottom(int dimension, const char *title, int width, int height);
 int mx_window_is_open(int window);
 int mx_window_close(int window);
 int mx_window_focus(int window);
@@ -77,6 +78,7 @@ int mx_window_set_title(int window, const char *title);
 | `mx_dimension_create` | Creates a dimension and returns its handle. Supply a nonempty name, optionally followed by a background and a shader. |
 | `mx_dimension_show` | Switches to the requested dimension and adds or brings it forward in the MasterX taskbar. Returns 1. |
 | `mx_window_create` | Creates a visible, resizable window in the specified dimension and returns its handle. Supply a nonempty title. The dimension becomes visible when selected. |
+| `mx_window_create_bottom` | Creates a movable, resizable window centered just above the taskbar. The initial size shrinks to fit the workspace, down to the normal minimum window size. |
 | `mx_window_is_open` | Returns 1 for an existing window, including a minimized one, and 0 for a closed or missing window. |
 | `mx_window_close` | Closes the window and returns 1. Returns 0 if it was already closed or the handle does not exist. |
 
@@ -152,10 +154,13 @@ window. Keyboard input follows the focused MasterX window.
 
 ```c
 int mx_textview_create(int window);
+int mx_textview_create_log(int window);
+int mx_textview_append_log(int window, int view, const char *text);
 int mx_textview_load(int window, int view, const char *path);
 int mx_textview_save(int window, int view, const char *path);
 int mx_textview_set_text(int window, int view, const char *text);
 int mx_textview_get_text(int window, int view, char *text, int capacity);
+int mx_textview_check_syntax(int window, int view, char *message, int capacity);
 int mx_textview_modified(int window, int view);
 int mx_textview_edit(int window, int view, int action);
 int mx_textview_adjust_font_size(int window, int view, int delta);
@@ -166,12 +171,15 @@ int mx_textview_set_source_mode(int window, int view, int enabled);
 | Function | Behavior |
 | --- | --- |
 | `mx_textview_create` | Creates an empty TextView and returns its control handle. |
-| `mx_textview_load` | Replaces the buffer with the contents of a UTF-8 file. Returns 1 on success or 0 on a read or format error. It clears the modified flag only on success. |
+| `mx_textview_create_log` | Creates a read-only TextView for scrollable messages and returns its control handle. The user can select and copy text. |
+| `mx_textview_append_log` | Adds an entry to a log TextView and scrolls to the newest line. Returns 1 when appended or 0 for empty text, a closed window, or a regular TextView. The log retains its latest 500 lines. |
+| `mx_textview_load` | Replaces the buffer with the contents of a UTF-8 file. Returns 1 on success or 0 on a read or format error. A successful load starts a clean buffer with empty history. |
 | `mx_textview_save` | Writes the buffer to the supplied path. Returns 1 on success or 0 on failure. It clears the modified flag only after the file has been replaced. |
-| `mx_textview_set_text` | Replaces the buffer with a supplied string, moves the caret to the beginning, and marks the text as modified. Returns 1. |
+| `mx_textview_set_text` | Replaces the buffer with a supplied string, clears its history, moves the caret to the beginning, and marks the text as modified. Returns 1. |
 | `mx_textview_get_text` | Copies the buffer as NUL-terminated UTF-8 with LF line endings. Returns the byte count excluding the terminator, or -1 for a closed window. Supply the output array size as `capacity`. An undersized buffer raises an error. |
-| `mx_textview_modified` | Returns 1 if the buffer has edits since the last load or save. Returns 0 for a clean buffer or a closed window. |
-| `mx_textview_edit` | Applies `MX_TEXT_CUT`, `MX_TEXT_COPY`, `MX_TEXT_PASTE`, `MX_TEXT_SELECT_ALL`, or `MX_TEXT_TOGGLE_COMMENT`. The comment action adds or removes `//` on the selected lines or the caret's line. Returns 1. |
+| `mx_textview_check_syntax` | Parses the current ls-C buffer without saving or running it. Returns 1 with an empty message on success, or 0 with the first parser diagnostic. When the parser supplies a location, the caret moves to it if the buffer still matches the checked source. Supply the output array size as `capacity`. Long messages are truncated to fit. |
+| `mx_textview_modified` | Returns 1 when the buffer is on a different revision from the last successful load or save. Returns 0 for a clean buffer or a closed window. |
+| `mx_textview_edit` | Applies `MX_TEXT_CUT`, `MX_TEXT_COPY`, `MX_TEXT_PASTE`, `MX_TEXT_SELECT_ALL`, `MX_TEXT_TOGGLE_COMMENT`, `MX_TEXT_UNDO`, or `MX_TEXT_REDO`. The comment action adds or removes `//` on the selected lines or the caret's line. Returns 1. |
 | `mx_textview_adjust_font_size` | Changes the TextView font size by `delta` points, within 8 to 48 points. Returns 1 when the size changes or 0 otherwise. |
 | `mx_textview_search` | Starts `MX_TEXT_FIND`, `MX_TEXT_REPLACE`, `MX_TEXT_REPLACE_ALL`, or `MX_TEXT_GOTO_LINE` in the TextView status bar, or repeats the last search with `MX_TEXT_FIND_NEXT`. Returns 1. |
 | `mx_textview_set_source_mode` | When enabled, uses ls-C syntax highlighting even before a file has a name, and indents new lines on Enter. Pass 0 to use filename-based highlighting and regular line breaks. Returns 1. |
@@ -181,6 +189,22 @@ Enter the search text and press Enter. In Replace and Replace All, enter
 the replacement and press Enter again. An empty replacement deletes the
 matching text. Press Escape to cancel.
 Go to Line accepts a line number starting at 1.
+
+Ctrl+Z undoes an edit and Ctrl+Y redoes it. Each TextView keeps its own
+history. Paste, Replace All, and Toggle Line Comment each undo in one step.
+A new edit clears redo history. Returning to the saved revision clears the
+modified flag. History retains at most 256 edits or 32 MiB per view.
+
+Syntax checks report parser diagnostics only. They recognize leading
+`using` directives and parse the source without loading modules or validating
+module declarations. This example displays the first diagnostic for an
+existing TextView.
+
+```c
+char diagnostic[1024];
+if (!mx_textview_check_syntax(window, view, diagnostic, sizeof(diagnostic)))
+    mx_dialog_message("Syntax check", diagnostic, 0);
+```
 
 Relative file paths are resolved against the mXTerm tab's working
 directory. The file operations support plain UTF-8 files up to 8 MiB.
@@ -193,6 +217,7 @@ replaces the destination only after a successful write and flush.
 
 ```c
 int mx_terminal_run(const char *path);
+int mx_terminal_run_report(const char *path, int window, int log);
 ```
 
 `mx_terminal_run` queues a saved ls-C script in a new mXTerm tab after the
@@ -200,6 +225,18 @@ Terminal dimension fades in. Relative paths use the caller's working
 directory. The new tab starts in the source file's directory and handles
 the script's output, input, and diagnostics. The call returns 1 when
 queued or 0 if the path does not identify a file.
+
+`mx_terminal_run_report` queues the same run and reports its result to a
+log TextView in an open window. A completed program adds a line such as
+`Script main.c exited with code: 0`. Errors and cancellations are also
+logged. Output from the program appears in mXTerm.
+The log window must stay open to receive a pending result.
+
+```c
+int output = mx_window_create_bottom(dimension, "Diagnostics", 650, 144);
+int log = mx_textview_create_log(output);
+mx_terminal_run_report("main.c", output, log);
+```
 
 Declare native modules with `using name;` at the top of an ls-C source file,
 before its declarations or statements. For example, `using graphics;` loads
@@ -389,13 +426,23 @@ Start the IDE from **Launch > MasterX IDE** or with
 `run("examples/masterx/ide.c");`. Choose **Run > Run** or press Ctrl+R to
 run the focused source file. Run saves modified files and prompts for a
 filename for new files. Select **IDE** on the taskbar to return to your
-open source files.
+open source files. **Run > Check Syntax** parses the focused buffer, moves the
+caret to the first reported location, and appends the result to **IDE Diagnostics**.
+The same window shows exit codes from **Run > Run**. Drag its title bar to
+move it or its edges to resize it. Scroll to review older entries or choose
+**View > Diagnostics** to bring the log forward.
 
 Choose **File > New from Template**, then **Console Program** for a runnable
-`main` that prints to mXTerm or **MasterX Window** for a window with a button
-and an event loop. New files have syntax highlighting and automatic indentation.
+`main` that prints to mXTerm, **MasterX Window** for a window with a button,
+or **Graphics Window** for an example using the graphics module. New files
+have syntax highlighting and automatic indentation. Untitled documents
+receive sequential names. An asterisk in a document title indicates unsaved
+edits. **File > Save All** saves modified documents in slot order and stops
+on the first canceled or failed save. The IDE compares paths as written
+when reopening an existing document or checking for a Save As conflict.
 Use **Edit > Toggle Line Comment** (Ctrl+/) on the current line or selection,
 and **View > Go to Line** (Ctrl+L) to jump to a line number.
 
-Both editors provide **Edit > Find** (Ctrl+F), **Find Next** (Ctrl+G),
+Both editors provide **Edit > Undo** (Ctrl+Z), **Redo** (Ctrl+Y),
+**Find** (Ctrl+F), **Find Next** (Ctrl+G),
 **Replace** (Ctrl+H), and **Replace All**.

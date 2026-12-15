@@ -80,7 +80,7 @@ public:
   bool setFontSize(int size);
   int getFontSize() const { return font_size_; }
 #ifdef MASTERX_LSC
-  void runScript(const std::filesystem::path &path);
+  void runScript(const std::filesystem::path &path, TerminalScriptReport report = {});
 #endif
 
   // Background shader effects
@@ -345,6 +345,7 @@ private:
     enum class Kind { source, shell, script };
     std::string source;
     Kind kind;
+    TerminalScriptReport report;
   };
   std::optional<LsCEvaluation> pendingEvaluation;
   std::shared_ptr<LsCDesktop::Run> evaluationRun;
@@ -368,7 +369,8 @@ private:
   void resetLsCInterpreter();
   void submitLsCLine(const std::string &line);
   void startLsCEvaluation(std::string source,
-                          LsCEvaluation::Kind kind = LsCEvaluation::Kind::source);
+                          LsCEvaluation::Kind kind = LsCEvaluation::Kind::source,
+                          TerminalScriptReport report = {});
   void runLsCEvaluations();
   int readLsCInput();
   void submitLsCInput();

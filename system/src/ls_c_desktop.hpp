@@ -8,6 +8,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -19,6 +20,7 @@ class Dimension;
 class DimensionContainer;
 class Interpreter;
 struct mxApp;
+using TerminalScriptReport = std::function<void(std::string)>;
 
 class LsCDesktop {
 public:
@@ -56,6 +58,12 @@ public:
                      const std::filesystem::path &directory,
                      const std::function<void(Interpreter &)> &configure,
                      const std::vector<std::pair<std::string, std::string>> *inheritedModules = nullptr);
+  struct SyntaxDiagnostic {
+    std::string message;
+    size_t line;
+    size_t column;
+  };
+  static std::optional<SyntaxDiagnostic> checkSyntax(std::string source);
 
 private:
   friend class Terminal;
@@ -65,6 +73,9 @@ private:
     std::shared_ptr<Run> run;
   };
   int submit(Command command, const std::shared_ptr<Run> &run);
+  void post(Command command, const std::shared_ptr<Run> &run);
+  int createScriptWindow(mxApp &app, Dimension &desktop, int id,
+                         const std::string &title, int x, int y, int width, int height);
 
   static void loadStandardIO(Interpreter &interpreter);
   Run *findRun(int dimension);

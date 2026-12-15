@@ -2,6 +2,8 @@
 #define MX_EDITOR_HPP
 
 #include "window.hpp"
+#include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,7 +12,7 @@
 
 namespace mx {
 
-enum class TextEditAction { cut = 1, copy, paste, selectAll, toggleComment };
+enum class TextEditAction { cut = 1, copy, paste, selectAll, toggleComment, undo, redo };
 enum class TextSearchAction { find = 1, next, replace, replaceAll, goToLine };
 
 // A small in-process text editor (nano-style) that renders inside a
@@ -20,7 +22,8 @@ enum class TextSearchAction { find = 1, next, replace, replaceAll, goToLine };
 // FOR_WASM build.
 class TextEditor {
 public:
-  TextEditor(TTF_Font *font, SDL_Color color, bool embedded = false);
+  enum class Mode { terminal, document, log };
+  TextEditor(TTF_Font *font, SDL_Color color, Mode mode = Mode::terminal);
   ~TextEditor() = default;
 
   // Open the given file. If it does not exist the editor starts
@@ -41,16 +44,19 @@ public:
   bool event(mxApp &app, SDL_Event &e);
 
   bool isActive() const { return active; }
-  bool isModified() const { return modified; }
+  bool isModified() const { return revision != savedRevision; }
+  bool isLogView() const { return logView; }
   const std::string &getFilename() const { return filename; }
   std::string buffer() const;
   void setBuffer(std::string_view text, bool dirty);
+  bool appendLog(std::string_view text);
   void setFilename(std::string_view name);
   void setSourceMode(bool enabled);
   void setFont(TTF_Font *font);
-  void markSaved() { modified = false; }
+  void markSaved() { savedRevision = revision; }
   void edit(TextEditAction action);
   void search(TextSearchAction action);
+  void goToSourceLocation(size_t line, size_t column);
   bool hasTextPrompt() const { return searchAction.has_value(); }
 
 private:
@@ -64,6 +70,7 @@ private:
   TTF_Font *font;
   SDL_Color color;
   bool embedded;
+  bool logView;
   std::string filename;
   std::vector<std::string> lines;
   enum class SyntaxKind { Keyword, Number, Literal, Comment, Directive };
@@ -85,10 +92,27 @@ private:
   int cursorCol = 0; // UTF-8 byte offset in the line
   int topRow = 0;    // first visible row
   int leftCol = 0;   // first visible column (in characters)
-  bool modified = false;
   bool active = true;
   using Position = std::pair<int, int>;
   std::optional<Position> selectionAnchor;
+  struct EditState {
+    std::vector<std::string> lines;
+    Position cursor;
+    std::optional<Position> anchor;
+    std::uint64_t revision;
+  };
+  struct EditRecord {
+    size_t firstRow;
+    EditState before;
+    EditState after;
+    size_t bytes;
+  };
+  std::uint64_t revision = 0;
+  std::uint64_t nextRevision = 0;
+  std::optional<std::uint64_t> savedRevision = 0;
+  std::deque<EditRecord> history;
+  size_t historyPosition = 0;
+  size_t historyBytes = 0;
   SDL_Rect editArea{};
   SDL_Rect lineNumberArea{};
   bool selecting = false;
@@ -124,6 +148,18 @@ private:
 
   // Helpers.
   void setStatus(const std::string &msg);
+  void resetHistory(bool dirty);
+  EditState captureEdit(size_t firstRow, size_t count) const;
+  void recordEdit(size_t firstRow, EditState before, size_t afterCount);
+  void stepHistory(bool redo);
+  template <typename Edit>
+  void editLines(size_t firstRow, size_t lastRow, Edit operation) {
+    const auto count = lastRow - firstRow + 1;
+    const auto unaffected = lines.size() - count;
+    auto before = captureEdit(firstRow, count);
+    operation();
+    recordEdit(firstRow, std::move(before), lines.size() - unaffected);
+  }
   void markEdited(size_t row);
   void clampCursor();
   void ensureVisible();
@@ -149,6 +185,7 @@ private:
   void goToLine();
   bool findNext();
   void replaceMatches(bool all);
+  size_t replaceAllMatches();
   bool searchEvent(SDL_Event &event);
   bool embeddedEvent(SDL_Event &event);
   void layoutScrollbars();

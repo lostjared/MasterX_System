@@ -13,7 +13,7 @@ private:
   std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font;
 
 public:
-  ScriptTextView(mxApp &app, Window &window);
+  ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode);
   void setWindowPos(int, int) override {}
   void draw(mxApp &app) override;
   bool event(mxApp &app, SDL_Event &event) override;

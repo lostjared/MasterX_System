@@ -2,6 +2,7 @@
 #include "dimension.hpp"
 #include "loadpng.hpp"
 #include "ls_c_text_view.hpp"
+#include "mx_chrome.hpp"
 #include "mx_controls.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
@@ -257,6 +258,16 @@ ScriptTextView &getTextView(ScriptWindow &window, int control) {
   return *view;
 }
 
+int createTextView(mxApp &app, ScriptWindow &window, TextEditor::Mode mode) {
+  if (window.textView)
+    throw std::runtime_error("A MasterX window can have one TextView");
+  auto view = std::make_unique<ScriptTextView>(app, window, mode);
+  auto *created = view.get();
+  window.children.push_back(std::move(view));
+  window.textView = created;
+  return static_cast<int>(window.children.size());
+}
+
 std::filesystem::path scriptPath(const std::filesystem::path &directory, const std::string &path) {
   if (path.empty())
     return directory;
@@ -388,6 +399,7 @@ void LsCDesktop::shutdown() {
   for (const auto &run : runs)
     joinWorker(run->worker);
   runs.clear();
+  std::lock_guard lock(mutex);
   commands.clear();
 }
 
@@ -498,16 +510,40 @@ int LsCDesktop::submit(Command command, const std::shared_ptr<Run> &run) {
     throw std::runtime_error("MasterX desktop operations require a running script or terminal evaluation");
 
   auto result = command.get_future();
-  {
-    std::lock_guard lock(mutex);
-    if (!run->interrupted)
-      commands.push_back({std::move(command), run});
-  }
+  post(std::move(command), run);
   while (!run->interrupted) {
     if (result.wait_for(std::chrono::milliseconds(10)) == std::future_status::ready)
       return result.get();
   }
   throw std::runtime_error("MasterX desktop operation interrupted");
+}
+
+void LsCDesktop::post(Command command, const std::shared_ptr<Run> &run) {
+  std::lock_guard lock(mutex);
+  if (!run->interrupted && !run->finished)
+    commands.push_back({std::move(command), run});
+}
+
+int LsCDesktop::createScriptWindow(mxApp &app, Dimension &desktop, int id,
+                                  const std::string &title, int x, int y, int width, int height) {
+  auto &dimension = getDimension(desktop, id);
+  checkPosition(x, y);
+  checkSize(width, height, 160, 80);
+  if (title.empty())
+    throw std::runtime_error("A MasterX window needs a title");
+  if (nextWindowId == std::numeric_limits<int>::max())
+    throw std::runtime_error("MasterX window handles exhausted");
+  auto window = std::make_unique<ScriptWindow>(app, nextWindowId++);
+  auto *created = window.get();
+  created->create(&dimension, title, x, y, width, height);
+  created->setRect({x, y, width, height});
+  created->setSystemBar(desktop.system_bar);
+  created->removeAtClose(true);
+  created->show(true);
+  dimension.objects.push_back(std::move(window));
+  dimension.events.addWindow(created);
+  dimension.events.setFocus(created);
+  return created->id;
 }
 
 void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &workingDirectory,
@@ -610,8 +646,9 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         desktop.system_bar->activateDimension(id - 1);
         return 1;
       });
-  interpreter.register_function("mx_terminal_run", NativeCallback(
-      [this, currentRun, &workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+  const auto bindTerminalRun = [&](const char *name, const char *parameters, bool reportToLog) {
+    interpreter.register_function(name, NativeCallback(
+      [this, currentRun, &workingDirectory, reportToLog](const std::vector<NativeObject> &args) -> ExecutionValue {
         const auto filename = args.at(0).string();
         if (filename.empty())
           return int64_t{0};
@@ -619,34 +656,52 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error))
           return int64_t{0};
-        const int result = submit(Command([path](mxApp &, Dimension &desktop) {
-          desktop.queueTerminalScript(path);
+        const auto run = currentRun();
+        const int logWindow = reportToLog ? args.at(1).as<int>() : 0;
+        const int logView = reportToLog ? args.at(2).as<int>() : 0;
+        const int result = submit(Command([this, path, run, reportToLog, logWindow, logView]
+                                          (mxApp &, Dimension &desktop) {
+          TerminalScriptReport report;
+          if (reportToLog) {
+            if (!getTextView(getWindow(desktop, logWindow), logView).editor.isLogView())
+              throw std::runtime_error("Run results require a log TextView");
+            const auto name = path.filename().u8string();
+            std::string label(name.begin(), name.end());
+            std::replace_if(label.begin(), label.end(),
+                            [](unsigned char byte) { return byte < 32 || byte == 127; }, '?');
+            report = [this, run, logWindow, logView, label = std::move(label)](std::string result) {
+              post(Command([logWindow, logView, message = "Script " + label + " " + result]
+                           (mxApp &, Dimension &desktop) {
+                if (auto *window = findWindow(desktop, logWindow))
+                  getTextView(*window, logView).editor.appendLog(message);
+                return 1;
+              }), run);
+            };
+          }
+          desktop.queueTerminalScript(path, std::move(report));
           return 1;
-        }), currentRun());
+        }), run);
         return static_cast<int64_t>(result);
       }));
-  interpreter.submit("int mx_terminal_run(const char *path);");
+    interpreter.submit(std::string("int ") + name + '(' + parameters + ");");
+  };
+  bindTerminalRun("mx_terminal_run", "const char *path", false);
+  bindTerminalRun("mx_terminal_run_report", "const char *path, int window, int log", true);
   bindCommand("mx_window_create", "int dimension, const char *title, int x, int y, int width, int height",
       +[](LsCDesktop &api, mxApp &app, Dimension &desktop, int id, std::string title,
           int x, int y, int width, int height) {
-        auto &dimension = getDimension(desktop, id);
-        checkPosition(x, y);
+        return api.createScriptWindow(app, desktop, id, title, x, y, width, height);
+      });
+  bindCommand("mx_window_create_bottom", "int dimension, const char *title, int width, int height",
+      +[](LsCDesktop &api, mxApp &app, Dimension &desktop, int id, std::string title,
+          int width, int height) {
         checkSize(width, height, 160, 80);
-        if (title.empty())
-          throw std::runtime_error("A MasterX window needs a title");
-        if (api.nextWindowId == std::numeric_limits<int>::max())
-          throw std::runtime_error("MasterX window handles exhausted");
-        auto window = std::make_unique<ScriptWindow>(app, api.nextWindowId++);
-        auto *created = window.get();
-        created->create(&dimension, title, x, y, width, height);
-        created->setRect({x, y, width, height});
-        created->setSystemBar(desktop.system_bar);
-        created->removeAtClose(true);
-        created->show(true);
-        dimension.objects.push_back(std::move(window));
-        dimension.events.addWindow(created);
-        dimension.events.setFocus(created);
-        return created->id;
+        constexpr int margin = 12;
+        const int bottom = app.height - kTaskbarHeight - margin;
+        width = std::min(width, std::max(160, app.width - 2 * margin));
+        height = std::min(height, std::max(80, bottom - kMenuBarHeight));
+        return api.createScriptWindow(app, desktop, id, title, std::max(0, (app.width - width) / 2),
+                                      std::max(kMenuBarHeight, bottom - height), width, height);
       });
   bindCommand("mx_window_is_open", "int window",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
@@ -754,14 +809,16 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                      "int mx_dimension_next_action(int dimension, int *window);");
   bindCommand("mx_textview_create", "int window",
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
-        auto &window = getWindow(desktop, id);
-        if (window.textView)
-          throw std::runtime_error("A MasterX window can have one TextView");
-        auto view = std::make_unique<ScriptTextView>(app, window);
-        auto *created = view.get();
-        window.children.push_back(std::move(view));
-        window.textView = created;
-        return static_cast<int>(window.children.size());
+        return createTextView(app, getWindow(desktop, id), TextEditor::Mode::document);
+      });
+  bindCommand("mx_textview_create_log", "int window",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
+        return createTextView(app, getWindow(desktop, id), TextEditor::Mode::log);
+      });
+  bindCommand("mx_textview_append_log", "int window, int view, const char *text",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, std::string text) {
+        auto *window = findWindow(desktop, id);
+        return window && getTextView(*window, control).editor.appendLog(text) ? 1 : 0;
       });
   bindCommand("mx_textview_modified", "int window, int view",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
@@ -792,12 +849,54 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         return static_cast<int64_t>(count);
       }));
   interpreter.submit("int mx_textview_get_text(int window, int view, char *text, int capacity);");
+  interpreter.register_function("mx_textview_check_syntax", NativeCallback(
+      [this, currentRun](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const int windowId = args.at(0).as<int>();
+        const int control = args.at(1).as<int>();
+        const int capacity = args.at(3).as<int>();
+        if (capacity <= 0)
+          throw std::runtime_error("MasterX string output buffer is too small");
+        const auto source = std::make_shared<std::string>();
+        const auto run = currentRun();
+        submit(Command([windowId, control, source](mxApp &, Dimension &desktop) {
+          *source = getTextView(getWindow(desktop, windowId), control).editor.buffer();
+          return 1;
+        }), run);
+
+        const auto diagnostic = checkSyntax(*source);
+        std::string message;
+        if (diagnostic) {
+          if (diagnostic->line) {
+            message = "Line " + std::to_string(diagnostic->line) + ", column " +
+                      std::to_string(diagnostic->column) + ": ";
+            submit(Command([windowId, control, source, line = diagnostic->line,
+                            column = diagnostic->column](mxApp &, Dimension &desktop) {
+              if (auto *window = findWindow(desktop, windowId)) {
+                auto &editor = getTextView(*window, control).editor;
+                if (editor.buffer() == *source)
+                  editor.goToSourceLocation(line, column);
+              }
+              return 1;
+            }), run);
+          }
+          message += diagnostic->message;
+          if (message.size() >= static_cast<size_t>(capacity)) {
+            size_t length = capacity - 1;
+            while (length > 0 && (static_cast<unsigned char>(message[length]) & 0xc0) == 0x80)
+              --length;
+            message.resize(length);
+          }
+        }
+        writeString(args.at(2), capacity, message);
+        return int64_t{diagnostic ? 0 : 1};
+      }));
+  interpreter.submit("int mx_textview_check_syntax(int window, int view, char *message, int capacity);");
   interpreter.submit("enum { MX_TEXT_CUT = 1, MX_TEXT_COPY, MX_TEXT_PASTE, MX_TEXT_SELECT_ALL,"
-                     " MX_TEXT_TOGGLE_COMMENT };");
+                     " MX_TEXT_TOGGLE_COMMENT, MX_TEXT_UNDO, MX_TEXT_REDO };");
   bindCommand("mx_textview_edit", "int window, int view, int action",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int action) {
         if (action < static_cast<int>(TextEditAction::cut) ||
-            action > static_cast<int>(TextEditAction::toggleComment))
+            action > static_cast<int>(TextEditAction::redo))
           throw std::runtime_error("Invalid MasterX text edit action");
         getTextView(getWindow(desktop, id), control).editor.edit(static_cast<TextEditAction>(action));
         return 1;

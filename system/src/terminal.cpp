@@ -24,6 +24,7 @@
 #endif
 #include <MXLex/scanner.hpp>
 #include <MXParser/interpreter.hpp>
+#include <MXParser/parser.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -2107,6 +2108,8 @@ Terminal::~Terminal() {
 #if defined(MASTERX_LSC)
   interruptLsCEvaluation();
   LsCDesktop::joinWorker(evaluationThread);
+  if (pendingEvaluation && pendingEvaluation->report)
+    pendingEvaluation->report("was canceled.");
   if (evaluationRun)
     evaluationRun->finished = true;
 #elif !defined(FOR_WASM)
@@ -3924,13 +3927,14 @@ std::vector<std::pair<std::string, size_t>> scriptModuleDirectives(std::string &
   while (token != tokens.end() && (*token).get_type() == TOKEN_TYPE::IDENTIFIER &&
          (*token).get_token() == "using") {
     const auto directiveLine = (*token).get_line();
+    const auto directiveColumn = (*token).get_column();
     const auto start = offset(*token);
     if (++token == tokens.end() || (*token).get_type() != TOKEN_TYPE::IDENTIFIER)
       break;
     const auto name = (*token).get_token();
     if (++token == tokens.end() || (*token).get_char_type() != CHAR_TYPE::CHAR_SEMICOLON)
-      throw std::runtime_error("Expected ';' after 'using " + name + "' at line " +
-                               std::to_string(directiveLine));
+      throw ParserException("Expected ';' after 'using " + name + "'",
+                            SourceLocation{directiveLine, name, directiveColumn});
     const auto end = offset(*token) + 1;
     for (size_t i = start; i < end; ++i) {
       if (source[i] != '\r' && source[i] != '\n')
@@ -4009,6 +4013,13 @@ bool definesLsCMain(const std::string &source) {
       return true;
   }
   return false;
+}
+
+constexpr std::string_view lsCSnippetPrefix = "int main(int argc, char **argv) {\n{\n";
+
+void wrapLsCSnippet(std::string &source) {
+  source.insert(0, lsCSnippetPrefix);
+  source += "\n}\nreturn 0;\n}";
 }
 
 } // namespace
@@ -4250,6 +4261,35 @@ void LsCDesktop::loadStandardIO(Interpreter &interpreter) {
   interpreter.submit("int getc(unsigned long long stream) { return fgetc(stream); }");
 }
 
+std::optional<LsCDesktop::SyntaxDiagnostic> LsCDesktop::checkSyntax(std::string source) {
+  size_t prefixLines = 0;
+  const auto lastLine = static_cast<size_t>(std::count(source.begin(), source.end(), '\n')) + 1;
+  try {
+    scriptModuleDirectives(source);
+    if (!definesLsCMain(source)) {
+      wrapLsCSnippet(source);
+      prefixLines = static_cast<size_t>(std::count(lsCSnippetPrefix.begin(), lsCSnippetPrefix.end(), '\n'));
+    }
+    std::istringstream input(source);
+    Parser parser(input);
+    parser.parse_program();
+    return std::nullopt;
+  } catch (const ParserException &error) {
+    const auto &location = error.location;
+    if (location.line <= prefixLines)
+      return SyntaxDiagnostic{error.what(), 0, 0};
+    const auto line = location.line - prefixLines;
+    std::string message = error.what();
+    if (const auto suffix = message.rfind(" at line " + std::to_string(location.line));
+        suffix != std::string::npos)
+      message.resize(suffix);
+    return SyntaxDiagnostic{std::move(message), std::min(line, lastLine),
+                            line <= lastLine ? std::max<size_t>(location.column, 1) : 1};
+  } catch (const ScannerError &error) {
+    return SyntaxDiagnostic{error.what(), 0, 0};
+  }
+}
+
 int LsCDesktop::runFile(const std::vector<std::string> &arguments,
                         const std::filesystem::path &directory,
                         const std::function<void(Interpreter &)> &configure,
@@ -4302,7 +4342,7 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
   }
 
   if (!definesLsCMain(source))
-    source = "int main(int argc, char **argv) {\n{\n" + source + "\n}\nreturn 0;\n}";
+    wrapLsCSnippet(source);
   script.submit(source);
   auto result = script.call_main(arguments);
   if (const auto *status = std::get_if<int64_t>(&result))
@@ -4322,7 +4362,7 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
   }, &importedModules);
 }
 
-void Terminal::runScript(const std::filesystem::path &path) {
+void Terminal::runScript(const std::filesystem::path &path, TerminalScriptReport report) {
   lsCWorkingDirectory = path.parent_path();
   updateLsCPrompt();
   const auto name = path.filename().u8string();
@@ -4331,7 +4371,7 @@ void Terminal::runScript(const std::filesystem::path &path) {
   std::replace_if(label.begin(), label.end(),
                   [](unsigned char byte) { return byte < 32 || byte == 127; }, '?');
   applyAnsiData("Running " + label + "\r\n");
-  startLsCEvaluation(std::move(filename), LsCEvaluation::Kind::script);
+  startLsCEvaluation(std::move(filename), LsCEvaluation::Kind::script, std::move(report));
 }
 
 void Terminal::resetLsCInterpreter() {
@@ -4363,7 +4403,8 @@ void Terminal::resetLsCInterpreter() {
   }
 }
 
-void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind) {
+void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind,
+                                   TerminalScriptReport report) {
   if (!evaluationThread.joinable())
     evaluationThread = std::thread(&Terminal::runLsCEvaluations, this);
   {
@@ -4371,7 +4412,7 @@ void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind) 
     evaluationInterrupted = false;
     evaluationRun = lsCDesktop.beginTerminalRun([this] { cancelForegroundEvaluation(); });
     evaluationRunning = true;
-    pendingEvaluation = LsCEvaluation{std::move(source), kind};
+    pendingEvaluation = LsCEvaluation{std::move(source), kind, std::move(report)};
   }
   inputCondition.notify_one();
 }
@@ -4389,9 +4430,12 @@ void Terminal::runLsCEvaluations() {
     pendingEvaluation.reset();
     lock.unlock();
 
+    std::string result;
     try {
       if (evaluation.kind == LsCEvaluation::Kind::script) {
         const int status = runLsCScript({evaluation.source});
+        if (evaluation.report)
+          result = "exited with code: " + std::to_string(status);
         if (status != 0)
           appendLsCOutput("Process exited with status " + std::to_string(status) + '\n');
       } else if (evaluation.kind == LsCEvaluation::Kind::shell) {
@@ -4401,9 +4445,15 @@ void Terminal::runLsCEvaluations() {
       } else if (auto value = interpreter->submit(evaluation.source))
         appendLsCOutput(*value + '\n');
     } catch (const std::exception &error) {
-      if (!evaluationInterrupted)
-        appendLsCOutput("Error: " + lsCReplDiagnostic(error) + '\n');
+      if (!evaluationInterrupted) {
+        const auto diagnostic = lsCReplDiagnostic(error);
+        appendLsCOutput("Error: " + diagnostic + '\n');
+        if (evaluation.report)
+          result = "failed: " + diagnostic;
+      }
     }
+    if (evaluation.report)
+      evaluation.report(result.empty() ? "was canceled." : std::move(result));
     run->finished = true;
     evaluationRunning = false;
   }
