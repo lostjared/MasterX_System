@@ -4,7 +4,7 @@
 
 <img width="2560" height="1440" alt="Screenshot From 2026-05-07 21-06-44" src="https://github.com/user-attachments/assets/8e62d7f4-8930-403d-8ca5-40d9574ef1eb" />
 
-MasterX System is an experimental desktop and software development environment built in modern C++. It combines a graphical windowing system, terminal, embedded ls-C interpreter, custom virtual machine, and integrated development environment. Users can write, edit, and execute programs directly within MasterX, using its scripting API to create graphical applications, games, and interactive demonstrations. 
+MasterX System is an experimental desktop and software development environment built in modern C++. It combines a graphical windowing system, terminal, embedded ls-C interpreter, custom virtual machine, and integrated development environment. Users can write, edit, and execute programs directly within MasterX, using its scripting API to create graphical applications, games, and interactive demonstrations.
 
 MXVM is intended to replace the original ETL (Easy Toy Language). It includes a virtual machine, script bytecode, and a Pascal compiler frontend and backend. I've left the original ETL source code in the repository for anyone interested in seeing my first attempt at writing a compiler for MasterX.
 
@@ -20,7 +20,7 @@ MXVM is intended to replace the original ETL (Easy Toy Language). It includes a 
 - Multiple independent desktop workspaces
 - Native Windows and Linux support
 
-## Linux build
+## Build on Linux
 
 The native desktop uses SDL 3.2 or newer, SDL3_ttf 3.2 or newer, OpenGL ES 2,
 and libpng. Build with CMake, Ninja and a recent C++ compiler. The ls-C SDK
@@ -84,7 +84,7 @@ and ls-C `.c` scripts. For an installed build, resolve relative launcher
 paths under `share/applications/MasterX` in the install prefix. The shipped
 Notepad, File Browser, and Columns launchers work from the Dashboard with ls-C enabled.
 
-## Windows build
+## Build on Windows
 
 Build the MasterX desktop program from an x64 Visual Studio Developer
 PowerShell with the C++ desktop workload, CMake 3.21 or newer, Ninja, and vcpkg.
@@ -97,12 +97,13 @@ Build and install MXParser's `cstd`, `mxvk`, and `graphics` modules in that SDK.
 By default CMake looks
 for the sibling `MXParser/build_release/install` directory.
 
-From the repository root, set the paths and run:
+From the repository root, set these paths for your machine. The examples below
+use sibling source checkouts and a per-user installation directory:
 
 ```powershell
-$vcpkgRoot = "C:\vcpkg"
-$mxparserRoot = "C:\acmx\MXParser\build_release\install"
-$installRoot = "C:\acmx\masterx"
+$vcpkgRoot = "C:\path\to\vcpkg"
+$mxparserRoot = (Resolve-Path "../MXParser/build_release/install").Path
+$installRoot = Join-Path $env:LOCALAPPDATA "MasterX"
 & "$vcpkgRoot\vcpkg.exe" install sdl3:x64-windows sdl3-ttf:x64-windows libpng:x64-windows libffi:x64-windows
 cmake -S system -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DMASTERX_MXPARSER_ROOT=$mxparserRoot" "-DCMAKE_INSTALL_PREFIX=$installRoot"
 cmake --build build --config Release
@@ -125,14 +126,15 @@ from MXVM bytecode with `section module { sdl }`.
 MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
 In mXTerm, run `sh where mxvmc` to check which executable it finds.
 
-Launch `C:\acmx\masterx\MasterX.exe`. To move the app to another x64 Windows PC,
-copy the entire install folder. It includes the ls-c module DLLs, their
+Launch the installed desktop with `& "$installRoot\MasterX.exe"`.
+To move the app to another x64 Windows PC,
+copy the entire install folder. It includes the ls-C module DLLs, their
 declarations and SDK dependencies in `modules`, and the Visual C++ runtime
 DLLs beside `MasterX.exe`. MXVK graphics examples require a Vulkan-capable
 graphics driver. Pass `--terminal` to skip the intro or `--path <directory>`
 to use a different assets folder or its parent.
 
-#### Build the Windows release ZIP
+### Build the Windows release ZIP
 
 Run from an x64 Visual Studio Developer PowerShell with Python 3.11 or newer,
 CMake, Ninja, vcpkg, and the Vulkan SDK. Keep the `MXLex`, `MXParser`, and `MXVK`
@@ -142,8 +144,10 @@ and GPL-enabled FFmpeg dependencies for the desktop and scripting modules.
 Use the FFmpeg features recorded in the source bundle's `provenance.json`.
 
 ```powershell
-$env:VULKAN_SDK = 'C:\VulkanSDK\1.4.357.0'
-py -3 .\build-windows-release.py
+$vcpkgRoot = "C:\path\to\vcpkg"
+$env:VULKAN_SDK = 'C:\path\to\VulkanSDK'
+$licenseRoot = "C:\path\to\release-licenses"
+py -3 .\build-windows-release.py --vcpkg "$vcpkgRoot" --licenses "$licenseRoot"
 ```
 
 The script rebuilds the current checkouts and installs into a clean staging
@@ -162,14 +166,18 @@ bundle with its upstream archives, build recipes, and DLL checksums. Update the
 license input when the shipped dependencies or assets change. Run
 `py -3 .\build-windows-release.py --help` for the full options.
 
-The ls-c scripts and their assets are installed under `examples`. CMake uses
+The ls-C scripts and their assets are installed under `examples`. CMake uses
 the SDK's `share/ls-c/examples` folder if available, then the sibling
 `MXParser/examples` checkout. Set `MASTERX_LSC_EXAMPLES_DIR` to select another
-examples directory. Run a graphics example from mXTerm with
-`sh cd /d C:\acmx\masterx\examples\graphics`, then `using graphics;` and
-`run("tetris.c");`.
+examples directory. In mXTerm, change to your installation's
+`examples/graphics` directory, then run `using graphics;` and
+`run("tetris.c");`. On Windows, use `sh cd /d "C:\path\to\MasterX\examples\graphics"`.
+On Linux, use `sh cd "/path/to/MasterX/examples/graphics"`, substituting the
+installed data directory described above.
 
-#### Desktop resolution
+## Desktop configuration
+
+### Desktop resolution
 
 Set the startup window size in the `[desktop]` section of `assets/mx.cfg`.
 
@@ -181,7 +189,7 @@ resolution=1920x1080
 MasterX defaults to `1280x720` if the setting is missing or invalid.
 Use `-r 1280x720` or `--resolution 1280x720` to override the setting for one launch.
 
-#### Dimension transitions
+### Dimension transitions
 
 Set `rotate=on` in the `[desktop]` section of `assets/mx.cfg` to rotate
 workspaces as faces of a 3D cube. Set `rotate=off` for a flat fade.
@@ -190,7 +198,7 @@ When you click a System Bar button, the cube turns toward that button's
 side of the current dimension. Rotation is enabled by default. Restart
 MasterX to apply changes to the setting.
 
-#### Dashboard launchers
+### Dashboard and Launch menu entries
 
 MasterX creates a Dashboard icon for each section in `assets/mx.cfg` with
 a `program` entry. Use one key per line.
@@ -203,9 +211,11 @@ icon=launcher.png
 ```
 
 The section name is the label. MasterX resolves `program` and `path`
-relative to the folder containing `MasterX.exe`. Absolute paths also work.
+relative to the installation data directory: the folder containing
+`MasterX.exe` on Windows, or `share/applications/MasterX` under the
+installation prefix on Linux. Absolute paths also work.
 `path` sets the program's working directory and defaults to the install
-folder. A relative `icon` names a PNG inside that directory. MasterX uses
+data directory. A relative `icon` names a PNG inside that directory. MasterX uses
 its default icon when the PNG is missing.
 
 Icons appear in config order, from the top down, then in the next column.
@@ -229,6 +239,8 @@ and closes its dimensions.
 Native builds use SDL3 by default. The existing WebAssembly and Flatpak
 recipes use SDL2 for compatibility with their toolchains. Desktop builds can
 select that backend with `-DMASTERX_USE_SDL2=ON`.
+
+## Terminal and scripting
 
 Enter `:help` for REPL commands, `1 + 2` to evaluate an expression, or
 `printf("%d\n", 10);` to write to the terminal. After a multiline definition,
@@ -318,13 +330,13 @@ for the current tab. To use another module, place `name.dll` (or `ls-name.dll`),
 `MasterX.exe`, then enter `using name;`. Use `:import "library" "declarations"`
 when working with explicit paths.
 
-The Windows REPL loads `cstd` at startup. Programs can read from the terminal
+The mXTerm REPL loads `cstd` at startup. Programs can read from the terminal
 with `scanf`, `fgets`, `getchar`, `getc`, `fgetc`, `fscanf`, or `fread` on `stdin`.
 Type an input line and press Enter. Press Ctrl+D on an empty line to send EOF,
 or Ctrl+C to interrupt the running code.
 
 Type `sh dir` at the mXTerm prompt to run a command through Windows Command
-Prompt. In ls-c code, use `cstd_shell("dir")` and assign its result to an
+Prompt. In ls-C code, use `cstd_shell("dir")` and assign its result to an
 `int` to capture the exit status. Each tab shows its working directory in
 the prompt. A standalone command such as `sh cd ..` changes that tab's
 directory. Later shell commands start there. Ordinary commands capture
@@ -358,7 +370,7 @@ filename to open or create it in the tab's working directory, for example
 `sh vim notes.txt` or `sh edit "my notes.txt"`. Use the editor's normal keyboard
 shortcuts to edit, save, and quit. Quitting returns to the REPL.
 
-Use `run("script.c");` to execute an ls-c source file. Relative script paths use
+Use `run("script.c");` to execute an ls-C source file. Relative script paths use
 the tab's working directory. The script inherits the tab's modules and
 terminal input and output. Its variables stay local to that run. A script
 with `main` returns its exit status, and a file of statements returns zero
@@ -369,7 +381,7 @@ script to load that installed native module before the script compiles. The
 directive also works when running from the IDE or a MasterX desktop launcher.
 Try `run("examples/masterx/graphics-window.c");` from the install directory.
 
-`run("script.c", "--path", "C:/data");` passes the resolved absolute source path as `argv[0]`
+`run("script.c", "--path", "path/to/data");` passes the resolved absolute source path as `argv[0]`
 and the extra strings as `argv[1]` and `argv[2]`. Use
 `int main(int argc, char **argv)` to read them in a C program.
 
@@ -383,10 +395,15 @@ MasterX. Run `run("examples/masterx/notepad.c");` for a multi-document editor
 with a TextView in each window and menus for the focused document.
 Open **Launch > MasterX IDE** for console and window app templates, source
 editing tools, and **Run > Run** to execute the active file in mXTerm.
+**Run > Launch Settings** sets the working directory and arguments passed
+to the active script. Leave the directory blank to use the script's directory.
+Use quotes around arguments containing spaces. Settings last for the current
+IDE session. Installed `examples/` and `assets/` paths fall back to the
+installation data directory when absent in the working directory.
 The [MasterX API reference](MasterX_API.md) covers the functions,
 their arguments, and the installed examples.
 
-## Flatpak Build
+## Build with Flatpak
 
 To build the Flatpak reproducibly from this checkout, run:
 
