@@ -121,7 +121,7 @@ private:
   std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> outgoingWorkspace{nullptr, SDL_DestroyTexture};
   int drawnDimension = -1;
   TickCount transitionStart = 0;
-  bool rotateForward = true;
+  bool rotateLeft = true;
   const bool rotateDimensions;
   Menu dashboardMenu;
   SDL_Texture *wallpaper, *matrix_texture = nullptr;

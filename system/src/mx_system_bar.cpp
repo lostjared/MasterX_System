@@ -299,7 +299,7 @@ void SystemBar::drawDimensions(mxApp &app, const Layout &layout) {
   drawArrow(app.ren, layout.rightArrow, false, layout.canScrollRight);
 }
 
-void SystemBar::setCurrentDimension(int dim) {
+void SystemBar::setCurrentDimension(int dim, std::optional<bool> buttonRotationLeft) {
   if (dim != cur_dim) {
     DimensionContainer *old, *setv;
     old = dynamic_cast<DimensionContainer *>(
@@ -320,6 +320,7 @@ void SystemBar::setCurrentDimension(int dim) {
     menu->menuOpen = false;
     previousDimension = cur_dim;
     cur_dim = dim;
+    rotationFromButton = buttonRotationLeft;
     if (setv) {
       setv->setActive(true);
       setv->setVisible(true);
@@ -480,7 +481,16 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
         setCurrentDimension(previous && previous->isActive() ? previousDimension : 0);
       }
     } else {
-      setCurrentDimension(index);
+      std::optional<bool> rotateLeft;
+      if (index == 0 || cur_dim == 0) {
+        rotateLeft = index == 0;
+      } else {
+        const auto current = std::ranges::find(activeDimensionsStack, cur_dim);
+        const auto selected = std::ranges::find(activeDimensionsStack, index);
+        if (current != activeDimensionsStack.end() && selected != activeDimensionsStack.end())
+          rotateLeft = selected < current;
+      }
+      setCurrentDimension(index, rotateLeft);
     }
     return true;
   }

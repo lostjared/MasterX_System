@@ -573,7 +573,7 @@ void GLContext::copy(Texture *t, const SDL_Rect *src, const SDL_Rect *dst) {
     setBlendMode(prev);
 }
 
-void GLContext::drawCubeTransition(Texture *outgoing, Texture *incoming, float progress, bool forward) {
+void GLContext::drawCubeTransition(Texture *outgoing, Texture *incoming, float progress, bool leftward) {
   if (progress <= 0.0f) {
     copy(outgoing, nullptr, nullptr);
     return;
@@ -588,7 +588,7 @@ void GLContext::drawCubeTransition(Texture *outgoing, Texture *incoming, float p
   const float angle = eased * (pi / 2.0f);
   const float cosine = std::cos(angle);
   const float sine = std::sin(angle);
-  const float direction = forward ? 1.0f : -1.0f;
+  const float direction = leftward ? 1.0f : -1.0f;
   const float halfWidth = currentTargetW() / 2.0f;
   const float halfHeight = currentTargetH() / 2.0f;
   const float cameraDistance = 4.8f * halfWidth;

@@ -1074,7 +1074,7 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
   const auto now = SDL_GetTicks();
   if (visibleDimension != drawnDimension && workspace) {
     workspace.swap(outgoingWorkspace);
-    rotateForward = visibleDimension > drawnDimension;
+    rotateLeft = system_bar->clickedRotationLeft().value_or(visibleDimension > drawnDimension);
     transitionStart = now;
   }
   drawnDimension = visibleDimension;
@@ -1120,7 +1120,7 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
   if (outgoingWorkspace && elapsed < durationMs) {
     const float progress = static_cast<float>(elapsed) / durationMs;
     if (rotateDimensions) {
-      app.ren->drawCubeTransition(outgoingWorkspace.get(), workspace.get(), progress, rotateForward);
+      app.ren->drawCubeTransition(outgoingWorkspace.get(), workspace.get(), progress, rotateLeft);
     } else {
       SDL_RenderCopy(app.ren, workspace.get(), nullptr, nullptr);
       SDL_SetTextureAlphaMod(outgoingWorkspace.get(), static_cast<Uint8>(255 * (1.0f - progress)));

@@ -185,7 +185,9 @@ Use `-r 1280x720` or `--resolution 1280x720` to override the setting for one lau
 
 Set `rotate=on` in the `[desktop]` section of `assets/mx.cfg` to rotate
 workspaces as faces of a 3D cube. Set `rotate=off` for a flat fade.
-Rotation is enabled by default. Restart MasterX to apply the change.
+When you click a System Bar button, the cube turns toward that button's
+side of the current dimension. Rotation is enabled by default. Restart
+MasterX to apply changes to the setting.
 
 #### Dashboard launchers
 

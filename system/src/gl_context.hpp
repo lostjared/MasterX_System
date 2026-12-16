@@ -62,7 +62,7 @@ public:
   void drawLine(int x1, int y1, int x2, int y2);
   void drawPoint(int x, int y);
   void copy(Texture *t, const SDL_Rect *src, const SDL_Rect *dst);
-  void drawCubeTransition(Texture *outgoing, Texture *incoming, float progress, bool forward);
+  void drawCubeTransition(Texture *outgoing, Texture *incoming, float progress, bool leftward);
 
   // Texture creation
   Texture *createFromSurface(SDL_Surface *surf);
