@@ -253,6 +253,7 @@ int mx_textview_adjust_font_size(int window, int view, int delta);
 int mx_textview_search(int window, int view, int action);
 int mx_textview_set_source_mode(int window, int view, int enabled);
 int mx_textview_set_chrome(int window, int view, int line_numbers, int status_bar);
+int mx_textview_set_dark_mode(int window, int view, int enabled);
 ```
 
 | Function | Behavior |
@@ -273,6 +274,7 @@ int mx_textview_set_chrome(int window, int view, int line_numbers, int status_ba
 | `mx_textview_search` | Starts `MX_TEXT_FIND`, `MX_TEXT_REPLACE`, `MX_TEXT_REPLACE_ALL`, or `MX_TEXT_GOTO_LINE` in the TextView status bar, or repeats the last search with `MX_TEXT_FIND_NEXT`. Returns 1. |
 | `mx_textview_set_source_mode` | When enabled, uses ls-C syntax highlighting even before a file has a name, and indents new lines on Enter. Pass 0 to use filename-based highlighting and regular line breaks. Returns 1. |
 | `mx_textview_set_chrome` | Shows or hides the line numbers and bottom status bar independently. Pass 0 to hide either element. Document TextViews show both by default, and search prompts remain visible when active. Returns 1, or 0 if the window was closed. |
+| `mx_textview_set_dark_mode` | Pass 1 to use the dark palette for the editor background, text, syntax highlighting, and controls. Pass 0 for the default light palette. Returns 1, or 0 if the window was closed. |
 
 Searches match case and wrap from the end of the document to the beginning.
 Enter the search text and press Enter. In Replace and Replace All, enter

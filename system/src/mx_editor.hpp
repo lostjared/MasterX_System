@@ -52,6 +52,7 @@ public:
   bool appendLog(std::string_view text);
   void setFilename(std::string_view name);
   void setSourceMode(bool enabled);
+  void setDarkMode(bool enabled) { darkEmbedded = enabled; }
   void setChrome(bool lineNumbers, bool statusBar);
   void setFont(TTF_Font *font);
   void markSaved() { savedRevision = revision; }
@@ -72,6 +73,7 @@ private:
   SDL_Color color;
   bool embedded;
   bool logView;
+  bool darkEmbedded = false;
   bool showLineNumbers = true;
   bool showStatusBar = true;
   std::string filename;
@@ -195,6 +197,7 @@ private:
   bool scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp);
 
   void renderLine(mxApp &app, const std::string &text, int x, int y);
+  SDL_Color textColor() const;
   int renderText(mxApp &app, const std::string &text, int x, int y, SDL_Color ink);
   void renderSourceLine(mxApp &app, size_t row, size_t first, size_t last, int x, int y);
   static HighlightedLine highlightLine(std::string_view text, SyntaxState state);

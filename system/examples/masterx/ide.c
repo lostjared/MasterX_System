@@ -217,6 +217,7 @@ int ide_open(const char *path, const char *starter) {
                                                84 + offset, 60 + offset, 760, 470);
     mx_window_intercept_close(document->window, 1);
     document->view = mx_textview_create(document->window);
+    mx_textview_set_dark_mode(document->window, document->view, 1);
     mx_textview_set_source_mode(document->window, document->view, 1);
     if (path[0] && !mx_textview_load(document->window, document->view, path)) {
         mx_window_close(document->window);
@@ -361,18 +362,21 @@ void ide_document_action(int window, int action) {
 int main(int argc, char **argv) {
     int previous = mx_dimension_current();
     ide_dimension = mx_dimension_create("IDE");
-    mx_dimension_show(ide_dimension);
-    ide_launcher = mx_window_create_hidden(ide_dimension, "MasterX IDE", 45, 48, 485, 120);
+    ide_launcher = mx_window_create(ide_dimension, "MasterX IDE", 45, 48, 485, 120);
     mx_window_intercept_close(ide_launcher, 1);
     mx_label_create(ide_launcher, "Use File to open source or start from a template.", 14, 15);
     mx_label_create(ide_launcher, "Use Run > Run in a source window to launch it in mXTerm.", 14, 42);
     ide_menus(ide_launcher, 0);
-    mx_window_focus(ide_launcher);
+    /* The dimension becomes visible when the first prepared editor receives focus. */
+    int opened = 0;
     if (argc == 1)
-        ide_open("", "");
+        opened = ide_open("", "");
     else
         for (int i = 1; i < argc; ++i)
-            ide_open(argv[i], "");
+            if (ide_open(argv[i], ""))
+                opened = 1;
+    if (!opened)
+        mx_window_focus(ide_launcher);
 
     int next_title = 0;
     for (;;) {

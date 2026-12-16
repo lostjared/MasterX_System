@@ -1086,6 +1086,14 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         getTextView(*window, control).editor.setChrome(lineNumbers != 0, statusBar != 0);
         return 1;
       });
+  bindCommand("mx_textview_set_dark_mode", "int window, int view, int enabled",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int enabled) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        getTextView(*window, control).editor.setDarkMode(enabled != 0);
+        return 1;
+      });
   interpreter.submit("enum { MX_TEXT_FIND = 1, MX_TEXT_FIND_NEXT, MX_TEXT_REPLACE, MX_TEXT_REPLACE_ALL,"
                      " MX_TEXT_GOTO_LINE };");
   bindCommand("mx_textview_search", "int window, int view, int action",

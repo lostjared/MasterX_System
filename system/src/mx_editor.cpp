@@ -743,7 +743,11 @@ void TextEditor::fillRect(mxApp &app, const SDL_Rect &r, Uint8 r8, Uint8 g8,
 }
 
 void TextEditor::renderLine(mxApp &app, const std::string &text, int x, int y) {
-  renderText(app, text, x, y, color);
+  renderText(app, text, x, y, textColor());
+}
+
+SDL_Color TextEditor::textColor() const {
+  return darkEmbedded && embedded ? SDL_Color{224, 229, 238, 255} : color;
 }
 
 int TextEditor::renderText(mxApp &app, const std::string &text, int x, int y,
@@ -871,7 +875,8 @@ void TextEditor::renderSourceLine(mxApp &app, size_t row, size_t first, size_t l
   static constexpr SDL_Color darkInk[] = {
       {200, 157, 250, 255}, {255, 195, 127, 255}, {251, 156, 163, 255},
       {143, 204, 151, 255}, {133, 188, 255, 255}};
-  const auto &ink = embedded ? lightInk : darkInk;
+  const auto &ink = embedded && !darkEmbedded ? lightInk : darkInk;
+  const auto foreground = textColor();
   int nextX = x;
   size_t offset = first;
   for (const auto &span : syntaxForRow(row).spans) {
@@ -881,12 +886,12 @@ void TextEditor::renderSourceLine(mxApp &app, size_t row, size_t first, size_t l
       break;
     const auto begin = std::max(span.begin, first);
     const auto end = std::min(span.end, last);
-    nextX += renderText(app, source.substr(offset, begin - offset), nextX, y, color);
+    nextX += renderText(app, source.substr(offset, begin - offset), nextX, y, foreground);
     nextX += renderText(app, source.substr(begin, end - begin), nextX, y,
                         ink[static_cast<size_t>(span.kind)]);
     offset = end;
   }
-  renderLine(app, source.substr(offset, last - offset), nextX, y);
+  renderText(app, source.substr(offset, last - offset), nextX, y, foreground);
 }
 
 void TextEditor::setFont(TTF_Font *newFont) {
@@ -949,7 +954,23 @@ void TextEditor::layoutScrollbars() {
 
 void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   if (embedded) {
-    fillRect(app, area, 255, 255, 255, 255);
+    struct Palette {
+      SDL_Color background, gutter, status, selection, track, thumb, muted;
+    };
+    static constexpr Palette light{
+        {255, 255, 255, 255}, {242, 242, 242, 255}, {235, 235, 235, 255},
+        {164, 203, 248, 255}, {232, 232, 232, 255}, {140, 140, 140, 255},
+        {105, 105, 105, 255}};
+    static constexpr Palette dark{
+        {25, 29, 38, 255}, {33, 39, 50, 255}, {36, 42, 54, 255},
+        {51, 76, 110, 255}, {36, 42, 54, 255}, {93, 106, 127, 255},
+        {159, 171, 190, 255}};
+    const auto &palette = darkEmbedded ? dark : light;
+    const auto foreground = textColor();
+    const auto paint = [&](const SDL_Rect &rect, SDL_Color shade) {
+      fillRect(app, rect, shade.r, shade.g, shade.b, shade.a);
+    };
+    paint(area, palette.background);
     lineH = std::max(1, mx::fontHeight(font));
     mx::textSize(font, "M", &charW, nullptr);
     charW = std::max(1, charW);
@@ -972,14 +993,14 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     if (lineNumberArea.w > 0) {
       lineNumberArea.h = editArea.h;
       SDL_RenderSetClipRect(app.ren, &lineNumberArea);
-      fillRect(app, lineNumberArea, 242, 242, 242, 255);
+      paint(lineNumberArea, palette.gutter);
       const int right = lineNumberArea.x + lineNumberArea.w - margin;
       for (int index = 0; index < viewRows && topRow + index < static_cast<int>(lines.size()); ++index) {
         const auto number = std::to_string(topRow + index + 1);
         int width = 0;
         mx::textSize(font, number.c_str(), &width, nullptr);
         renderText(app, number, right - width, editArea.y + index * lineH,
-                   SDL_Color{105, 105, 105, 255});
+                   palette.muted);
       }
     }
 
@@ -994,7 +1015,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
                                           : cells(source) + 1;
         const SDL_Rect highlight{editArea.x + (first - leftCol) * charW, y,
                                  (last - first) * charW, lineH};
-        fillRect(app, highlight, 164, 203, 248, 255);
+        paint(highlight, palette.selection);
       }
       const int first = byteAtCell(source, leftCol);
       const int last = byteAtCell(source, leftCol + viewCols + 1);
@@ -1006,19 +1027,19 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
         (SDL_GetTicks() / 500) % 2 == 0) {
       const int x = editArea.x + std::min((column - leftCol) * charW, editArea.w - 1);
       const int y = editArea.y + (cursorRow - topRow) * lineH;
-      SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
+      SDL_SetRenderDrawColor(app.ren, foreground.r, foreground.g, foreground.b, 255);
       SDL_RenderDrawLine(app.ren, x, y, x, y + lineH - 1);
     }
     SDL_RenderSetClipRect(app.ren, &area);
     for (const auto *bar : {&verticalScrollbar, &horizontalScrollbar}) {
       if (bar->track.w > 0 && bar->track.h > 0) {
-        fillRect(app, bar->track, 232, 232, 232, 255);
-        fillRect(app, bar->thumb, 140, 140, 140, 255);
+        paint(bar->track, palette.track);
+        paint(bar->thumb, palette.thumb);
       }
     }
     if (!drawStatus)
       return;
-    fillRect(app, status, 235, 235, 235, 255);
+    paint(status, palette.status);
     if (hasTextPrompt()) {
       std::string label = "Find: ";
       if (*searchAction == TextSearchAction::goToLine) {
@@ -1037,10 +1058,10 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
       const int hintColumn = visible - cells(hint);
       if (first == 0 && cells(input) + 2 < hintColumn)
         renderText(app, hint, status.x + margin + hintColumn * charW, status.y + 2,
-                   SDL_Color{95, 95, 95, 255});
+                   darkEmbedded ? palette.muted : SDL_Color{95, 95, 95, 255});
       if (focused && (SDL_GetTicks() / 500) % 2 == 0) {
         const int x = status.x + margin + (caret - first) * charW;
-        SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
+        SDL_SetRenderDrawColor(app.ren, foreground.r, foreground.g, foreground.b, 255);
         SDL_RenderDrawLine(app.ren, x, status.y + 2, x, status.y + lineH + 1);
       }
       SDL_RenderSetClipRect(app.ren, &area);
