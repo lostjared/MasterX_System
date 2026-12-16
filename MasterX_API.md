@@ -449,6 +449,50 @@ int canvas = mx_canvas_create(window, 1, 1, 320, 120);
 mx_canvas_present(window, canvas, frame, 2);
 ```
 
+## ShaderView
+
+ShaderView draws a PNG through a GLSL program in a rectangle inside a MasterX
+window. It redraws with the window, so an animated shader runs without a script
+redraw loop.
+
+```c
+int mx_shaderview_create(int window, int x, int y, int width, int height,
+                         const char *image, const char *fragment_shader,
+                         const char *vertex_shader);
+int mx_shaderview_set_uniform(int window, int view, const char *name, float x, ...);
+```
+
+`mx_shaderview_create` returns a control handle. The position and size describe
+the client-area rectangle, and the view is clipped to the client area. Use
+`mx_control_set_anchors` to make the rectangle stretch when the window resizes.
+Asset paths can be absolute or relative to the active ls-C working directory.
+Use a GLSL fragment source file and pass `""` as `vertex_shader` to use the
+built-in vertex shader. Read, compile, and link failures appear as script errors.
+
+The built-in vertex shader supplies `vUV`, from `(0, 0)` at the image's upper left
+to `(1, 1)` at its lower right. A custom vertex shader receives `aPos` in
+view-local pixels and `aUV` in normalized image coordinates. Declare matching
+varyings in both stages. For a pass-through vertex shader, assign `aUV` to `vUV`
+and use `vec4(aPos.x * uProj.x - 1.0, aPos.y * uProj.y * uProj.w + uProj.z, 0.0, 1.0)`
+as `gl_Position`.
+
+| Built-in uniform | Type | Value |
+| --- | --- | --- |
+| `uTex` | `sampler2D` | Image on texture unit 0. |
+| `uProj` | `vec4` | Projection from view-local pixels to clip space. |
+| `uResolution` | `vec2` | Current view width and height in pixels. |
+| `uTime` | `float` | Elapsed seconds since the view was created, updated on every draw. |
+
+`mx_shaderview_set_uniform` takes one to four numeric components for a `float`,
+`vec2`, `vec3`, or `vec4` uniform. Values persist across frames and resizes.
+The call returns 1 on success and 0 for an unknown, inactive, or built-in
+uniform, a type or component-count mismatch, or a closed window.
+
+```c
+mx_shaderview_set_uniform(window, view, "uStrength", 0.65f);
+mx_shaderview_set_uniform(window, view, "uTint", 0.30f, 0.78f, 1.0f);
+```
+
 ## Keyboard input and timing
 
 ```c
@@ -518,6 +562,10 @@ directory that contains `examples`.
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
 | `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |
 | `graphics-window.c` | Imports `graphics` from inside the script and draws a window with the module. |
+| `shader-view.c` | Draws a PNG with custom vertex and fragment shaders. A slider sets the effect strength while `uTime` drives the animation. |
+
+From the directory containing `assets` and `examples`, run
+`run("examples/masterx/shader-view.c");` in mXTerm to open the ShaderView example.
 
 Start Columns from the install directory with
 `run("examples/masterx/columns.c");`. Click the game window if another

@@ -16,6 +16,7 @@
 #endif
 #include <MXParser/interpreter.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <limits>
 #include <map>
@@ -234,6 +235,53 @@ private:
   int windowX = 0, windowY = 0;
 };
 
+class ShaderView final : public Control {
+public:
+  ShaderView(mxApp &app, Window &window, SDL_Rect bounds, SDL_Surface &image,
+             const std::string &fragment, const std::string &vertex)
+      : bounds(bounds), texture(app.ren->createFromSurface(&image), SDL_DestroyTexture) {
+    if (!texture || !texture->id)
+      throw std::runtime_error("Could not create ShaderView image texture");
+    parent = &window;
+    std::string diagnostic;
+    program = app.ren->buildEffectShader(fragment.c_str(), &diagnostic,
+                                         vertex.empty() ? nullptr : vertex.c_str());
+    if (!program)
+      throw std::runtime_error("Could not build ShaderView program: " + diagnostic);
+  }
+
+  ~ShaderView() override { GLContext::deleteEffectShader(program); }
+
+  SDL_Rect geometry() const { return bounds; }
+  void setGeometry(SDL_Rect rect) { bounds = rect; }
+  bool setUniform(mxApp &app, const std::string &name, std::span<const float> values) {
+    return app.ren->setEffectUniform(program, name, values);
+  }
+
+  void setWindowPos(int x, int y) override {
+    windowX = x;
+    windowY = y;
+  }
+
+  bool event(mxApp &, SDL_Event &) override { return false; }
+
+  void draw(mxApp &app) override {
+    if (!show)
+      return;
+    const SDL_Rect destination{windowX + 1 + bounds.x,
+                               windowY + kTitleBarHeight + 1 + bounds.y, bounds.w, bounds.h};
+    const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - started;
+    app.ren->applyEffect(texture.get(), program, elapsed.count(), destination);
+  }
+
+private:
+  SDL_Rect bounds;
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture;
+  unsigned int program = 0;
+  const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+  int windowX = 0, windowY = 0;
+};
+
 constexpr SDL_Color labelColor{25, 25, 25, 255};
 
 DimensionContainer &getDimension(Dimension &desktop, int id) {
@@ -354,7 +402,7 @@ unsigned int dimensionShader(mxApp &app, const std::filesystem::path &directory,
     return buildRandomWallpaperShader(*app.ren, utf8Path(getPath(".")), random);
   }
 
-  const auto source = loadWallpaperShaderSource(scriptPath(directory, shader));
+  const auto source = loadGLSLSource(scriptPath(directory, shader));
   if (source.empty())
     throw std::runtime_error("Could not read dimension shader text (1 byte to 1 MiB): " + shader);
   std::string diagnostic;
@@ -1229,6 +1277,9 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         } else if (auto *textView = dynamic_cast<ScriptTextView *>(&widget); textView && textView->geometry()) {
           anchorControl(widget, *textView->geometry(), anchors,
                         [textView](SDL_Rect rect) { textView->setGeometry(rect); });
+        } else if (auto *shaderView = dynamic_cast<ShaderView *>(&widget)) {
+          anchorControl(widget, shaderView->geometry(), anchors,
+                        [shaderView](SDL_Rect rect) { shaderView->setGeometry(rect); });
         } else {
           throw std::runtime_error("This MasterX control does not support anchors");
         }
@@ -1410,6 +1461,61 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
             app, window, SDL_Rect{x, y, width, height}));
         return static_cast<int>(window.children.size());
       });
+  interpreter.register_function("mx_shaderview_create", NativeCallback(
+      [this, currentRun, directory = workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const int id = args.at(0).as<int>();
+        const SDL_Rect bounds{args.at(1).as<int>(), args.at(2).as<int>(),
+                              args.at(3).as<int>(), args.at(4).as<int>()};
+        checkPosition(bounds.x, bounds.y);
+        checkSize(bounds.w, bounds.h, 1, 1);
+        const auto imagePath = args.at(5).string();
+        const auto fragmentPath = args.at(6).string();
+        const auto vertexPath = args.at(7).string();
+        const auto pngPath = scriptPath(directory, imagePath).u8string();
+        const std::string filename(pngPath.begin(), pngPath.end());
+        std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(LoadPNG(filename.c_str()), SDL_FreeSurface);
+        if (!image)
+          throw std::runtime_error("Could not read ShaderView PNG: " + imagePath);
+        auto fragment = loadGLSLSource(scriptPath(directory, fragmentPath));
+        if (fragment.empty())
+          throw std::runtime_error("Could not read ShaderView fragment shader: " + fragmentPath);
+        std::string vertex;
+        if (!vertexPath.empty()) {
+          vertex = loadGLSLSource(scriptPath(directory, vertexPath));
+          if (vertex.empty())
+            throw std::runtime_error("Could not read ShaderView vertex shader: " + vertexPath);
+        }
+        return static_cast<int64_t>(submit(Command(
+            [id, bounds, image = std::move(image), fragment = std::move(fragment), vertex = std::move(vertex)]
+            (mxApp &app, Dimension &desktop) {
+              auto &window = getWindow(desktop, id);
+              return addActionControl(window, std::make_unique<ShaderView>(app, window, bounds, *image, fragment, vertex));
+            }), currentRun()));
+      }));
+  interpreter.submit("int mx_shaderview_create(int window, int x, int y, int width, int height,"
+                     " const char *image, const char *fragment_shader, const char *vertex_shader);");
+  interpreter.register_variadic_function("mx_shaderview_set_uniform", NativeCallback(
+      [this, currentRun](const std::vector<NativeObject> &args) -> ExecutionValue {
+        if (args.size() < 4 || args.size() > 7)
+          throw std::runtime_error("ShaderView uniforms need one to four numeric values");
+        const int id = args.at(0).as<int>();
+        const int control = args.at(1).as<int>();
+        const auto count = args.size() - 3;
+        std::array<float, 4> values{};
+        for (size_t i = 0; i < count; ++i)
+          values[i] = args.at(i + 3).as<float>();
+        return static_cast<int64_t>(submit(Command(
+            [id, control, name = args.at(2).string(), values, count](mxApp &app, Dimension &desktop) {
+              auto *window = findWindow(desktop, id);
+              if (!window)
+                return 0;
+              auto *view = dynamic_cast<ShaderView *>(&getControl(*window, control));
+              if (!view)
+                throw std::runtime_error("MasterX control is not a ShaderView");
+              return view->setUniform(app, name, std::span(values).first(count)) ? 1 : 0;
+            }), currentRun()));
+      }));
+  interpreter.submit("int mx_shaderview_set_uniform(int window, int view, const char *name, float value);");
   interpreter.submit(
       "enum { MX_DRAW_FILL_RECT = 1, MX_DRAW_RECT = 2, MX_DRAW_LINE = 3, MX_DRAW_TEXT = 4 };"
       "enum { MX_KEY_RESET = -1, MX_KEY_ESCAPE = 27, MX_KEY_RIGHT = 1073741903,"

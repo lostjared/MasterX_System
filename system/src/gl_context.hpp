@@ -13,6 +13,7 @@
 
 #include "sdl_compat.hpp"
 #include <optional>
+#include <span>
 #include <string>
 
 namespace mx {
@@ -71,16 +72,21 @@ public:
   void destroyTexture(Texture *t);
 
   // Effect shader support.
-  // Build a custom shader reusing the built-in vertex shader + a custom
-  // GLES2 fragment shader source.  Returns 0 on failure; the caller
-  // owns the returned GL program id (call glDeleteProgram when done).
-  unsigned int buildEffectShader(const char *fragmentSrc, std::string *diagnostic = nullptr);
+  // Build an effect with a custom fragment shader and an optional custom vertex shader.
+  // Returns 0 on failure. Release the returned program with deleteEffectShader.
+  unsigned int buildEffectShader(const char *fragmentSrc, std::string *diagnostic = nullptr,
+                                 const char *vertexSrc = nullptr);
   static void deleteEffectShader(unsigned int program);
+  bool setEffectUniform(unsigned int program, const std::string &name,
+                        std::span<const float> values);
 
   // Render texture t full-screen through prog.
   // Uniforms supplied automatically: uProj (vec4), uTex (sampler2D, slot 0),
   // uTime (float), uResolution (vec2).
   void applyEffect(Texture *t, unsigned int prog, float time);
+  // Draw the effect in a target-relative rectangle. Projection and resolution
+  // are local to the rectangle, and the current render clip still applies.
+  void applyEffect(Texture *t, unsigned int prog, float time, const SDL_Rect &destination);
 
   // Internal: bind whatever framebuffer corresponds to the current
   // render target and apply the matching viewport.
@@ -122,6 +128,7 @@ private:
   void issueQuad(float x0, float y0, float x1, float y1, float u0, float v0,
                  float u1, float v1);
   void issueTexturedVertices(const float *vertices, int positionSize);
+  void drawEffect(Texture *t, unsigned int prog, float time, int width, int height);
   int currentTargetW() const;
   int currentTargetH() const;
   bool currentTargetFlipY() const; // true when drawing to default FB

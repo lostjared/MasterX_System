@@ -112,7 +112,7 @@ if(WIN32)
     message(WARNING "Set MASTERX_LSC_EXAMPLES_DIR to the MXParser examples directory to install the ls-c examples.")
   endif()
   install(DIRECTORY examples/masterx DESTINATION examples
-    FILES_MATCHING PATTERN "*.c" PATTERN "*.png")
+    FILES_MATCHING PATTERN "*.c" PATTERN "*.png" PATTERN "*.vert" PATTERN "*.frag")
   install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/share/ls-c/examples/mxvk/circuit-stack"
     DESTINATION examples/mxvk OPTIONAL)
   install(FILES examples/masterx/masterx-desktop.c DESTINATION examples)
@@ -247,7 +247,7 @@ else()
         install(DIRECTORY "${mxparser_import_dir}/examples/mxvk/circuit-stack"
           DESTINATION "${masterx_data_dir}/examples/mxvk" OPTIONAL)
         install(DIRECTORY examples/masterx DESTINATION "${masterx_data_dir}/examples"
-          FILES_MATCHING PATTERN "*.c" PATTERN "*.png")
+          FILES_MATCHING PATTERN "*.c" PATTERN "*.png" PATTERN "*.vert" PATTERN "*.frag")
         install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../MasterX_API.md" DESTINATION "${masterx_data_dir}")
         message(STATUS "MasterX ls-C scripting enabled")
       elseif(MASTERX_LSC STREQUAL "ON" OR MASTERX_MXPARSER_ROOT)

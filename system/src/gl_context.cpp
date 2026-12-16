@@ -1,6 +1,7 @@
 #include "gl_context.hpp"
 #include "mx_render_compat.hpp"
 #include "tee_stream.hpp"
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -50,6 +51,7 @@ namespace {
   X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D)                        \
   X(PFNGLGENBUFFERSPROC, glGenBuffers)                                           \
   X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers)                                 \
+  X(PFNGLGETACTIVEUNIFORMPROC, glGetActiveUniform)                               \
   X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog)                              \
   X(PFNGLGETPROGRAMIVPROC, glGetProgramiv)                                       \
   X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog)                                \
@@ -60,6 +62,7 @@ namespace {
   X(PFNGLUNIFORM1FPROC, glUniform1f)                                            \
   X(PFNGLUNIFORM1IPROC, glUniform1i)                                            \
   X(PFNGLUNIFORM2FPROC, glUniform2f)                                            \
+  X(PFNGLUNIFORM3FPROC, glUniform3f)                                            \
   X(PFNGLUNIFORM4FPROC, glUniform4f)                                            \
   X(PFNGLUSEPROGRAMPROC, glUseProgram)                                         \
   X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer)
@@ -866,7 +869,8 @@ int SetTextureColorMod(Texture *t, Uint8 R, Uint8 G, Uint8 B) {
 // -----------------------------------------------------------------------
 // Effect shader helpers
 // -----------------------------------------------------------------------
-unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *diagnostic) {
+unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *diagnostic,
+                                          const char *vertexSrc) {
   const auto directive = versionDirective(fragmentSrc);
   std::string version = kDefaultVersion;
   int level = 0;
@@ -887,13 +891,19 @@ unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *
     }
   }
   const bool modern = level >= 130;
-  unsigned int vs = compile(GL_VERTEX_SHADER, (modern ? kModernVS : kVS).c_str(),
-                            diagnostic, version.c_str());
-  if (!vs)
+  const auto *vertexSource = vertexSrc ? vertexSrc : (modern ? kModernVS : kVS).c_str();
+  const auto *vertexVersion = vertexSrc && !versionDirective(vertexSrc).empty() ? "" : version.c_str();
+  unsigned int vs = compile(GL_VERTEX_SHADER, vertexSource, diagnostic, vertexVersion);
+  if (!vs) {
+    if (diagnostic)
+      diagnostic->insert(0, "Vertex shader: ");
     return 0;
+  }
   unsigned int fs = compile(GL_FRAGMENT_SHADER, fragmentSrc, diagnostic,
                             directive.empty() ? kDefaultVersion : "");
   if (!fs) {
+    if (diagnostic)
+      diagnostic->insert(0, "Fragment shader: ");
     glDeleteShader(vs);
     return 0;
   }
@@ -908,14 +918,73 @@ void GLContext::deleteEffectShader(unsigned int program) {
     glDeleteProgram(program);
 }
 
+bool GLContext::setEffectUniform(unsigned int program, const std::string &name,
+                                 std::span<const float> values) {
+  constexpr std::array<GLenum, 4> types{GL_FLOAT, GL_FLOAT_VEC2, GL_FLOAT_VEC3, GL_FLOAT_VEC4};
+  if (!program || values.empty() || values.size() > types.size() ||
+      name == "uProj" || name == "uTex" || name == "uTime" || name == "uResolution")
+    return false;
+
+  const GLint location = glGetUniformLocation(program, name.c_str());
+  if (location < 0)
+    return false;
+  GLint count = 0, capacity = 0;
+  glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &count);
+  glGetProgramiv(program, GL_ACTIVE_UNIFORM_MAX_LENGTH, &capacity);
+  std::string uniformName(static_cast<size_t>(capacity), '\0');
+  for (GLint i = 0; i < count; ++i) {
+    GLsizei length = 0;
+    GLint arraySize = 0;
+    GLenum type = 0;
+    glGetActiveUniform(program, i, capacity, &length, &arraySize, &type, uniformName.data());
+    if (std::string_view(uniformName.data(), length) != name)
+      continue;
+    if (arraySize != 1 || type != types[values.size() - 1])
+      return false;
+
+    GLint previousProgram = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+    glUseProgram(program);
+    switch (values.size()) {
+    case 1: glUniform1f(location, values[0]); break;
+    case 2: glUniform2f(location, values[0], values[1]); break;
+    case 3: glUniform3f(location, values[0], values[1], values[2]); break;
+    case 4: glUniform4f(location, values[0], values[1], values[2], values[3]); break;
+    }
+    glUseProgram(static_cast<GLuint>(previousProgram));
+    return true;
+  }
+  return false;
+}
+
 void GLContext::applyEffect(Texture *t, unsigned int prog, float time) {
   if (!prog)
     return;
   applyTarget();
-  const int tw = currentTargetW(), th = currentTargetH();
-  if (tw <= 0 || th <= 0)
-    return;
+  drawEffect(t, prog, time, currentTargetW(), currentTargetH());
+}
 
+void GLContext::applyEffect(Texture *t, unsigned int prog, float time,
+                            const SDL_Rect &destination) {
+  if (!prog || destination.w <= 0 || destination.h <= 0)
+    return;
+  if (clipEnabled_ && (destination.x >= clip_.x + clip_.w || destination.y >= clip_.y + clip_.h ||
+      destination.x + destination.w <= clip_.x || destination.y + destination.h <= clip_.y))
+    return;
+  applyTarget();
+  const int viewportY = currentTargetFlipY()
+      ? currentTargetH() - destination.y - destination.h : destination.y;
+  glViewport(destination.x, viewportY, destination.w, destination.h);
+  const auto previousBlend = blend_;
+  setBlendMode(SDL_BLENDMODE_BLEND);
+  drawEffect(t, prog, time, destination.w, destination.h);
+  setBlendMode(previousBlend);
+  applyTarget();
+}
+
+void GLContext::drawEffect(Texture *t, unsigned int prog, float time, int width, int height) {
+  if (width <= 0 || height <= 0)
+    return;
   glUseProgram(prog);
 
   // Projection: same encoding as uploadProj for the built-in shaders
@@ -923,14 +992,14 @@ void GLContext::applyEffect(Texture *t, unsigned int prog, float time) {
   if (locProj >= 0) {
     const float flip = currentTargetFlipY() ? -1.0f : 1.0f;
     const float yOff = currentTargetFlipY() ? 1.0f : -1.0f;
-    glUniform4f(locProj, 2.0f / tw, 2.0f / th, yOff, flip);
+    glUniform4f(locProj, 2.0f / width, 2.0f / height, yOff, flip);
   }
   int locTime = glGetUniformLocation(prog, "uTime");
   if (locTime >= 0)
     glUniform1f(locTime, time);
   int locRes = glGetUniformLocation(prog, "uResolution");
   if (locRes >= 0)
-    glUniform2f(locRes, static_cast<float>(tw), static_cast<float>(th));
+    glUniform2f(locRes, static_cast<float>(width), static_cast<float>(height));
 
   // Texture (optional – procedural effects may not declare uTex)
   if (t && t->id) {
@@ -942,7 +1011,7 @@ void GLContext::applyEffect(Texture *t, unsigned int prog, float time) {
   }
 
   // Full-screen quad
-  issueQuad(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th), 0.0f,
+  issueQuad(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f,
             0.0f, 1.0f, 1.0f);
 }
 
