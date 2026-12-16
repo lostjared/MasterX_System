@@ -313,7 +313,8 @@ int mx_terminal_run_report(const char *path, int window, int log);
 ```
 
 `mx_terminal_run` queues a saved ls-C script in a new mXTerm tab after the
-transition to the Terminal finishes. Relative paths use the caller's working
+transition to the Terminal finishes. With cube rotation enabled, this switch
+turns to the right. Relative paths use the caller's working
 directory. The new tab starts in the source file's directory and handles
 the script's output, input, and diagnostics. The call returns 1 when
 queued or 0 if the path does not identify a file.

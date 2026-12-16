@@ -41,9 +41,9 @@ public:
   virtual void draw(mxApp &app) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
   void setDimensions(std::vector<std::unique_ptr<Screen>> *dim);
-  void setCurrentDimension(int dim, std::optional<bool> buttonRotationLeft = std::nullopt);
+  void setCurrentDimension(int dim, std::optional<bool> rotateLeft = std::nullopt);
   int getCurrentDimension() const;
-  std::optional<bool> clickedRotationLeft() const { return rotationFromButton; }
+  std::optional<bool> rotationLeftOverride() const { return requestedRotationLeft; }
   void activateDimension(int dim);
   void deactivateDimension(int dim);
   bool empty() const;
@@ -81,7 +81,7 @@ private:
   std::unique_ptr<MenuBar> menu;
   int cur_dim = 0;
   int previousDimension = 0;
-  std::optional<bool> rotationFromButton;
+  std::optional<bool> requestedRotationLeft;
   SDL_Point pointer{-1, -1};
   size_t bar_offset = 0;
   std::vector<int> activeDimensionsStack;

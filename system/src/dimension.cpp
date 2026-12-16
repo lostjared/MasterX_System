@@ -1059,7 +1059,7 @@ void Dimension::queueTerminalScript(std::filesystem::path path, TerminalScriptRe
       [this](const auto &entry) { return entry.get() == term; });
   const int index = static_cast<int>(terminal - dimensions.begin());
   terminalScripts.push_back({std::move(path), std::move(report)});
-  setCurrentDimension(index);
+  system_bar->setCurrentDimension(index, /*rotateLeft=*/false);
   system_bar->activateDimension(index);
   if (termtabs->minimized)
     system_bar->restoreWindow(termtabs);
@@ -1075,7 +1075,7 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
   const auto now = SDL_GetTicks();
   if (visibleDimension != drawnDimension && workspace) {
     workspace.swap(outgoingWorkspace);
-    rotateLeft = system_bar->clickedRotationLeft().value_or(
+    rotateLeft = system_bar->rotationLeftOverride().value_or(
         visible.hasBeenPresented && visibleDimension > drawnDimension);
     transitionStart = now;
   }
