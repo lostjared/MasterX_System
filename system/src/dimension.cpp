@@ -1095,11 +1095,12 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
 }
 
 #ifdef MASTERX_LSC
-void Dimension::queueTerminalScript(std::filesystem::path path, TerminalScriptReport report) {
+void Dimension::queueTerminalScript(std::filesystem::path path, std::vector<std::string> arguments,
+                                    TerminalScriptReport report, std::filesystem::path directory) {
   const auto terminal = std::find_if(dimensions.begin(), dimensions.end(),
       [this](const auto &entry) { return entry.get() == term; });
   const int index = static_cast<int>(terminal - dimensions.begin());
-  terminalScripts.push_back({std::move(path), std::move(report)});
+  terminalScripts.push_back({std::move(path), std::move(arguments), std::move(report), std::move(directory)});
   system_bar->setCurrentDimension(index, /*rotateLeft=*/false);
   system_bar->activateDimension(index);
   if (termtabs->minimized)
@@ -1207,7 +1208,8 @@ void Dimension::draw(mxApp &app) {
     auto script = std::move(terminalScripts.front());
     terminalScripts.pop_front();
     termtabs->newTab(app);
-    termtabs->activeTab()->runScript(script.path, std::move(script.report));
+    termtabs->activeTab()->runScript(script.path, std::move(script.report), true,
+                                     std::move(script.arguments), std::move(script.directory));
   }
 #endif
   if (cur == 0 && dash->events.allHidden())

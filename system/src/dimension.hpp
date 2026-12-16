@@ -101,7 +101,8 @@ public:
   int getCurrentDimension() const;
   void removeScriptDimension(int index, int previous);
 #ifdef MASTERX_LSC
-  void queueTerminalScript(std::filesystem::path path, TerminalScriptReport report = {});
+  void queueTerminalScript(std::filesystem::path path, std::vector<std::string> arguments,
+                           TerminalScriptReport report = {}, std::filesystem::path directory = {});
 #endif
   virtual void draw(mxApp &app) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
@@ -183,7 +184,9 @@ private:
 #ifdef MASTERX_LSC
   struct QueuedScript {
     std::filesystem::path path;
+    std::vector<std::string> arguments;
     TerminalScriptReport report;
+    std::filesystem::path directory;
   };
   std::deque<QueuedScript> terminalScripts;
 #endif

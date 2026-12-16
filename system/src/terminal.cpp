@@ -4483,18 +4483,20 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
   }, &importedModules, [this] { return evaluationRun; });
 }
 
-void Terminal::runScript(const std::filesystem::path &path, TerminalScriptReport report, bool changeDirectory) {
+void Terminal::runScript(const std::filesystem::path &path, TerminalScriptReport report,
+                         bool changeDirectory, std::vector<std::string> arguments, std::filesystem::path directory) {
   if (changeDirectory) {
-    lsCWorkingDirectory = path.parent_path();
+    lsCWorkingDirectory = directory.empty() ? path.parent_path() : directory;
     updateLsCPrompt();
   }
-  const auto name = (changeDirectory ? path.filename() : path).u8string();
+  const auto name = (changeDirectory && directory.empty() ? path.filename() : path).u8string();
   std::string filename(name.begin(), name.end());
   std::string label = filename;
   std::replace_if(label.begin(), label.end(),
                   [](unsigned char byte) { return byte < 32 || byte == 127; }, '?');
   applyAnsiData("Running " + label + "\r\n");
-  startLsCEvaluation(std::move(filename), LsCEvaluation::Kind::script, std::move(report));
+  startLsCEvaluation(std::move(filename), LsCEvaluation::Kind::script,
+                     std::move(report), std::move(arguments));
 }
 
 void Terminal::resetLsCInterpreter() {
@@ -4527,7 +4529,8 @@ void Terminal::resetLsCInterpreter() {
 }
 
 void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind,
-                                   TerminalScriptReport report) {
+                                   TerminalScriptReport report,
+                                   std::vector<std::string> arguments) {
   if (!evaluationThread.joinable())
     evaluationThread = std::thread(&Terminal::runLsCEvaluations, this);
   {
@@ -4535,7 +4538,8 @@ void Terminal::startLsCEvaluation(std::string source, LsCEvaluation::Kind kind,
     evaluationInterrupted = false;
     evaluationRun = lsCDesktop.beginTerminalRun([this] { cancelForegroundEvaluation(); });
     evaluationRunning = true;
-    pendingEvaluation = LsCEvaluation{std::move(source), kind, std::move(report)};
+    pendingEvaluation = LsCEvaluation{std::move(source), kind, std::move(report),
+                                      std::move(arguments)};
   }
   inputCondition.notify_one();
 }
@@ -4556,7 +4560,11 @@ void Terminal::runLsCEvaluations() {
     std::string result;
     try {
       if (evaluation.kind == LsCEvaluation::Kind::script) {
-        const int status = runLsCScript({evaluation.source});
+        std::vector<std::string> arguments;
+        arguments.reserve(evaluation.arguments.size() + 1);
+        arguments.push_back(evaluation.source);
+        arguments.insert(arguments.end(), evaluation.arguments.begin(), evaluation.arguments.end());
+        const int status = runLsCScript(arguments);
         if (evaluation.report)
           result = "exited with code: " + std::to_string(status);
         if (status != 0)

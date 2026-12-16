@@ -8,6 +8,7 @@
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
 #include "wallpaper_shader.hpp"
+#include "runtime_paths.hpp"
 #ifdef _WIN32
 #include "windows_shell.hpp"
 #include <windows.h>
@@ -437,7 +438,17 @@ int createTextView(mxApp &app, ScriptWindow &window, TextEditor::Mode mode,
 std::filesystem::path scriptPath(const std::filesystem::path &directory, const std::string &path) {
   if (path.empty())
     return directory;
-  return directory / std::filesystem::path(std::u8string(path.begin(), path.end()));
+  const auto relative = std::filesystem::path(std::u8string(path.begin(), path.end()));
+  const auto local = directory / relative;
+  std::error_code error;
+  if (!relative.is_absolute() && relative.begin() != relative.end() &&
+      (*relative.begin() == "examples" || *relative.begin() == "assets") &&
+      !std::filesystem::exists(local, error)) {
+    const auto installed = desktopInstallRoot() / relative;
+    if (std::filesystem::exists(installed, error))
+      return installed;
+  }
+  return local;
 }
 
 unsigned int dimensionShader(mxApp &app, const std::filesystem::path &directory,
@@ -875,9 +886,10 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         desktop.system_bar->activateDimension(id - 1);
         return 1;
       });
-  const auto bindTerminalRun = [&](const char *name, const char *parameters, bool reportToLog) {
+  const auto bindTerminalRun = [&](const char *name, const char *parameters,
+                                   bool reportToLog, bool withArguments = false, bool withDirectory = false) {
     interpreter.register_function(name, NativeCallback(
-      [this, currentRun, &workingDirectory, reportToLog](const std::vector<NativeObject> &args) -> ExecutionValue {
+      [this, currentRun, &workingDirectory, reportToLog, withArguments, withDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
         const auto filename = args.at(0).string();
         if (filename.empty())
           return int64_t{0};
@@ -886,9 +898,41 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         if (!std::filesystem::is_regular_file(path, error))
           return int64_t{0};
         const auto run = currentRun();
-        const int logWindow = reportToLog ? args.at(1).as<int>() : 0;
-        const int logView = reportToLog ? args.at(2).as<int>() : 0;
-        const int result = submit(Command([this, path, run, reportToLog, logWindow, logView]
+        size_t index = 1;
+        std::filesystem::path launchDirectory;
+        if (withDirectory) {
+          const auto value = args.at(index++).string();
+          if (!value.empty()) {
+            launchDirectory = std::filesystem::absolute(scriptPath(workingDirectory, value));
+            if (!std::filesystem::is_directory(launchDirectory))
+              throw std::runtime_error("Launch working directory does not exist");
+          }
+        }
+        std::vector<std::string> scriptArguments;
+        if (withArguments) {
+          const auto text = args.at(index++).string();
+          std::string token;
+          char quote = 0;
+          bool escaped = false;
+          for (size_t i = 0; i < text.size(); ++i) {
+            const char ch = text[i];
+            if (escaped) { token.push_back(ch); escaped = false; }
+            else if (ch == '\\' && quote && i + 1 < text.size() &&
+                     (text[i + 1] == quote || text[i + 1] == '\\')) escaped = true;
+            else if (quote && ch == quote) quote = 0;
+            else if (!quote && (ch == '\'' || ch == '\"')) quote = ch;
+            else if (!quote && (ch == ' ' || ch == '\t')) {
+              if (!token.empty()) { scriptArguments.push_back(std::move(token)); token.clear(); }
+            } else token.push_back(ch);
+          }
+          if (escaped) token.push_back('\\');
+          if (quote) throw std::runtime_error("Unclosed quote in launch arguments");
+          if (!token.empty()) scriptArguments.push_back(std::move(token));
+        }
+        const int logWindow = reportToLog ? args.at(index++).as<int>() : 0;
+        const int logView = reportToLog ? args.at(index).as<int>() : 0;
+        const int result = submit(Command([this, path, run, reportToLog, logWindow, logView,
+                                           scriptArguments = std::move(scriptArguments), launchDirectory]
                                           (mxApp &, Dimension &desktop) {
           TerminalScriptReport report;
           if (reportToLog) {
@@ -907,7 +951,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
               }), run);
             };
           }
-          desktop.queueTerminalScript(path, std::move(report));
+          desktop.queueTerminalScript(path, scriptArguments, std::move(report), launchDirectory);
           return 1;
         }), run);
         return static_cast<int64_t>(result);
@@ -916,6 +960,11 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
   };
   bindTerminalRun("mx_terminal_run", "const char *path", false);
   bindTerminalRun("mx_terminal_run_report", "const char *path, int window, int log", true);
+  bindTerminalRun("mx_terminal_run_report_args",
+                  "const char *path, const char *arguments, int window, int log", true, true);
+  bindTerminalRun("mx_terminal_run_config",
+                  "const char *path, const char *directory, const char *arguments, int window, int log",
+                  true, true, true);
   bindCommand("mx_window_create", "int dimension, const char *title, int x, int y, int width, int height",
       +[](LsCDesktop &api, mxApp &app, Dimension &desktop, int id, std::string title,
           int x, int y, int width, int height) {

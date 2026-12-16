@@ -28,6 +28,7 @@
 #include <regex>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 #ifdef MASTERX_LSC
 #include <deque>
 #include <filesystem>
@@ -80,7 +81,8 @@ public:
   bool setFontSize(int size);
   int getFontSize() const { return font_size_; }
 #ifdef MASTERX_LSC
-  void runScript(const std::filesystem::path &path, TerminalScriptReport report = {}, bool changeDirectory = true);
+  void runScript(const std::filesystem::path &path, TerminalScriptReport report = {},
+                 bool changeDirectory = true, std::vector<std::string> arguments = {}, std::filesystem::path directory = {});
 #endif
 
   // Background shader effects
@@ -347,6 +349,7 @@ private:
     std::string source;
     Kind kind;
     TerminalScriptReport report;
+    std::vector<std::string> arguments;
   };
   std::optional<LsCEvaluation> pendingEvaluation;
   std::shared_ptr<LsCDesktop::Run> evaluationRun;
@@ -371,7 +374,8 @@ private:
   void submitLsCLine(const std::string &line);
   void startLsCEvaluation(std::string source,
                           LsCEvaluation::Kind kind = LsCEvaluation::Kind::source,
-                          TerminalScriptReport report = {});
+                          TerminalScriptReport report = {},
+                          std::vector<std::string> arguments = {});
   void runLsCEvaluations();
   int readLsCInput();
   void submitLsCInput();

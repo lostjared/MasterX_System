@@ -9,7 +9,7 @@ enum {
     IDE_FIND, IDE_FIND_NEXT, IDE_REPLACE, IDE_REPLACE_ALL,
     IDE_RUN, IDE_NEW_CONSOLE, IDE_NEW_WINDOW, IDE_TOGGLE_COMMENT, IDE_GOTO_LINE,
     IDE_SAVE_ALL, IDE_NEW_GRAPHICS, IDE_UNDO, IDE_REDO, IDE_CHECK_SYNTAX, IDE_DIAGNOSTICS,
-    IDE_NEW_MXVK,
+    IDE_NEW_MXVK, IDE_LAUNCH_SETTINGS,
     IDE_MAX_DOCUMENTS = 24, IDE_PATH_BYTES = 4096
 };
 
@@ -28,6 +28,8 @@ int ide_launcher;
 int ide_diagnostics_window;
 int ide_diagnostics_log;
 int ide_next_untitled;
+char ide_launch_path[IDE_PATH_BYTES];
+char ide_launch_args[IDE_PATH_BYTES];
 
 const char *ide_console_source =
     "int main(void) {\n"
@@ -149,6 +151,7 @@ void ide_menus(int window, int document) {
 
         int run = mx_menu_add(window, "Run");
         mx_menu_item_add(window, run, "Run        Ctrl+R", IDE_RUN, 'r');
+        mx_menu_item_add(window, run, "Launch Settings...", IDE_LAUNCH_SETTINGS, 0);
         mx_menu_item_add(window, run, "Check Syntax", IDE_CHECK_SYNTAX, 0);
     }
 }
@@ -295,11 +298,58 @@ void ide_run(struct ide_document *document) {
         !ide_save(document, 0))
         return;
     ide_show_diagnostics();
-    if (!mx_terminal_run_report(document->path, ide_diagnostics_window, ide_diagnostics_log))
+    const char *path = document->path;
+    if (!mx_terminal_run_config(path, ide_launch_path, ide_launch_args,
+                                     ide_diagnostics_window, ide_diagnostics_log))
         mx_textview_append_log(ide_diagnostics_window, ide_diagnostics_log,
                                "Could not find the source file. Save the document and try again.");
 }
 
+void ide_launch_settings(void) {
+    int window = mx_window_create_bottom(ide_dimension, "Launch Settings", 560, 300);
+    char path_value[IDE_PATH_BYTES], args_value[IDE_PATH_BYTES];
+    cstd_snprintf(path_value, sizeof(path_value), "%s", ide_launch_path);
+    cstd_snprintf(args_value, sizeof(args_value), "%s", ide_launch_args);
+    int path_button = mx_button_create(window, "Working Directory", 16, 14, 150, 30);
+    int args_button = mx_button_create(window, "Arguments", 176, 14, 110, 30);
+    int label = mx_label_create(window, "Working directory (blank uses the script directory)", 16, 54);
+    int input = mx_textview_create_at(window, 16, 80, 526, 64);
+    mx_textview_set_chrome(window, input, 0, 0);
+    mx_textview_set_text(window, input, path_value);
+    int apply = mx_button_create(window, "Apply", 374, 174, 78, 30);
+    int cancel = mx_button_create(window, "Cancel", 464, 174, 78, 30);
+    int editing_args = 0;
+    while (mx_window_is_open(window)) {
+        int select_path = mx_button_clicked(window, path_button);
+        int select_args = mx_button_clicked(window, args_button);
+        if (select_path || select_args) {
+            if (editing_args)
+                mx_textview_get_text(window, input, args_value, sizeof(args_value));
+            else
+                mx_textview_get_text(window, input, path_value, sizeof(path_value));
+            editing_args = select_args;
+            mx_textview_set_text(window, input, editing_args ? args_value : path_value);
+            mx_control_set_text(window, label, editing_args ?
+                "Arguments passed to main (quote values containing spaces)" :
+                "Working directory (blank uses the script directory)");
+        }
+        if (mx_button_clicked(window, apply)) {
+            if (editing_args)
+                mx_textview_get_text(window, input, args_value, sizeof(args_value));
+            else
+                mx_textview_get_text(window, input, path_value, sizeof(path_value));
+            cstd_snprintf(ide_launch_path, sizeof(ide_launch_path), "%s", path_value);
+            cstd_snprintf(ide_launch_args, sizeof(ide_launch_args), "%s", args_value);
+            mx_window_close(window);
+            break;
+        }
+        if (mx_button_clicked(window, cancel)) {
+            mx_window_close(window);
+            break;
+        }
+        mx_ui_wait(12);
+    }
+}
 int ide_can_close(struct ide_document *document) {
     if (!mx_textview_modified(document->window, document->view))
         return 1;
@@ -352,6 +402,8 @@ void ide_document_action(int window, int action) {
             mx_textview_search(window, document->view, MX_TEXT_GOTO_LINE);
         } else if (action == IDE_RUN) {
             ide_run(document);
+        } else if (action == IDE_LAUNCH_SETTINGS) {
+            ide_launch_settings();
         } else if (action == IDE_CHECK_SYNTAX) {
             ide_check_syntax(document);
         } else if (action == IDE_DIAGNOSTICS) {

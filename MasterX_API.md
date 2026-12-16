@@ -310,6 +310,8 @@ replaces the destination only after a successful write and flush.
 ```c
 int mx_terminal_run(const char *path);
 int mx_terminal_run_report(const char *path, int window, int log);
+int mx_terminal_run_report_args(const char *path, const char *arguments,
+                                int window, int log);
 ```
 
 `mx_terminal_run` queues a saved ls-C script in a new mXTerm tab after the
@@ -324,11 +326,15 @@ log TextView in an open window. A completed program adds a line such as
 `Script main.c exited with code: 0`. Errors and cancellations are also
 logged. Output from the program appears in mXTerm.
 The log window must stay open to receive a pending result.
+`mx_terminal_run_report_args` works the same way and splits its argument
+string on spaces, with single or double quotes grouping values that contain
+spaces. Those values are passed to the script's `main` after the script path.
 
 ```c
 int output = mx_window_create_bottom(dimension, "Diagnostics", 650, 144);
 int log = mx_textview_create_log(output);
 mx_terminal_run_report("main.c", output, log);
+mx_terminal_run_report_args("main.c", "--mode fast", output, log);
 ```
 
 Declare native modules with `using name;` at the top of an ls-C source file,
@@ -608,7 +614,9 @@ and return to the dimension you started from. The example keeps up to
 
 Start the IDE from **Launch > MasterX IDE** or with
 `run("examples/masterx/ide.c");`. Choose **Run > Run** or press Ctrl+R to
-run the focused source file. Run saves modified files and prompts for a
+run the focused source file. **Run > Launch Settings** lets you choose a
+working directory (blank uses the script directory) and arguments passed to `main`.
+Run saves modified files and prompts for a
 filename for new files. Select **IDE** on the taskbar to return to your
 open source files. **Run > Check Syntax** parses the focused buffer, moves the
 caret to the first reported location, and appends the result to **IDE Diagnostics**.
@@ -649,3 +657,5 @@ Check for a return value of 1 before drawing.
 Shader opens with run("examples/masterx/shader-visual.c");. Choose File > Open to load a .glsl or .frag file. The view stretches with the window. mx_shaderview_set_fragment(window, view, filename) returns 1 after replacing the fragment program, or displays a diagnostic and returns 0 on failure. It uses the default vertex stage and the ShaderView uniform interface.
 In Shader, choose File > Open Image (Ctrl+I) to replace the PNG used by the effect. The Desktop API also exposes mx_shaderview_set_image(window, view, filename), which returns 1 on success and 0 on failure. The active shader and its uniform values persist when the image changes.
 MasterX keeps assets/mx.cfg.bak after a successful desktop startup. Missing or invalid configuration items recover from the backup when it contains a valid value. Resolution, terminal color, fonts, wallpaper, background images, and launcher resources are validated. If both copies lack a working value, startup reports the affected setting.
+
+Launch configuration API: `int mx_terminal_run_config(const char *path, const char *directory, const char *arguments, int window, int log);` runs the script at path with the selected working directory and arguments, reporting to the log TextView. An empty directory uses the script directory. Installed examples/ asset paths fall back to the installation root when absent in the working directory.
