@@ -113,6 +113,8 @@ if(WIN32)
   endif()
   install(DIRECTORY examples/masterx DESTINATION examples
     FILES_MATCHING PATTERN "*.c" PATTERN "*.png")
+  install(FILES "${MASTERX_MXPARSER_ROOT}/share/ls-c/examples/mxvk/circuit-stack/field.frag.spv"
+    DESTINATION examples/mxvk/circuit-stack OPTIONAL)
   install(FILES examples/masterx/masterx-desktop.c DESTINATION examples)
   install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../MasterX_API.md" DESTINATION .)
   add_custom_command(TARGET MasterX POST_BUILD
@@ -242,6 +244,8 @@ else()
         endif()
         install(DIRECTORY "${mxparser_prefix}/bin/darkside"
           DESTINATION "${masterx_data_dir}/examples/mxvk" OPTIONAL)
+        install(FILES "${mxparser_import_dir}/examples/mxvk/circuit-stack/field.frag.spv"
+          DESTINATION "${masterx_data_dir}/examples/mxvk/circuit-stack" OPTIONAL)
         install(DIRECTORY examples/masterx DESTINATION "${masterx_data_dir}/examples"
           FILES_MATCHING PATTERN "*.c" PATTERN "*.png")
         install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../MasterX_API.md" DESTINATION "${masterx_data_dir}")
