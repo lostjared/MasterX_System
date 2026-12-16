@@ -496,6 +496,7 @@ directory that contains `examples`.
 | `masterx-desktop.c` | Creates a dimension with a click counter, updates a label in response to a button, and returns to the previous dimension when closed. |
 | `basic-controls.c` | Links a slider to a progress bar and uses a checkbox to turn the link on or off. |
 | `item-views.c` | Shows a scrollable ListBox and a hierarchical TreeView with selection notifications. |
+| `file-browser.c` | Browses folders, searches filenames recursively with PCRE2 expressions, and previews UTF-8 text files in MasterX. |
 | `config.c` | Opens the active `mx.cfg` as a tree. Double-click a setting, edit its value below the tree, and click Save. Open Config from the Dashboard or Launch menu. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
@@ -507,6 +508,16 @@ Start Columns from the install directory with
 window has focus. Use Left/Right or A/D to move, Down or S for a soft drop,
 Up/W/X to cycle the gems, Z to reverse the cycle, and Space for a hard
 drop. P pauses, R restarts, and Escape closes the game.
+
+Open **File Browser** from the Dashboard or Launch menu, or run
+`run("examples/masterx/file-browser.c");` in mXTerm. Double-click a folder
+or select it and press Enter to open it. Use **Up** to see its parent, or
+enter an absolute directory path and click **Go**. Enter a PCRE2 expression
+such as `(?i)\.txt$` and click **Search subtree** to match filenames anywhere
+under the displayed folder. Open results from the same list. **Browse /
+Refresh** returns to the folder listing. Opening a UTF-8 text file shows a
+preview. This example uses the directory functions in the updated MXParser
+`cstd` module.
 
 Start Notepad with `run("examples/masterx/notepad.c");`. Pass one or more
 paths to open multiple documents immediately, for example

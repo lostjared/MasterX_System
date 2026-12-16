@@ -82,7 +82,7 @@ module libraries use `libname.so` or `libls-name.so`, with a matching
 MasterX data directory. The Dashboard launches native Linux executables
 and ls-C `.c` scripts. For an installed build, resolve relative launcher
 paths under `share/applications/MasterX` in the install prefix. The shipped
-Notepad and Columns launchers work from the Dashboard with ls-C enabled.
+Notepad, File Browser, and Columns launchers work from the Dashboard with ls-C enabled.
 
 ## Windows build
 
@@ -203,11 +203,11 @@ Icons appear in config order, from the top down, then in the next column.
 Click an icon to launch it. Scroll over the desktop
 if the icons span several pages. A `.exe` launches as a Windows process.
 An ls-C `.c` launcher runs inside MasterX independently of mXTerm. The
-shipped Notepad and Columns entries use this mode. When shown, their dimensions
+shipped Notepad, File Browser, and Columns entries use this mode. When shown, their dimensions
 appear in the taskbar without adding Dashboard icons. MasterX releases the
 dimensions when the scripts exit.
 
-The Launch menu includes Notepad by default. Add sections to
+The Launch menu includes Notepad and File Browser by default. Add sections to
 `assets/launch.cfg` using the same `program` and optional `path` keys.
 The section name is the menu label, and items appear in file order before
 Shutdown. Restart MasterX to load changes. Scroll over the menu if it has
