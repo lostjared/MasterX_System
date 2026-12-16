@@ -52,6 +52,7 @@ public:
   bool appendLog(std::string_view text);
   void setFilename(std::string_view name);
   void setSourceMode(bool enabled);
+  void setChrome(bool lineNumbers, bool statusBar);
   void setFont(TTF_Font *font);
   void markSaved() { savedRevision = revision; }
   void edit(TextEditAction action);
@@ -71,6 +72,8 @@ private:
   SDL_Color color;
   bool embedded;
   bool logView;
+  bool showLineNumbers = true;
+  bool showStatusBar = true;
   std::string filename;
   std::vector<std::string> lines;
   enum class SyntaxKind { Keyword, Number, Literal, Comment, Directive };

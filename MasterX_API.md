@@ -70,6 +70,7 @@ int mx_window_is_open(int window);
 int mx_window_close(int window);
 int mx_window_focus(int window);
 int mx_window_set_title(int window, const char *title);
+int mx_window_set_min_size(int window, int width, int height);
 ```
 
 | Function | Behavior and return value |
@@ -92,6 +93,7 @@ active when the script created its first dimension. If that workspace is
 gone, the fade returns to the Dashboard.
 | `mx_window_focus` | Switches to the window's dimension and brings the window forward, restoring it if it was minimized. Returns 0 if the window is gone. |
 | `mx_window_set_title` | Changes the title bar and the name in the desktop menu bar. Returns 0 if the window is gone. |
+| `mx_window_set_min_size` | Sets the minimum size when dragging a window edge. Dimensions include the title bar and must be at least 160 × 80. Returns 0 if the window is gone. |
 
 `mx_dimension_create(name, background, shader)` accepts one to three
 arguments. The background is a PNG path. Use `"default"`, an empty string,
@@ -124,6 +126,7 @@ int mx_label_create(int window, const char *text, int x, int y);
 int mx_button_create(int window, const char *text,
                      int x, int y, int width, int height);
 int mx_control_set_text(int window, int control, const char *text);
+int mx_control_set_anchors(int window, int control, int anchors);
 int mx_button_clicked(int window, int button);
 ```
 
@@ -132,7 +135,15 @@ int mx_button_clicked(int window, int button);
 | `mx_label_create` | Adds a label using MasterX's system font. Returns the label handle. |
 | `mx_button_create` | Adds a button at the requested position and size. Returns the button handle. Width and height must be positive. |
 | `mx_control_set_text` | Updates the text of a label, button, or checkbox and returns 1. Returns 0 if the window was closed. |
+| `mx_control_set_anchors` | Anchors a label, button, ListBox, TreeView, or positioned TextView to window edges. Returns 1, or 0 if the window was closed. |
 | `mx_button_clicked` | Consumes one queued click and returns 1. Returns 0 if the window is gone or the button has no pending clicks. |
+
+Combine `MX_ANCHOR_LEFT`, `MX_ANCHOR_TOP`, `MX_ANCHOR_RIGHT`, and
+`MX_ANCHOR_BOTTOM` with `|`. Two opposing edges stretch the control along
+that axis. A right or bottom anchor on its own moves the control with that
+edge. With zero anchors, the control stays at its left and top offsets.
+Anchoring uses the current window size and control position as its reference.
+Labels can move with an edge and retain their natural text size.
 
 Poll click events from the script and use `mx_ui_wait` between polls. A
 window may close while your script is waiting. The status from the update
@@ -241,6 +252,7 @@ int mx_textview_edit(int window, int view, int action);
 int mx_textview_adjust_font_size(int window, int view, int delta);
 int mx_textview_search(int window, int view, int action);
 int mx_textview_set_source_mode(int window, int view, int enabled);
+int mx_textview_set_chrome(int window, int view, int line_numbers, int status_bar);
 ```
 
 | Function | Behavior |
@@ -260,6 +272,7 @@ int mx_textview_set_source_mode(int window, int view, int enabled);
 | `mx_textview_adjust_font_size` | Changes the TextView font size by `delta` points, within 8 to 48 points. Returns 1 when the size changes or 0 otherwise. |
 | `mx_textview_search` | Starts `MX_TEXT_FIND`, `MX_TEXT_REPLACE`, `MX_TEXT_REPLACE_ALL`, or `MX_TEXT_GOTO_LINE` in the TextView status bar, or repeats the last search with `MX_TEXT_FIND_NEXT`. Returns 1. |
 | `mx_textview_set_source_mode` | When enabled, uses ls-C syntax highlighting even before a file has a name, and indents new lines on Enter. Pass 0 to use filename-based highlighting and regular line breaks. Returns 1. |
+| `mx_textview_set_chrome` | Shows or hides the line numbers and bottom status bar independently. Pass 0 to hide either element. Document TextViews show both by default, and search prompts remain visible when active. Returns 1, or 0 if the window was closed. |
 
 Searches match case and wrap from the end of the document to the beginning.
 Enter the search text and press Enter. In Replace and Replace All, enter
@@ -497,7 +510,7 @@ directory that contains `examples`.
 | `basic-controls.c` | Links a slider to a progress bar and uses a checkbox to turn the link on or off. |
 | `item-views.c` | Shows a scrollable ListBox and a hierarchical TreeView with selection notifications. |
 | `file-browser.c` | Browses folders, searches filenames recursively with PCRE2 expressions, and previews UTF-8 text files in MasterX. |
-| `config.c` | Opens the active `mx.cfg` as a tree. Double-click a setting, edit its value below the tree, and click Save. Open Config from the Dashboard or Launch menu. |
+| `config.c` | Opens the active `mx.cfg` as a resizable tree. Double-click a setting, edit its value below the tree, and click Save. Open Config from the Dashboard or Launch menu. |
 | `columns.c` | Ports the MXParser Columns example to a MasterX canvas and keyboard events. The board, scoring, chains, and timing come from the original ls-C example. |
 | `notepad.c` | Creates a Notepad dimension with one window per document. It uses TextView, focused-window menus, file dialogs, and save prompts. |
 | `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |
@@ -517,7 +530,8 @@ such as `(?i)\.txt$` and click **Search subtree** to match filenames anywhere
 under the displayed folder. Open results from the same list. **Browse /
 Refresh** returns to the folder listing. Opening a UTF-8 text file shows a
 preview. This example uses the directory functions in the updated MXParser
-`cstd` module.
+`cstd` module. The list and path or regex field stretch as you resize or
+maximize the window.
 
 Start Notepad with `run("examples/masterx/notepad.c");`. Pass one or more
 paths to open multiple documents immediately, for example

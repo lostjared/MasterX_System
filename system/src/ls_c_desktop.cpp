@@ -31,6 +31,7 @@ namespace {
 enum DrawKind { fillRect = 1, outlineRect, line, text };
 constexpr int keyReset = -1;
 constexpr int closeAction = -1;
+enum ControlAnchor { anchorLeft = 1, anchorTop = 2, anchorRight = 4, anchorBottom = 8 };
 
 class ScriptWindow final : public Window {
 public:
@@ -301,6 +302,30 @@ ScriptTextView &getTextView(ScriptWindow &window, int control) {
   if (!view)
     throw std::runtime_error("MasterX control is not a TextView");
   return *view;
+}
+
+template <typename SetGeometry>
+void anchorControl(Control &control, const SDL_Rect &geometry, int anchors, SetGeometry setGeometry) {
+  SDL_Rect initialWindow{};
+  control.parent->getRect(initialWindow);
+  control.setResizeCallback([geometry, anchors, initialWindow, setGeometry](Window *, int width, int height) {
+    SDL_Rect rect = geometry;
+    const int dx = width - initialWindow.w;
+    const int dy = height - initialWindow.h;
+    if (anchors & anchorRight) {
+      if (anchors & anchorLeft)
+        rect.w = std::max(1, rect.w + dx);
+      else
+        rect.x += dx;
+    }
+    if (anchors & anchorBottom) {
+      if (anchors & anchorTop)
+        rect.h = std::max(1, rect.h + dy);
+      else
+        rect.y += dy;
+    }
+    setGeometry(rect);
+  });
 }
 
 int createTextView(mxApp &app, ScriptWindow &window, TextEditor::Mode mode,
@@ -824,6 +849,15 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
         return findWindow(desktop, id) ? 1 : 0;
       });
+  bindCommand("mx_window_set_min_size", "int window, int width, int height",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int width, int height) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        checkSize(width, height, 160, 80);
+        window->setMinimumSize(width, height);
+        return 1;
+      });
   bindCommand("mx_window_close", "int window",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
         if (auto *window = findWindow(desktop, id)) {
@@ -1047,6 +1081,14 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         getTextView(getWindow(desktop, id), control).editor.setSourceMode(enabled != 0);
         return 1;
       });
+  bindCommand("mx_textview_set_chrome", "int window, int view, int line_numbers, int status_bar",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int lineNumbers, int statusBar) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        getTextView(*window, control).editor.setChrome(lineNumbers != 0, statusBar != 0);
+        return 1;
+      });
   interpreter.submit("enum { MX_TEXT_FIND = 1, MX_TEXT_FIND_NEXT, MX_TEXT_REPLACE, MX_TEXT_REPLACE_ALL,"
                      " MX_TEXT_GOTO_LINE };");
   bindCommand("mx_textview_search", "int window, int view, int action",
@@ -1155,6 +1197,37 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         button->create(&window, text, x + 1, y + kTitleBarHeight + 1, width, height);
         window.children.push_back(std::move(button));
         return static_cast<int>(window.children.size());
+      });
+  interpreter.submit("enum { MX_ANCHOR_LEFT = 1, MX_ANCHOR_TOP = 2,"
+                     " MX_ANCHOR_RIGHT = 4, MX_ANCHOR_BOTTOM = 8 };");
+  bindCommand("mx_control_set_anchors", "int window, int control, int anchors",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, int anchors) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        if (anchors < 0 || anchors > (anchorLeft | anchorTop | anchorRight | anchorBottom))
+          throw std::runtime_error("Invalid MasterX control anchors");
+        auto &widget = getControl(*window, control);
+        if (auto *label = dynamic_cast<Label *>(&widget)) {
+          if ((anchors & (anchorLeft | anchorRight)) == (anchorLeft | anchorRight) ||
+              (anchors & (anchorTop | anchorBottom)) == (anchorTop | anchorBottom))
+            throw std::runtime_error("MasterX labels can move with window edges but cannot stretch");
+          const auto point = label->position();
+          anchorControl(widget, SDL_Rect{point.x, point.y, 0, 0}, anchors,
+                        [label](SDL_Rect rect) { label->setGeometry(rect.x, rect.y); });
+        } else if (auto *button = dynamic_cast<ScriptButton *>(&widget)) {
+          anchorControl(widget, button->geometry(), anchors,
+                        [button](SDL_Rect rect) { button->setGeometry(rect.x, rect.y, rect.w, rect.h); });
+        } else if (auto *itemView = dynamic_cast<ItemView *>(&widget)) {
+          anchorControl(widget, itemView->geometry(), anchors,
+                        [itemView](SDL_Rect rect) { itemView->setGeometry(rect); });
+        } else if (auto *textView = dynamic_cast<ScriptTextView *>(&widget); textView && textView->geometry()) {
+          anchorControl(widget, *textView->geometry(), anchors,
+                        [textView](SDL_Rect rect) { textView->setGeometry(rect); });
+        } else {
+          throw std::runtime_error("This MasterX control does not support anchors");
+        }
+        return 1;
       });
   bindCommand("mx_control_set_text", "int window, int control, const char *text",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, std::string text) {

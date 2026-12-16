@@ -44,6 +44,7 @@ public:
   bool reload() const;
   void setReload(bool r);
   void setCanResize(bool r);
+  void setMinimumSize(int width, int height);
   bool canResize() const;
   bool isMaximized() const { return maximized; }
   void setSystemBar(SystemBar *s);
@@ -66,6 +67,8 @@ private:
   static constexpr int kResizeBorder = 6;
   static constexpr int kMinW = 160;
   static constexpr int kMinH = 80;
+  int minWidth = kMinW;
+  int minHeight = kMinH;
   int hitTestEdges(int mx, int my) const;
   void applyEdgeCursor(int edges) const;
   int x, y, w, h;

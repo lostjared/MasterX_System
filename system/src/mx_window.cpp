@@ -539,15 +539,15 @@ bool Window::event(mxApp &app, SDL_Event &e) {
       if (resizeEdges_ & 8) {
         nh = resizeStartH_ + dy;
       }
-      if (nw < kMinW) {
+      if (nw < minWidth) {
         if (resizeEdges_ & 1)
-          nx -= (kMinW - nw);
-        nw = kMinW;
+          nx -= (minWidth - nw);
+        nw = minWidth;
       }
-      if (nh < kMinH) {
+      if (nh < minHeight) {
         if (resizeEdges_ & 4)
-          ny -= (kMinH - nh);
-        nh = kMinH;
+          ny -= (minHeight - nh);
+        nh = minHeight;
       }
       // Clamp to screen so the user can't drag the window offscreen.
       // Top edge stays below the menu bar (y >= kTitleBarHeight+1); bottom
@@ -561,29 +561,29 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         if (nx < 0) {
           nw += nx;
           nx = 0;
-          if (nw < kMinW)
-            nw = kMinW;
+          if (nw < minWidth)
+            nw = minWidth;
         }
       }
       if (resizeEdges_ & 2) {
         if (nx + nw > screenW)
           nw = screenW - nx;
-        if (nw < kMinW)
-          nw = kMinW;
+        if (nw < minWidth)
+          nw = minWidth;
       }
       if (resizeEdges_ & 4) {
         if (ny < topLimit) {
           nh += (ny - topLimit);
           ny = topLimit;
-          if (nh < kMinH)
-            nh = kMinH;
+          if (nh < minHeight)
+            nh = minHeight;
         }
       }
       if (resizeEdges_ & 8) {
         if (ny + nh > bottomLimit)
           nh = bottomLimit - ny;
-        if (nh < kMinH)
-          nh = kMinH;
+        if (nh < minHeight)
+          nh = minHeight;
       }
       x = nx;
       y = ny;
@@ -871,4 +871,9 @@ void Window::setCanResize(bool r) {
 }
 
 bool Window::canResize() const { return can_resize; }
+
+void Window::setMinimumSize(int width, int height) {
+  minWidth = std::max(kMinW, width);
+  minHeight = std::max(kMinH, height);
+}
 } // namespace mx

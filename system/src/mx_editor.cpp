@@ -894,6 +894,12 @@ void TextEditor::setFont(TTF_Font *newFont) {
   revealCursorAfterLayout = true;
 }
 
+void TextEditor::setChrome(bool lineNumbers, bool statusBar) {
+  showLineNumbers = lineNumbers;
+  showStatusBar = statusBar;
+  revealCursorAfterLayout = true;
+}
+
 void TextEditor::layoutScrollbars() {
   if (!longestLineColumns) {
     int longest = 0;
@@ -948,14 +954,15 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     mx::textSize(font, "M", &charW, nullptr);
     charW = std::max(1, charW);
     constexpr int margin = 5;
-    const int statusHeight = logView ? 0 : lineH + margin;
+    const bool drawStatus = !logView && (showStatusBar || hasTextPrompt());
+    const int statusHeight = drawStatus ? lineH + margin : 0;
     const SDL_Rect status{area.x, area.y + area.h - statusHeight, area.w, statusHeight};
     editArea = {area.x + margin, area.y + margin, std::max(1, area.w - 2 * margin),
-                std::max(1, status.y - area.y - margin * (logView ? 2 : 1))};
+                std::max(1, status.y - area.y - margin * (drawStatus ? 1 : 2))};
     const int numberWidth = static_cast<int>(std::to_string(lines.size()).size()) * charW;
     const int gutterWidth = numberWidth + 2 * margin;
     lineNumberArea = {editArea.x, editArea.y,
-                      !logView && editArea.w >= gutterWidth + charW ? gutterWidth : 0, 0};
+                      !logView && showLineNumbers && editArea.w >= gutterWidth + charW ? gutterWidth : 0, 0};
     editArea.x += lineNumberArea.w;
     editArea.w -= lineNumberArea.w;
     clampCursor();
@@ -1009,7 +1016,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
         fillRect(app, bar->thumb, 140, 140, 140, 255);
       }
     }
-    if (logView)
+    if (!drawStatus)
       return;
     fillRect(app, status, 235, 235, 235, 255);
     if (hasTextPrompt()) {

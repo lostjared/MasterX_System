@@ -123,6 +123,7 @@ int main(int argc, char **argv) {
     int previous = mx_dimension_current();
     fb_dimension = mx_dimension_create("File Browser");
     fb_window = mx_window_create_hidden(fb_dimension, "File Browser", 62, 52, 742, 501);
+    mx_window_set_min_size(fb_window, 460, 320);
     fb_location = mx_label_create(fb_window, "", 14, 14);
     mx_label_create(fb_window, "Directory path or filename regex", 14, 44);
     int input = mx_textview_create_at(fb_window, 14, 64, 508, 55);
@@ -134,6 +135,14 @@ int main(int argc, char **argv) {
     fb_list = mx_treeview_create(fb_window, 14, 175, 712, 255, 0);
     mx_treeview_set_activate_action(fb_window, fb_list, FB_ACTIVATE);
     fb_status = mx_label_create(fb_window, "", 14, 440);
+
+    mx_textview_set_chrome(fb_window, input, 0, 0);
+    mx_control_set_anchors(fb_window, input, MX_ANCHOR_LEFT | MX_ANCHOR_RIGHT);
+    mx_control_set_anchors(fb_window, go, MX_ANCHOR_RIGHT);
+    mx_control_set_anchors(fb_window, search, MX_ANCHOR_RIGHT);
+    mx_control_set_anchors(fb_window, fb_list,
+                           MX_ANCHOR_LEFT | MX_ANCHOR_RIGHT | MX_ANCHOR_TOP | MX_ANCHOR_BOTTOM);
+    mx_control_set_anchors(fb_window, fb_status, MX_ANCHOR_BOTTOM);
 
     fb_begin(argc > 1 ? argv[1] : ".", "");
     mx_window_focus(fb_window);

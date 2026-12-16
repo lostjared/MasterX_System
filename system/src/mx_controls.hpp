@@ -25,6 +25,7 @@ public:
   void setText(const std::string &text, SDL_Color color);
   void setMultiLine(std::vector<std::string> &v);
   void setGeometry(int xx, int yy);
+  SDL_Point position() const { return {x, y}; }
   void linkMode(bool m);
 
 private:
@@ -48,11 +49,11 @@ public:
   virtual void draw(mxApp &app) override;
   virtual void setWindowPos(int xx, int yy) override;
   virtual bool event(mxApp &app, SDL_Event &e) override;
-  virtual void resizeWindow(int w, int h) override;
   void create(Window *parent, const std::string &text, int x, int y, int w,
               int h);
   void setText(const std::string &t);
   void setGeometry(int xx, int yy, int ww, int hh);
+  SDL_Rect geometry() const { return {x, y, w, h}; }
 
 private:
   SDL_Rect bounds() const { return {x + wx, y + wy, w, h}; }

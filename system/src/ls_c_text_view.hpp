@@ -20,6 +20,8 @@ public:
   void setWindowPos(int, int) override {}
   void draw(mxApp &app) override;
   bool event(mxApp &app, SDL_Event &event) override;
+  const std::optional<SDL_Rect> &geometry() const { return bounds; }
+  void setGeometry(SDL_Rect geometry) { bounds = geometry; }
 
   bool load(const std::filesystem::path &path);
   bool save(const std::filesystem::path &path);

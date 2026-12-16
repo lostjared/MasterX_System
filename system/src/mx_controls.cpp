@@ -270,12 +270,6 @@ void Button::setGeometry(int xx, int yy, int ww, int hh) {
   h = hh;
 }
 
-void Button::resizeWindow(int w, int h) {
-  if (rcallback && parent) {
-    rcallback(parent, w, h);
-  }
-}
-
 namespace {
 
 constexpr SDL_Color controlLight{255, 255, 255, 255};

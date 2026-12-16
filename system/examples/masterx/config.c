@@ -153,6 +153,7 @@ int main(void) {
     int dimension = mx_dimension_create("Config");
     mx_dimension_show(dimension);
     int window = mx_window_create_hidden(dimension, "Config", 72, 70, 634, 518);
+    mx_window_set_min_size(window, 420, 315);
     int tree = mx_treeview_create(window, 16, 38, 594, 264, 0);
     mx_treeview_set_activate_action(window, tree, EDIT_SETTING);
     mx_label_create(window, "Double-click a setting to edit its value.", 16, 10);
@@ -160,6 +161,13 @@ int main(void) {
     int view = mx_textview_create_at(window, 16, 342, 594, 74);
     int save = mx_button_create(window, "Save", 16, 435, 99, 32);
     int status = mx_label_create(window, "Choose a setting to edit.", 130, 443);
+    mx_textview_set_chrome(window, view, 0, 0);
+    mx_control_set_anchors(window, tree,
+                           MX_ANCHOR_LEFT | MX_ANCHOR_RIGHT | MX_ANCHOR_TOP | MX_ANCHOR_BOTTOM);
+    mx_control_set_anchors(window, heading, MX_ANCHOR_BOTTOM);
+    mx_control_set_anchors(window, view, MX_ANCHOR_LEFT | MX_ANCHOR_RIGHT | MX_ANCHOR_BOTTOM);
+    mx_control_set_anchors(window, save, MX_ANCHOR_BOTTOM);
+    mx_control_set_anchors(window, status, MX_ANCHOR_BOTTOM);
     if (!populate_tree(window, tree)) {
         mx_window_close(window);
         mx_dimension_show(previous);

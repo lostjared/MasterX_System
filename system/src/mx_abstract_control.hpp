@@ -16,7 +16,10 @@ class Control : public Screen {
 public:
   virtual ~Control() = default;
   virtual void setWindowPos(int x, int y) = 0;
-  virtual void resizeWindow(int w, int h) {}
+  virtual void resizeWindow(int w, int h) {
+    if (rcallback && parent)
+      rcallback(parent, w, h);
+  }
 
   template <typename F> void setCallback(F callb) { callback = callb; }
   template <typename F> void setResizeCallback(F callb) { rcallback = callb; }

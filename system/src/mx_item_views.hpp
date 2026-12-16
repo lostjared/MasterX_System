@@ -10,6 +10,8 @@ public:
   void draw(mxApp &app) override;
   bool event(mxApp &app, SDL_Event &event) override;
   void setWindowPos(int, int) override {}
+  SDL_Rect geometry() const { return geometry_; }
+  void setGeometry(SDL_Rect geometry) { geometry_ = geometry; }
   void clear();
   int selected() const { return selected_; }
   void select(int item);
