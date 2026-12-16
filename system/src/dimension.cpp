@@ -1071,10 +1071,12 @@ void Dimension::queueTerminalScript(std::filesystem::path path, TerminalScriptRe
 void Dimension::drawWorkspace(mxApp &app, int current) {
   const bool showDashboard = system_bar->empty() && current != 0;
   const int visibleDimension = showDashboard ? 0 : current;
+  auto &visible = static_cast<DimensionContainer &>(*dimensions[visibleDimension]);
   const auto now = SDL_GetTicks();
   if (visibleDimension != drawnDimension && workspace) {
     workspace.swap(outgoingWorkspace);
-    rotateLeft = system_bar->clickedRotationLeft().value_or(visibleDimension > drawnDimension);
+    rotateLeft = system_bar->clickedRotationLeft().value_or(
+        visible.hasBeenPresented && visibleDimension > drawnDimension);
     transitionStart = now;
   }
   drawnDimension = visibleDimension;
@@ -1083,7 +1085,8 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
     if (showDashboard)
       drawDash(app);
     else
-      dimensions[current]->draw(app);
+      visible.draw(app);
+    visible.hasBeenPresented = true;
   };
   if (!workspace || workspace->w != app.width || workspace->h != app.height)
     workspace.reset(app.ren->createTarget(app.width, app.height));

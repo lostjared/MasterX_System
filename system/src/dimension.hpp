@@ -36,6 +36,7 @@ class Dimension;
 
 class DimensionContainer : public Screen {
 public:
+  friend class Dimension;
   friend class Window;
   std::string name = "Default";
   DimensionContainer(mxApp &app);
@@ -70,6 +71,7 @@ public:
   void resizeEvent(int w, int h);
 
 private:
+  bool hasBeenPresented = false;
   bool active = false;
   bool visible = false;
   bool dashboardIconHidden = false;
