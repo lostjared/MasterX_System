@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <map>
 #include <random>
@@ -258,28 +259,58 @@ public:
     return app.ren->setEffectUniform(program, name, values);
   }
 
-  void setWindowPos(int x, int y) override {
-    windowX = x;
-    windowY = y;
+  void setWindowPos(int, int) override {}
+
+  int takeWheel() {
+    wheelEnabled = true;
+    const int steps = static_cast<int>(wheelSteps);
+    wheelSteps -= steps;
+    return steps;
   }
 
-  bool event(mxApp &, SDL_Event &) override { return false; }
+  bool event(mxApp &, SDL_Event &event) override {
+    if (!show || !wheelEnabled || event.type != SDL_MOUSEWHEEL)
+      return false;
+    const double delta = event.wheel.y;
+    if (!std::isfinite(delta) || delta == 0.0)
+      return false;
+    SDL_Point point{};
+#ifdef MASTERX_SDL3
+    point = {static_cast<int>(event.wheel.mouse_x), static_cast<int>(event.wheel.mouse_y)};
+#else
+    mx::getMousePosition(&point.x, &point.y);
+#endif
+    SDL_Rect client{};
+    parent->getDrawRect(client);
+    const auto rect = destination();
+    if (!SDL_PointInRect(&point, &client) || !SDL_PointInRect(&point, &rect))
+      return false;
+    constexpr double limit = std::numeric_limits<int>::max();
+    wheelSteps = std::clamp(wheelSteps + (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -delta : delta),
+                            -limit, limit);
+    return true;
+  }
 
   void draw(mxApp &app) override {
     if (!show)
       return;
-    const SDL_Rect destination{windowX + 1 + bounds.x,
-                               windowY + kTitleBarHeight + 1 + bounds.y, bounds.w, bounds.h};
     const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - started;
-    app.ren->applyEffect(texture.get(), program, elapsed.count(), destination);
+    app.ren->applyEffect(texture.get(), program, elapsed.count(), destination());
   }
 
 private:
+  SDL_Rect destination() const {
+    SDL_Rect frame{};
+    parent->getRect(frame);
+    return {frame.x + 1 + bounds.x, frame.y + kTitleBarHeight + 1 + bounds.y, bounds.w, bounds.h};
+  }
+
   SDL_Rect bounds;
   std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture;
   unsigned int program = 0;
   const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-  int windowX = 0, windowY = 0;
+  bool wheelEnabled = false;
+  double wheelSteps = 0.0;
 };
 
 constexpr SDL_Color labelColor{25, 25, 25, 255};
@@ -1516,6 +1547,16 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
             }), currentRun()));
       }));
   interpreter.submit("int mx_shaderview_set_uniform(int window, int view, const char *name, float value);");
+  bindCommand("mx_shaderview_take_wheel", "int window, int view",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
+        auto *window = findWindow(desktop, id);
+        if (!window)
+          return 0;
+        auto *view = dynamic_cast<ShaderView *>(&getControl(*window, control));
+        if (!view)
+          throw std::runtime_error("MasterX control is not a ShaderView");
+        return view->takeWheel();
+      });
   interpreter.submit(
       "enum { MX_DRAW_FILL_RECT = 1, MX_DRAW_RECT = 2, MX_DRAW_LINE = 3, MX_DRAW_TEXT = 4 };"
       "enum { MX_KEY_RESET = -1, MX_KEY_ESCAPE = 27, MX_KEY_RIGHT = 1073741903,"

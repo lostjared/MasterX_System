@@ -460,6 +460,7 @@ int mx_shaderview_create(int window, int x, int y, int width, int height,
                          const char *image, const char *fragment_shader,
                          const char *vertex_shader);
 int mx_shaderview_set_uniform(int window, int view, const char *name, float x, ...);
+int mx_shaderview_take_wheel(int window, int view);
 ```
 
 `mx_shaderview_create` returns a control handle. The position and size describe
@@ -492,6 +493,11 @@ uniform, a type or component-count mismatch, or a closed window.
 mx_shaderview_set_uniform(window, view, "uStrength", 0.65f);
 mx_shaderview_set_uniform(window, view, "uTint", 0.30f, 0.78f, 1.0f);
 ```
+
+`mx_shaderview_take_wheel` enables wheel input for that view and consumes its
+accumulated vertical wheel steps. It returns positive steps for scroll up,
+negative steps for scroll down, or 0 when no whole step is pending or the window
+has closed. Scroll events count only over the view in the focused window.
 
 ## Keyboard input and timing
 
@@ -570,8 +576,9 @@ From the directory containing `assets` and `examples`, run
 
 Open **Fractal Viewer** from the Dashboard or Launch menu, or run
 `run("examples/masterx/fractal-viewer.c");` from the same directory. Use
-**Center X** and **Center Y** or the arrow keys to pan. Zoom keeps the current
-center and gives both sliders a finer range as you zoom in. **Reset view**
+**Center X** and **Center Y** or the arrow keys to pan. Scroll up or down over
+the fractal to zoom in or out. The Zoom slider tracks wheel zoom, which keeps the
+current center and gives both position sliders a finer range as you zoom in. **Reset view**
 restores the initial framing and colors. The viewport stretches with the window.
 
 Start Columns from the install directory with

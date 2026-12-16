@@ -2,6 +2,7 @@ using cstd;
 
 enum { ZOOM_CHANGED = 1, DETAIL_CHANGED, PALETTE_CHANGED, X_CHANGED, Y_CHANGED };
 enum { PAN_LIMIT = 1000, PAN_STEP = 120 };
+enum { ZOOM_MAX = 120, WHEEL_ZOOM_STEP = 3 };
 
 struct FractalSettings {
     float origin_x, origin_y, scale;
@@ -31,6 +32,21 @@ void fractal_recenter(struct FractalSettings *settings) {
     settings->pan_y = 0;
 }
 
+int fractal_zoom(struct FractalSettings *settings, int value, int window, int center_x, int center_y) {
+    if (value < 0)
+        value = 0;
+    if (value > ZOOM_MAX)
+        value = ZOOM_MAX;
+    if (value == settings->zoom)
+        return 0;
+    fractal_recenter(settings);
+    settings->zoom = value;
+    settings->scale = (float)cstd_pow(2.0, -value / 12.0);
+    mx_control_set_value(window, center_x, 0);
+    mx_control_set_value(window, center_y, 0);
+    return 1;
+}
+
 int fractal_update(int window, int view, const struct FractalSettings *settings) {
     float x = settings->origin_x + fractal_offset(settings, settings->pan_x);
     float y = settings->origin_y + fractal_offset(settings, settings->pan_y);
@@ -51,7 +67,7 @@ int main(void) {
     mx_label_create(window, "Zoom", 16, 8);
     mx_label_create(window, "Iteration limit", 184, 8);
     mx_label_create(window, "Palette", 352, 8);
-    int zoom = mx_slider_create(window, 16, 28, 148, 21, 0, 120, settings.zoom, ZOOM_CHANGED);
+    int zoom = mx_slider_create(window, 16, 28, 148, 21, 0, ZOOM_MAX, settings.zoom, ZOOM_CHANGED);
     int detail = mx_slider_create(window, 184, 28, 148, 21, 24, 256, settings.detail, DETAIL_CHANGED);
     int palette = mx_slider_create(window, 352, 28, 148, 21, 0, 100, settings.palette, PALETTE_CHANGED);
     int reset = mx_button_create(window, "Reset view", 516, 20, 86, 28);
@@ -59,7 +75,7 @@ int main(void) {
     mx_label_create(window, "Center Y", 270, 55);
     int center_x = mx_slider_create(window, 16, 75, 230, 21, -PAN_LIMIT, PAN_LIMIT, 0, X_CHANGED);
     int center_y = mx_slider_create(window, 270, 75, 230, 21, -PAN_LIMIT, PAN_LIMIT, 0, Y_CHANGED);
-    mx_label_create(window, "Arrow keys pan the Mandelbrot set", 16, 104);
+    mx_label_create(window, "Scroll over the fractal to zoom. Arrow keys pan.", 16, 104);
 
     int view = mx_shaderview_create(window, 16, 127, 816, 445,
                                     "examples/masterx/fractal-viewer.png",
@@ -70,6 +86,7 @@ int main(void) {
         mx_window_close(window);
         return 1;
     }
+    mx_shaderview_take_wheel(window, view);
     mx_window_focus(window);
 
     while (mx_window_is_open(window)) {
@@ -78,16 +95,9 @@ int main(void) {
         while ((action = mx_dimension_next_action(dimension, &origin)) != 0) {
             if (origin != window)
                 continue;
-            if (action == ZOOM_CHANGED) {
-                int value = mx_control_get_value(window, zoom);
-                if (value != settings.zoom) {
-                    fractal_recenter(&settings);
-                    settings.zoom = value;
-                    settings.scale = (float)cstd_pow(2.0, -value / 12.0);
-                    mx_control_set_value(window, center_x, 0);
-                    mx_control_set_value(window, center_y, 0);
-                }
-            } else if (action == DETAIL_CHANGED)
+            if (action == ZOOM_CHANGED)
+                fractal_zoom(&settings, mx_control_get_value(window, zoom), window, center_x, center_y);
+            else if (action == DETAIL_CHANGED)
                 settings.detail = mx_control_get_value(window, detail);
             else if (action == PALETTE_CHANGED)
                 settings.palette = mx_control_get_value(window, palette);
@@ -96,6 +106,18 @@ int main(void) {
             else if (action == Y_CHANGED)
                 settings.pan_y = mx_control_get_value(window, center_y);
             dirty = 1;
+        }
+
+        int wheel = mx_shaderview_take_wheel(window, view);
+        if (wheel) {
+            if (wheel < -ZOOM_MAX)
+                wheel = -ZOOM_MAX;
+            if (wheel > ZOOM_MAX)
+                wheel = ZOOM_MAX;
+            if (fractal_zoom(&settings, settings.zoom + wheel * WHEEL_ZOOM_STEP, window, center_x, center_y)) {
+                mx_control_set_value(window, zoom, settings.zoom);
+                dirty = 1;
+            }
         }
 
         int dx = 0, dy = 0, key;
