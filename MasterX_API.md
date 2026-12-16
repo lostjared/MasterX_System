@@ -563,9 +563,16 @@ directory that contains `examples`.
 | `ide.c` | Creates a multi-document ls-C workspace and runs the active source file in mXTerm. |
 | `graphics-window.c` | Imports `graphics` from inside the script and draws a window with the module. |
 | `shader-view.c` | Draws a PNG with custom vertex and fragment shaders. A slider sets the effect strength while `uTime` drives the animation. |
+| `fractal-viewer.c` | Generates the Mandelbrot set in a ShaderView fragment shader. Sliders control the X and Y center, zoom, the iteration limit, and the color palette. |
 
 From the directory containing `assets` and `examples`, run
 `run("examples/masterx/shader-view.c");` in mXTerm to open the ShaderView example.
+
+Open **Fractal Viewer** from the Dashboard or Launch menu, or run
+`run("examples/masterx/fractal-viewer.c");` from the same directory. Use
+**Center X** and **Center Y** or the arrow keys to pan. Zoom keeps the current
+center and gives both sliders a finer range as you zoom in. **Reset view**
+restores the initial framing and colors. The viewport stretches with the window.
 
 Start Columns from the install directory with
 `run("examples/masterx/columns.c");`. Click the game window if another
