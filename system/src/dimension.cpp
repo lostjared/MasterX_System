@@ -535,6 +535,14 @@ Dimension::Dimension(mxApp &app)
                        }));
 
   Menu_ID term_dim = termtabs->menu.addHeader(create_header("Font"));
+#ifdef MASTERX_LSC
+  termtabs->menu.addItem(term_dim, -1, create_menu_item("Set Text Color",
+      [this](mxApp &, Window *, SDL_Event &) {
+        if (auto *tab = termtabs->activeTab())
+          tab->runScript(desktopInstallRoot() / "examples/masterx/terminal-color.c", {}, false);
+        return true;
+      }));
+#endif
   termtabs->menu.addItem(
       term_dim, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
       create_menu_item("Increase Size",

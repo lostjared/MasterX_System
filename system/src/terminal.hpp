@@ -80,7 +80,7 @@ public:
   bool setFontSize(int size);
   int getFontSize() const { return font_size_; }
 #ifdef MASTERX_LSC
-  void runScript(const std::filesystem::path &path, TerminalScriptReport report = {});
+  void runScript(const std::filesystem::path &path, TerminalScriptReport report = {}, bool changeDirectory = true);
 #endif
 
   // Background shader effects

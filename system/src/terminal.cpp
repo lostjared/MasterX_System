@@ -4108,6 +4108,26 @@ void wrapLsCSnippet(std::string &source) {
 } // namespace
 
 void Terminal::configureLsCInterpreter(Interpreter &session) {
+  session.register_function("setcolor", NativeCallback([this](const auto &args) {
+    const SDL_Color color{args.at(0).template as<Uint8>(), args.at(1).template as<Uint8>(),
+                          args.at(2).template as<Uint8>(), 255};
+    lsCDesktop.submit(LsCDesktop::Command([this, color](mxApp &, Dimension &) {
+      if (ansiCurrentColor.r == text_color.r && ansiCurrentColor.g == text_color.g &&
+          ansiCurrentColor.b == text_color.b)
+        ansiCurrentColor = color;
+      text_color = color;
+      return 0;
+    }), evaluationRun);
+    return ExecutionValue{std::monostate{}};
+  }));
+  session.submit("void setcolor(int r, int g, int b);");
+  session.register_function("gettextcolor", NativeCallback([this](const auto &) {
+    return ExecutionValue{static_cast<int64_t>(lsCDesktop.submit(LsCDesktop::Command(
+        [this](mxApp &, Dimension &) {
+          return (text_color.r << 16) | (text_color.g << 8) | text_color.b;
+        }), evaluationRun))};
+  }));
+  session.submit("int gettextcolor(void);");
   session.set_console_io([this] { return readLsCInput(); },
                          [this](std::string_view text) { appendLsCOutput(text); });
   session.set_interrupt_handler([this] { return evaluationInterrupted.load(); });
@@ -4463,10 +4483,12 @@ int Terminal::runLsCScript(const std::vector<std::string> &arguments) {
   }, &importedModules, [this] { return evaluationRun; });
 }
 
-void Terminal::runScript(const std::filesystem::path &path, TerminalScriptReport report) {
-  lsCWorkingDirectory = path.parent_path();
-  updateLsCPrompt();
-  const auto name = path.filename().u8string();
+void Terminal::runScript(const std::filesystem::path &path, TerminalScriptReport report, bool changeDirectory) {
+  if (changeDirectory) {
+    lsCWorkingDirectory = path.parent_path();
+    updateLsCPrompt();
+  }
+  const auto name = (changeDirectory ? path.filename() : path).u8string();
   std::string filename(name.begin(), name.end());
   std::string label = filename;
   std::replace_if(label.begin(), label.end(),
