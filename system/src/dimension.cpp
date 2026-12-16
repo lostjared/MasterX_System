@@ -143,7 +143,7 @@ void DimensionContainer::draw(mxApp &app) {
                                   textureWidth, textureHeight);
       SDL_SetRenderTarget(app.ren, app.tex);
       SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);
-    } else if (wallpaperShader) {
+    } else if (app.wallpaperShadersEnabled && wallpaperShader) {
       const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) * 0.001f;
       app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
     } else {
@@ -277,8 +277,8 @@ Dimension::Dimension(mxApp &app)
   SDL_SetRenderTarget(app.ren, app.tex);
   dash->setMatrix(app, matrix_texture, false);
   const auto settings = dashboardMenu.addHeader(create_header("Settings"));
-#ifdef MASTERX_LSC
   auto wallpaperMenu = create_menu_item("Set Wallpaper", nullptr);
+#ifdef MASTERX_LSC
   Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Set Wallpaper",
       [this](mxApp &app, Window *, SDL_Event &) {
         try {
@@ -302,8 +302,18 @@ Dimension::Dimension(mxApp &app)
         }
         return true;
       }));
-  dashboardMenu.addItem(settings, -1, wallpaperMenu);
 #endif
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Disable Shaders",
+      [](mxApp &app, Window *, SDL_Event &) {
+        app.wallpaperShadersEnabled = false;
+        return true;
+      }));
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Enable Shaders",
+      [](mxApp &app, Window *, SDL_Event &) {
+        app.wallpaperShadersEnabled = true;
+        return true;
+      }));
+  dashboardMenu.addItem(settings, -1, wallpaperMenu);
   dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Fullscreen",
       [](mxApp &app, Window *, SDL_Event &) {
         app.set_fullscreen(app.win, !app.full);

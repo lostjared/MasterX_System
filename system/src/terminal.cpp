@@ -2261,7 +2261,7 @@ void Terminal::draw(mxApp &app) {
   updatePtySize();
 
   // The wallpaper effect can cover the desktop, so draw it before clipping the pane.
-  const bool effect = dim && effectProgram() && !dim->getMatrix();
+  const bool effect = app.wallpaperShadersEnabled && dim && effectProgram() && !dim->getMatrix();
   const bool matrix = dim && !embedded_ && dim->getMatrix();
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
   if (effect)
@@ -5261,18 +5261,14 @@ unsigned int Terminal::effectProgram() const {
 }
 
 void Terminal::drawBackgroundOnly(mxApp &app) {
-  if (!dim)
-    return;
-  if (effectProgram() && !dim->getMatrix()) {
+  // The dimension already drew its wallpaper or Matrix background.
+  if (dim && !dim->getMatrix())
     drawEffectBackground(app);
-  } else if (dim->getMatrix() && dim->matrix_tex) {
-    SDL_RenderCopy(app.ren, dim->matrix_tex, nullptr, nullptr);
-  } else if (dim->wallpaper) {
-    SDL_RenderCopy(app.ren, dim->wallpaper, nullptr, nullptr);
-  }
 }
 
 void Terminal::drawEffectBackground(mxApp &app) {
+  if (!app.wallpaperShadersEnabled)
+    return;
   const auto program = effectProgram();
   if (!program)
     return;

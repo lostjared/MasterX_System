@@ -286,9 +286,12 @@ an error. Compilation failures leave the background image visible.
 
 With `shader=default`, MasterX picks a shader at random from `assets/system_shaders`
 and animates it behind the progress bar. Welcome and About also each pick
-a random shader at launch when configured with `default`. If no shader loads, the
-corresponding background image is shown on its own. The bundled shaders are in
-`system/system_shaders` in the source tree.
+a random shader at launch when configured with `default`.
+Set `shader=off` in a workspace or launcher section to show its wallpaper
+without a shader. In **Settings** under **Set Wallpaper**, **Disable Shaders**
+turns off wallpaper effects across MasterX for the current session. **Enable
+Shaders** restores configured effects and respects `shader=off` in each section.
+The bundled shaders are in `system/system_shaders` in the source tree.
 
 Save one of these examples as `shader.frag`, then run
 `setshader("shader.frag");`. Each example draws the same animated gradient.
