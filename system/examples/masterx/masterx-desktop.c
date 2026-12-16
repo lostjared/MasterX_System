@@ -1,3 +1,5 @@
+using cstd;
+
 int main(void) {
     int previous = mx_dimension_current();
     int desktop = mx_dimension_create("ls-C Demo");

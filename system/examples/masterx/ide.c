@@ -1,5 +1,7 @@
 /* An ls-C development workspace with one editor window per source file. */
 
+using cstd;
+
 enum {
     IDE_NEW = 1, IDE_OPEN, IDE_SAVE, IDE_SAVE_AS, IDE_CLOSE, IDE_EXIT,
     IDE_CUT, IDE_COPY, IDE_PASTE, IDE_SELECT_ALL,

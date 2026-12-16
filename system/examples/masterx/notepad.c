@@ -1,5 +1,7 @@
 /* A multi-document text editor built from MasterX windows, menus and TextViews. */
 
+using cstd;
+
 enum {
     NOTE_NEW = 1, NOTE_OPEN, NOTE_SAVE, NOTE_SAVE_AS, NOTE_CLOSE, NOTE_EXIT,
     NOTE_CUT, NOTE_COPY, NOTE_PASTE, NOTE_SELECT_ALL,

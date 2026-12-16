@@ -1,5 +1,7 @@
 /* Port of MXParser's examples/graphics/columns.c to the MasterX desktop API. */
 
+using cstd;
+
 enum { COLUMNS_MAX_DRAW_COMMANDS = 512 };
 struct mx_draw_command columns_frame_commands[COLUMNS_MAX_DRAW_COMMANDS];
 int columns_frame_count, columns_frame_overflow;
