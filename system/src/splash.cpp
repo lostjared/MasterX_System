@@ -22,7 +22,7 @@ Splash::Splash(mxApp &app) {
   // These effects sample the startup image. Keep the image-only screen
   // available if the shader directory is unavailable or compilation fails.
   if (bg) {
-    auto candidates = systemShaderPaths(utf8Path(getPath(".")));
+    auto candidates = configuredShaderPaths(utf8Path(getPath(".")), app.config.valueOr("desktop", "shader", "default"));
     std::shuffle(candidates.begin(), candidates.end(), random);
     for (const auto &path : candidates) {
       std::ifstream input(path, std::ios::binary);

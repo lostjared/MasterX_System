@@ -33,6 +33,7 @@ public:
 
   private:
     friend class LsCDesktop;
+    std::string configSection;
     int previousDimension = 0;
     std::vector<int> dimensions;
     std::function<void()> interruptTerminal;
@@ -50,7 +51,8 @@ public:
   void runGraphicsCall(std::function<void()> call);
 #endif
   std::shared_ptr<Run> beginTerminalRun(std::function<void()> interrupt);
-  void launch(const std::filesystem::path &program, const std::filesystem::path &directory);
+  void launch(const std::filesystem::path &program, const std::filesystem::path &directory,
+              const std::string &configSection = {});
   bool interruptTerminalDimension(int dimension);
   bool closeRunningDimension(DimensionContainer &dimension, int index);
   void bind(Interpreter &interpreter, const std::filesystem::path &workingDirectory,

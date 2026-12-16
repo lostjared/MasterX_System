@@ -26,8 +26,9 @@ inline std::string loadGLSLSource(const std::filesystem::path &path) {
 
 inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
                                                const std::filesystem::path &assets,
-                                               std::mt19937 &random) {
-  auto paths = systemShaderPaths(assets);
+                                               std::mt19937 &random,
+                                               const std::string &selection = "default") {
+  auto paths = configuredShaderPaths(assets, selection);
   std::shuffle(paths.begin(), paths.end(), random);
   for (const auto &path : paths) {
     const auto source = loadGLSLSource(path);

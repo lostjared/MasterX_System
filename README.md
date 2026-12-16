@@ -257,9 +257,36 @@ The renderer supplies `vUV` (top-left origin) and the optional uniforms
 `uTime` (seconds), `uResolution` (pixels), and `uTex` (wallpaper sampler).
 Use the Effects menu to select a built-in effect or turn the shader off.
 
-On startup, MasterX picks a shader at random from `assets/system_shaders`
+In `assets/mx.cfg`, `[desktop]` accepts `wallpaper=default` to choose randomly
+from `backgrounds`, or an assets-relative path such as `wallpaper=images/bg2.png`
+for the Dashboard. Set `shader=default` for random selection, or a filename
+such as `shader=example.glsl` (optionally prefixed with `system_shaders/`) inside
+`assets/system_shaders`. The desktop shader setting applies to startup and the
+Dashboard. Welcome and About use it when they have no section shader override.
+Each Dashboard launcher section also accepts its own `wallpaper` and
+`shader` keys, with the same asset-relative paths and `default` random selection:
+
+```ini
+[Notepad]
+program=examples/masterx/notepad.c
+path=examples/masterx
+icon=notepad.png
+wallpaper=images/bg2.png
+shader=aurora_vortex.glsl
+```
+
+Launcher settings override script background arguments for every MasterX
+dimension created by that launch. Omitting either key preserves the script's
+behavior for that option. They do not change standalone native graphics windows.
+Built-in workspaces accept the same keys in `[Welcome]`, `[About]`, `[terminal]`,
+`[MasterPiece]`, `[Asteroids]`, `[Tetris]`, `[PacAttack]`, and `[Pong]`.
+Omitting the desktop shader setting preserves random selection. Invalid filenames
+restore a valid backup setting when available, otherwise configuration loading reports
+an error. Compilation failures leave the background image visible.
+
+With `shader=default`, MasterX picks a shader at random from `assets/system_shaders`
 and animates it behind the progress bar. Welcome and About also each pick
-a random shader at launch for their backgrounds. If no shader loads, the
+a random shader at launch when configured with `default`. If no shader loads, the
 corresponding background image is shown on its own. The bundled shaders are in
 `system/system_shaders` in the source tree.
 

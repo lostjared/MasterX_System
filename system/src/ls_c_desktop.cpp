@@ -645,8 +645,9 @@ std::shared_ptr<LsCDesktop::Run> LsCDesktop::beginTerminalRun(std::function<void
 }
 
 void LsCDesktop::launch(const std::filesystem::path &program,
-                       const std::filesystem::path &directory) {
+                       const std::filesystem::path &directory, const std::string &configSection) {
   auto run = std::make_shared<Run>();
+  run->configSection = configSection;
   runs.push_back(run);
   try {
     run->worker = std::thread([this, run, program, workingDirectory = directory]() mutable {
@@ -843,7 +844,13 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
 
               std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> wallpaper{
                   nullptr, SDL_DestroyTexture};
-              if (background.empty() || background == "default") {
+              const auto configuredBackground = run->configSection.empty() ? std::string{} :
+                  app.config.valueOr(run->configSection, "wallpaper");
+              const auto configuredShader = run->configSection.empty() ? std::string{} :
+                  app.config.valueOr(run->configSection, "shader");
+              if (!configuredBackground.empty()) {
+                wallpaper.reset(loadTexture(app, configuredBackground));
+              } else if (background.empty() || background == "default") {
                 wallpaper.reset(loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value));
               } else {
                 const auto path = scriptPath(directory, background).u8string();
@@ -858,7 +865,14 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                 throw std::runtime_error("Could not create dimension wallpaper texture");
 
               run->dimensions.reserve(run->dimensions.size() + 1);
-              const auto program = dimensionShader(app, directory, shader);
+              unsigned int program;
+              if (!configuredShader.empty()) {
+                std::mt19937 random(std::random_device{}());
+                program = buildRandomWallpaperShader(*app.ren, utf8Path(getPath(".")),
+                                                     random, configuredShader);
+              } else {
+                program = dimensionShader(app, directory, shader);
+              }
               const auto previous = desktop.getCurrentDimension();
               DimensionContainer *dimension;
               try {

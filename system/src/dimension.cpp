@@ -349,7 +349,7 @@ Dimension::Dimension(mxApp &app)
   welcome->init(system_bar, "Welcome",
                 loadTexture(app, selectRandomImage(logos, gen)));
   if (welcome->wallpaper)
-    welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom));
+    welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
   welcome->setActive(false);
   welcome->setVisible(false);
   welcome_window = welcome->createWindow(app);
@@ -410,7 +410,7 @@ Dimension::Dimension(mxApp &app)
   about->init(system_bar, "About",
               loadTexture(app, selectRandomImage(logos, gen)));
   if (about->wallpaper)
-    about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom));
+    about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
   about->setActive(false);
   about->setVisible(false);
   about_window = about->createWindow(app);
@@ -846,6 +846,27 @@ Dimension::Dimension(mxApp &app)
   PacWindow::main(app, this);
   PongWindow::main(app, this);
 
+  // Built-in workspaces use their display names as configuration sections.
+  for (auto &screen : dimensions) {
+    auto *workspace = dynamic_cast<DimensionContainer *>(screen.get());
+    if (!workspace)
+      continue;
+    auto section = workspace->name;
+    if (workspace == dash)
+      section = "desktop";
+    else if (workspace == term)
+      section = "terminal";
+    else if (section == "MastePiece")
+      section = "MasterPiece";
+    const auto background = app.config.valueOr(section, "wallpaper");
+    if (workspace != dash && !background.empty())
+      workspace->replaceWallpaper(loadTexture(app, background));
+    const auto shader = app.config.valueOr(section, "shader");
+    if (!shader.empty())
+      workspace->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, shader));
+  }
+  termtabs->setWallpaper(term->wallpaper);
+
   setCurrentDimension(1);
   system_bar->activateDimension(1);
   // Use real OS cursors instead of software-drawn cursor textures.
@@ -972,7 +993,7 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
 #ifdef _WIN32
     const auto extension = application.program.extension().native();
     if (_wcsicmp(extension.c_str(), L".c") == 0) {
-      app.scriptDesktop.launch(application.program, application.directory);
+      app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
     if (_wcsicmp(extension.c_str(), L".exe") != 0)
@@ -993,7 +1014,7 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
 #else
 #ifdef MASTERX_LSC
     if (application.program.extension() == ".c") {
-      app.scriptDesktop.launch(application.program, application.directory);
+      app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
 #endif

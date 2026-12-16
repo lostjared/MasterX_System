@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sdl_compat.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,18 @@ inline std::vector<std::filesystem::path> systemShaderPaths(const std::filesyste
     }
     if (!paths.empty())
       break;
+  }
+  return paths;
+}
+
+inline std::vector<std::filesystem::path> configuredShaderPaths(
+    const std::filesystem::path &assets, const std::string &selection) {
+  auto paths = systemShaderPaths(assets);
+  if (selection != "default") {
+    auto relative = utf8Path(selection).lexically_normal();
+    if (!relative.empty() && *relative.begin() == "system_shaders")
+      relative = relative.lexically_relative("system_shaders");
+    std::erase_if(paths, [&](const auto &path) { return relative != path.filename(); });
   }
   return paths;
 }

@@ -1,4 +1,5 @@
 #include "cfg.hpp"
+#include "runtime_paths.hpp"
 #include "tee_stream.hpp"
 #include "sdl_compat.hpp"
 #include "loadpng.hpp"
@@ -94,7 +95,12 @@ void ConfigFile::loadFile(const std::string &f) {
       TTF_CloseFont(font);
       return true;
     }
-    if (section == "desktop" && (key == "wallpaper" || key == "backgrounds")) {
+    const bool appearance = section != "fonts" && section != "app";
+    if (appearance && key == "shader")
+      return value == "default" || !configuredShaderPaths(path.parent_path(), value).empty();
+    if (appearance && key == "wallpaper" && value == "default")
+      return true;
+    if ((appearance && key == "wallpaper") || (section == "desktop" && key == "backgrounds")) {
       for (const auto &name : splitByComma(value)) {
         const auto file = (path.parent_path() / std::filesystem::path(std::u8string(name.begin(), name.end()))).u8string();
         const std::string filename(file.begin(), file.end());

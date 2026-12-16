@@ -105,6 +105,15 @@ tries shaders in shuffled order and uses the image alone if none can load
 and compile. Paths can be absolute or relative to the active ls-C working
 directory. An invalid explicit path or shader raises an ls-C error.
 
+When launched from a Dashboard icon, the launcher's section in `assets/mx.cfg`
+can override these arguments with `wallpaper` and `shader`. These configuration
+keys use assets-relative wallpaper paths and filenames inside `system_shaders`;
+`default` selects a random wallpaper from `[desktop] backgrounds` or a random
+bundled shader, respectively. The overrides apply to every dimension created by
+that launch. Missing keys retain the API behavior described above, including
+its existing meaning of the script argument `"default"`. Terminal runs continue
+to use the script arguments.
+
 From the MasterX build or install directory, these calls use bundled assets.
 
 ```c

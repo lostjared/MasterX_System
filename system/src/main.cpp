@@ -19,6 +19,7 @@
 #include "splash.hpp"
 #include "window.hpp"
 #include <iostream>
+#include <random>
 #include "runtime_paths.hpp"
 #include <limits.h>
 #include <memory>
@@ -310,6 +311,12 @@ SDL_Texture *loadTexture(mx::mxApp &app, const std::string &name, int &w,
 
 SDL_Texture *loadTexture(mx::mxApp &app, const std::string &name, int &w,
                          int &h, bool key, SDL_Color color) {
+  if (name == "default") {
+    const auto choices = app.config.splitByComma(app.config.itemAtKey("desktop", "backgrounds").value);
+    static std::mt19937 random(std::random_device{}());
+    return loadTexture(app, choices[std::uniform_int_distribution<size_t>(0, choices.size() - 1)(random)],
+                       w, h, key, color);
+  }
   SDL_Surface *surf = nullptr;
   if (name.rfind(".bmp") != std::string::npos) {
     surf = SDL_LoadBMP(getPath(name).c_str());
