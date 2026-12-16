@@ -847,6 +847,7 @@ Dimension::Dimension(mxApp &app)
   hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
   if (reg_cursor)
     SDL_SetCursor(reg_cursor);
+  app.config.backupSuccessfulLoad();
 }
 
 void Dimension::setCurrentDimension(int dim) {

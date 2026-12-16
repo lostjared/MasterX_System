@@ -31,6 +31,7 @@ public:
                const std::string value);
   void loadFile(const std::string &f);
   void saveFile(const std::string &f2);
+  void backupSuccessfulLoad();
   std::vector<std::string> splitByComma(const std::string &str);
 };
 } // namespace mx
