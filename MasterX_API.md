@@ -570,3 +570,16 @@ and **View > Go to Line** (Ctrl+L) to jump to a line number.
 Both editors provide **Edit > Undo** (Ctrl+Z), **Redo** (Ctrl+Y),
 **Find** (Ctrl+F), **Find Next** (Ctrl+G),
 **Replace** (Ctrl+H), and **Replace All**.
+
+### Circuit Stack and MXVK texture layers
+
+Open **Circuit Stack** from the Dashboard or Launch menu. Use A/D to orbit
+sideways, W/S to orbit vertically, Q/E to roll, Page Up/Page Down to zoom,
+and V to reset the view.
+
+Create a sprite with the default shader before calling
+`mxvk_sprite_load_layers(sprite, directory, filenames, fragment_shader)`. Pass a
+newline-separated list of 1 to 256 equally sized PNGs in layer order. The module
+replaces the sprite's history texture, then applies the optional fragment shader.
+The shader can sample the layers using `sampler2DArray` at set 0, binding 2.
+Check for a return value of 1 before drawing.
