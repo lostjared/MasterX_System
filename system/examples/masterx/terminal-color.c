@@ -1,9 +1,8 @@
 using cstd;
 
 int main(void) {
-    int previous = mx_dimension_current();
-    int dimension = mx_dimension_create("Set Text Color");
-    int window = mx_window_create_hidden(dimension, "Set Text Color", 110, 90, 420, 300);
+    int dimension = mx_dimension_current();
+    int window = mx_window_create(dimension, "Set Text Color", 110, 90, 420, 300);
     int packed = gettextcolor();
     int red = (packed >> 16) & 255, green = (packed >> 8) & 255, blue = packed & 255;
     mx_label_create(window, "Red", 16, 16);
@@ -65,7 +64,5 @@ int main(void) {
         }
         mx_ui_wait(16);
     }
-    if (mx_dimension_current() == dimension)
-        mx_dimension_show(previous);
     return 0;
 }
