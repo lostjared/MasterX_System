@@ -4386,8 +4386,7 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
   (void)currentRun;
 #endif
   const auto &filename = arguments.front();
-  const auto path = directory /
-      std::filesystem::path(std::u8string(filename.begin(), filename.end()));
+  const auto path = std::filesystem::absolute(directory / utf8Path(filename));
   std::ifstream input(path, std::ios::binary);
   if (!input)
     throw std::runtime_error("Could not open script: " + filename);
@@ -4439,7 +4438,10 @@ int LsCDesktop::runFile(const std::vector<std::string> &arguments,
   if (!definesLsCMain(source))
     wrapLsCSnippet(source);
   script.submit(source);
-  auto result = script.call_main(arguments);
+  auto mainArguments = arguments;
+  const auto sourcePath = path.u8string();
+  mainArguments.front().assign(sourcePath.begin(), sourcePath.end());
+  auto result = script.call_main(mainArguments);
   if (const auto *status = std::get_if<int64_t>(&result))
     return static_cast<int>(*status);
   if (std::holds_alternative<std::monostate>(result))

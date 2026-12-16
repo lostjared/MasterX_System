@@ -369,7 +369,7 @@ script to load that installed native module before the script compiles. The
 directive also works when running from the IDE or a MasterX desktop launcher.
 Try `run("examples/masterx/graphics-window.c");` from the install directory.
 
-`run("script.c", "--path", "C:/data");` passes the filename as `argv[0]`
+`run("script.c", "--path", "C:/data");` passes the resolved absolute source path as `argv[0]`
 and the extra strings as `argv[1]` and `argv[2]`. Use
 `int main(int argc, char **argv)` to read them in a C program.
 
