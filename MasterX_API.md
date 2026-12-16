@@ -645,3 +645,6 @@ newline-separated list of 1 to 256 equally sized PNGs in layer order. The module
 replaces the sprite's history texture, then applies the optional fragment shader.
 The shader can sample the layers using `sampler2DArray` at set 0, binding 2.
 Check for a return value of 1 before drawing.
+
+Shader opens with run("examples/masterx/shader-visual.c");. Choose File > Open to load a .glsl or .frag file. The view stretches with the window. mx_shaderview_set_fragment(window, view, filename) returns 1 after replacing the fragment program, or displays a diagnostic and returns 0 on failure. It uses the default vertex stage and the ShaderView uniform interface.
+In Shader, choose File > Open Image (Ctrl+I) to replace the PNG used by the effect. The Desktop API also exposes mx_shaderview_set_image(window, view, filename), which returns 1 on success and 0 on failure. The active shader and its uniform values persist when the image changes.

@@ -137,6 +137,12 @@ public:
   SystemBar *system_bar;
 
 private:
+#ifdef MASTERX_LSC
+  void setDashboardWallpaper(mxApp &app, const std::string &filename);
+#ifndef _WIN32
+  std::optional<std::future<std::string>> wallpaperSelection;
+#endif
+#endif
 #ifdef MASTERX_DESKTOP_LAUNCHERS
   struct Application {
     std::string name;

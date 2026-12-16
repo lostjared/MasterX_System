@@ -15,6 +15,11 @@
 #include "tetris_window.hpp"
 #include "wallpaper_shader.hpp"
 #include "window.hpp"
+#ifdef MASTERX_LSC
+#include "ls_c_text_view.hpp"
+#include "loadpng.hpp"
+#include <regex>
+#endif
 #include <algorithm>
 #include <random>
 #include <unordered_set>
@@ -272,6 +277,33 @@ Dimension::Dimension(mxApp &app)
   SDL_SetRenderTarget(app.ren, app.tex);
   dash->setMatrix(app, matrix_texture, false);
   const auto settings = dashboardMenu.addHeader(create_header("Settings"));
+#ifdef MASTERX_LSC
+  auto wallpaperMenu = create_menu_item("Set Wallpaper", nullptr);
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Set Wallpaper",
+      [this](mxApp &app, Window *, SDL_Event &) {
+        try {
+#ifdef _WIN32
+          setDashboardWallpaper(app, pickTextFile(app, false, desktopInstallRoot()));
+#else
+          if (!wallpaperSelection)
+            wallpaperSelection.emplace(pickTextFile(app, false, desktopInstallRoot()));
+#endif
+        } catch (const std::exception &error) {
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Set Wallpaper", error.what(), app.win);
+        }
+        return true;
+      }));
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Restore Wallpaper",
+      [this](mxApp &app, Window *, SDL_Event &) {
+        try {
+          setDashboardWallpaper(app, "images/desktop.png");
+        } catch (const std::exception &error) {
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Restore Wallpaper", error.what(), app.win);
+        }
+        return true;
+      }));
+  dashboardMenu.addItem(settings, -1, wallpaperMenu);
+#endif
   dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Fullscreen",
       [](mxApp &app, Window *, SDL_Event &) {
         app.set_fullscreen(app.win, !app.full);
@@ -1137,6 +1169,17 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
 }
 
 void Dimension::draw(mxApp &app) {
+#if defined(MASTERX_LSC) && !defined(_WIN32)
+  if (wallpaperSelection && wallpaperSelection->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto selection = std::move(*wallpaperSelection);
+    wallpaperSelection.reset();
+    try {
+      setDashboardWallpaper(app, selection.get());
+    } catch (const std::exception &error) {
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Set Wallpaper", error.what(), app.win);
+    }
+  }
+#endif
 #if defined(MASTERX_DESKTOP_LAUNCHERS) && !defined(_WIN32)
   std::erase_if(desktopChildren, [](pid_t child) {
     const auto result = waitpid(child, nullptr, WNOHANG);
@@ -1166,6 +1209,47 @@ void Dimension::draw(mxApp &app) {
     i->draw(app);
   }
 }
+
+#ifdef MASTERX_LSC
+void Dimension::setDashboardWallpaper(mxApp &app, const std::string &filename) {
+  if (filename.empty())
+    return;
+  const auto imagePath = getPath(filename);
+  const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(LoadPNG(imagePath.c_str()), SDL_FreeSurface);
+  if (!image)
+    throw std::runtime_error("Could not load the selected PNG image.");
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> background(
+      SDL_CreateTextureFromSurface(app.ren, image.get()), SDL_DestroyTexture);
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> dashboardBackground(
+      SDL_CreateTextureFromSurface(app.ren, image.get()), SDL_DestroyTexture);
+  if (!background || !dashboardBackground)
+    throw std::runtime_error("Could not create the wallpaper texture.");
+  const auto path = utf8Path(getPath("mx.cfg"));
+  auto config = readTextFile(path);
+  if (!config)
+    throw std::runtime_error("Could not read mx.cfg.");
+  const std::regex section(R"((?:^|\n)\[desktop\][^\n]*\n([^\[]*))");
+  std::smatch match;
+  if (!std::regex_search(*config, match, section))
+    throw std::runtime_error("Could not find the desktop section in mx.cfg.");
+  const auto start = static_cast<size_t>(match.position(1));
+  auto settings = match.str(1);
+  const std::regex key(R"((^|\n)([ \t]*wallpaper[ \t]*=)[^\r\n]*)");
+  std::smatch entry;
+  if (!std::regex_search(settings, entry, key))
+    throw std::runtime_error("Could not find the wallpaper setting in mx.cfg.");
+  settings.replace(static_cast<size_t>(entry.position()), static_cast<size_t>(entry.length()),
+                   entry.str(1) + entry.str(2) + filename);
+  config->replace(start, static_cast<size_t>(match.length(1)), settings);
+  if (!replaceTextFile(path, *config))
+    throw std::runtime_error("Could not save the wallpaper setting to mx.cfg.");
+  app.config.setItem("desktop", "wallpaper", filename);
+  SDL_DestroyTexture(wallpaper);
+  wallpaper = background.release();
+  SDL_DestroyTexture(dash->wallpaper);
+  dash->wallpaper = dashboardBackground.release();
+}
+#endif
 
 Screen *Dimension::getDimension() {
   if (dimensions.size() > 0)

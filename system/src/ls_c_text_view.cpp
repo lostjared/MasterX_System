@@ -224,7 +224,9 @@ std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &ini
   picker.hwndOwner = hostWindow(app.win);
   picker.lpstrFile = filename.data();
   picker.nMaxFile = static_cast<DWORD>(filename.size());
-  picker.lpstrFilter = L"Text documents (*.txt)\0*.txt\0All files (*.*)\0*.*\0";
+  picker.lpstrFilter = save
+      ? L"Text documents (*.txt)\0*.txt\0All files (*.*)\0*.*\0"
+      : L"Source, text and PNG files\0*.c;*.glsl;*.frag;*.txt;*.png\0PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0";
   picker.lpstrDefExt = save ? L"txt" : nullptr;
   picker.lpstrInitialDir = folder.c_str();
   picker.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST |
@@ -265,10 +267,12 @@ std::future<std::string> pickTextFile(mxApp &app, bool save, const std::filesyst
   auto result = dialog->result.get_future();
   const char *location = dialog->location.c_str();
   static constexpr SDL_DialogFileFilter filters[] = {{"Text documents", "txt"}, {"All files", "*"}};
+  static constexpr SDL_DialogFileFilter openFilters[] = {
+      {"Source, text and PNG files", "c;glsl;frag;txt;png"}, {"PNG images", "png"}, {"All files", "*"}};
   if (save)
     SDL_ShowSaveFileDialog(finishFileDialog, dialog.release(), app.win, filters, 2, location);
   else
-    SDL_ShowOpenFileDialog(finishFileDialog, dialog.release(), app.win, filters, 2, location, false);
+    SDL_ShowOpenFileDialog(finishFileDialog, dialog.release(), app.win, openFilters, 3, location, false);
   return result;
 }
 #endif

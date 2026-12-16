@@ -258,6 +258,22 @@ public:
   bool setUniform(mxApp &app, const std::string &name, std::span<const float> values) {
     return app.ren->setEffectUniform(program, name, values);
   }
+  bool setFragment(mxApp &app, const std::string &source, std::string &diagnostic) {
+    const auto replacement = app.ren->buildEffectShader(source.c_str(), &diagnostic);
+    if (!replacement)
+      return false;
+    GLContext::deleteEffectShader(program);
+    program = replacement;
+    return true;
+  }
+  bool setImage(mxApp &app, SDL_Surface &image) {
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> replacement(
+        app.ren->createFromSurface(&image), SDL_DestroyTexture);
+    if (!replacement || !replacement->id)
+      return false;
+    texture = std::move(replacement);
+    return true;
+  }
 
   void setWindowPos(int, int) override {}
 
@@ -1547,6 +1563,49 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
             }), currentRun()));
       }));
   interpreter.submit("int mx_shaderview_set_uniform(int window, int view, const char *name, float value);");
+  interpreter.register_function("mx_shaderview_set_fragment", NativeCallback(
+      [this, currentRun, directory = workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const int id = args.at(0).as<int>(), control = args.at(1).as<int>();
+        auto source = loadGLSLSource(scriptPath(directory, args.at(2).string()));
+        return static_cast<int64_t>(submit(Command(
+            [id, control, source = std::move(source)](mxApp &app, Dimension &desktop) {
+              auto *window = findWindow(desktop, id);
+              if (!window)
+                return 0;
+              auto *view = dynamic_cast<ShaderView *>(&getControl(*window, control));
+              if (!view)
+                throw std::runtime_error("MasterX control is not a ShaderView");
+              std::string diagnostic;
+              if (source.empty())
+                diagnostic = "Could not read the shader source.";
+              else if (view->setFragment(app, source, diagnostic))
+                return 1;
+              SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Shader", diagnostic.c_str(), app.win);
+              return 0;
+            }), currentRun()));
+      }));
+  interpreter.submit("int mx_shaderview_set_fragment(int window, int view, const char *filename);");
+  interpreter.register_function("mx_shaderview_set_image", NativeCallback(
+      [this, currentRun, directory = workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const int id = args.at(0).as<int>(), control = args.at(1).as<int>();
+        const auto path = scriptPath(directory, args.at(2).string()).u8string();
+        const std::string filename(path.begin(), path.end());
+        std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(LoadPNG(filename.c_str()), SDL_FreeSurface);
+        return static_cast<int64_t>(submit(Command(
+            [id, control, image = std::move(image)](mxApp &app, Dimension &desktop) {
+              auto *window = findWindow(desktop, id);
+              if (!window)
+                return 0;
+              auto *view = dynamic_cast<ShaderView *>(&getControl(*window, control));
+              if (!view)
+                throw std::runtime_error("MasterX control is not a ShaderView");
+              if (image && view->setImage(app, *image))
+                return 1;
+              SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Shader", "Could not load the PNG image.", app.win);
+              return 0;
+            }), currentRun()));
+      }));
+  interpreter.submit("int mx_shaderview_set_image(int window, int view, const char *filename);");
   bindCommand("mx_shaderview_take_wheel", "int window, int view",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
         auto *window = findWindow(desktop, id);

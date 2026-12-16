@@ -273,7 +273,11 @@ std::string cur_path = "/assets";
 std::string cur_path = "assets";
 #endif
 
-std::string getPath(const std::string &name) { return cur_path + "/" + name; }
+std::string getPath(const std::string &name) {
+  if (mx::utf8Path(name).is_absolute())
+    return name;
+  return cur_path + "/" + name;
+}
 
 std::optional<std::string> get_current_directory() {
 #ifdef _WIN32
