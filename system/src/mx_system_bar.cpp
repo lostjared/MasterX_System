@@ -318,7 +318,6 @@ void SystemBar::setCurrentDimension(int dim) {
     }
     showMinimizedMenu = false;
     menu->menuOpen = false;
-    old->finishTransition();
     previousDimension = cur_dim;
     cur_dim = dim;
     if (setv) {
@@ -326,7 +325,6 @@ void SystemBar::setCurrentDimension(int dim) {
       setv->setVisible(true);
       mx::system_out << "MasterX System: Switching from: " << old->name
                      << " to " << setv->name << "\n";
-      setv->startTransition(old ? old->wallpaper : nullptr);
     }
   }
 }
@@ -515,15 +513,6 @@ void SystemBar::loadDimension(int id) {
   } else {
     dim->setActive(true);
     setCurrentDimension(id);
-  }
-}
-
-void SystemBar::forgetWallpaperTransitions(SDL_Texture *texture) {
-  if (!dimensions)
-    return;
-  for (const auto &screen : *dimensions) {
-    if (auto *dimension = static_cast<DimensionContainer *>(screen.get()))
-      dimension->forgetTransition(texture);
   }
 }
 

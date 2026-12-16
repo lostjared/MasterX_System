@@ -628,7 +628,7 @@ void LsCDesktop::process(mxApp &app, Dimension &desktop) {
       run->worker.join();
     if (!run->interruptTerminal || run->interrupted) {
       for (int index : run->dimensions)
-        desktop.removeScriptDimension(app, index, run->previousDimension);
+        desktop.removeScriptDimension(index, run->previousDimension);
     }
     if (!run->error.empty())
       system_err << run->error << '\n';
@@ -774,12 +774,9 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       }));
   interpreter.submit("int mx_dimension_create(const char *name);");
   bindCommand("mx_dimension_show", "int dimension",
-      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
-        auto &dimension = getDimension(desktop, id);
-        const bool opening = !dimension.isActive() && desktop.getCurrentDimension() != id - 1;
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
+        getDimension(desktop, id);
         desktop.setCurrentDimension(id - 1);
-        if (opening)
-          dimension.startTransitionFromFrame(app);
         desktop.system_bar->activateDimension(id - 1);
         return 1;
       });

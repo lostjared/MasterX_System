@@ -88,9 +88,9 @@ A Dashboard launcher runs the script independently of mXTerm and releases
 its dimensions when the script exits. For a script running in mXTerm,
 Ctrl+C in the terminal or in a dimension created by that script stops the
 evaluation and closes the dimensions it created during that run.
-Closing the active script dimension fades back to the workspace that was
+Closing the active script dimension transitions back to the workspace that was
 active when the script created its first dimension. If that workspace is
-gone, the fade returns to the Dashboard.
+gone, the transition returns to the Dashboard.
 | `mx_window_focus` | Switches to the window's dimension and brings the window forward, restoring it if it was minimized. Returns 0 if the window is gone. |
 | `mx_window_set_title` | Changes the title bar and the name in the desktop menu bar. Returns 0 if the window is gone. |
 | `mx_window_set_min_size` | Sets the minimum size when dragging a window edge. Dimensions include the title bar and must be at least 160 × 80. Returns 0 if the window is gone. |
@@ -311,7 +311,7 @@ int mx_terminal_run_report(const char *path, int window, int log);
 ```
 
 `mx_terminal_run` queues a saved ls-C script in a new mXTerm tab after the
-Terminal dimension fades in. Relative paths use the caller's working
+transition to the Terminal finishes. Relative paths use the caller's working
 directory. The new tab starts in the source file's directory and handles
 the script's output, input, and diagnostics. The call returns 1 when
 queued or 0 if the path does not identify a file.

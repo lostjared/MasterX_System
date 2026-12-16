@@ -52,17 +52,12 @@ public:
   bool isVisible() const;
   void hideDashboardIcon() { dashboardIconHidden = true; }
   bool hasDashboardIcon() const { return !dashboardIconHidden; }
-  void startTransition(SDL_Texture *);
-  void startTransitionFromFrame(mxApp &app);
-  void finishTransition();
-  void forgetTransition(SDL_Texture *);
-  void retainClosingWallpaper(mxApp &app, DimensionContainer &closing);
   void replaceWallpaper(SDL_Texture *texture);
   void setWallpaperShader(unsigned int program);
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
   void setIcon(SDL_Texture *icon);
-  SDL_Texture *wallpaper, *nextWallpaper = nullptr, *icon = nullptr;
+  SDL_Texture *wallpaper, *icon = nullptr;
   EventHandler events;
   void setMatrix(mxApp &app, SDL_Texture *t, bool m);
   bool getMatrix() const;
@@ -78,9 +73,6 @@ private:
   bool active = false;
   bool visible = false;
   bool dashboardIconHidden = false;
-  int transitionAlpha = 255;
-  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> transitionTexture{
-      nullptr, SDL_DestroyTexture};
   bool matrix_on = false;
   unsigned int wallpaperShader = 0;
   Uint64 wallpaperShaderStarted = 0;
@@ -105,7 +97,7 @@ public:
                                       SDL_Texture *icon);
   void setCurrentDimension(int dim);
   int getCurrentDimension() const;
-  void removeScriptDimension(mxApp &app, int index, int previous);
+  void removeScriptDimension(int index, int previous);
 #ifdef MASTERX_LSC
   void queueTerminalScript(std::filesystem::path path, TerminalScriptReport report = {});
 #endif
@@ -124,6 +116,13 @@ public:
   void resizeEvent(int w, int h);
 
 private:
+  void drawWorkspace(mxApp &app, int current);
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> workspace{nullptr, SDL_DestroyTexture};
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> outgoingWorkspace{nullptr, SDL_DestroyTexture};
+  int drawnDimension = -1;
+  TickCount transitionStart = 0;
+  bool rotateForward = true;
+  const bool rotateDimensions;
   Menu dashboardMenu;
   SDL_Texture *wallpaper, *matrix_texture = nullptr;
   DimensionContainer *welcome, *dash;

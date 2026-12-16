@@ -145,19 +145,6 @@ void DimensionContainer::draw(mxApp &app) {
       SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
     }
   }
-  if (nextWallpaper) {
-    const auto blend = nextWallpaper->blend;
-    const auto alpha = nextWallpaper->aMod;
-    SDL_SetTextureBlendMode(nextWallpaper, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureAlphaMod(nextWallpaper, transitionAlpha);
-    SDL_RenderCopy(app.ren, nextWallpaper, nullptr, nullptr);
-    SDL_SetTextureAlphaMod(nextWallpaper, alpha);
-    SDL_SetTextureBlendMode(nextWallpaper, blend);
-    transitionAlpha -= 5;
-    if (transitionAlpha <= 0)
-      finishTransition();
-  }
-
   if (dim != nullptr) {
     dim->drawIcons(app.ren, app.font, app.icon, app.width, app.height);
   }
@@ -175,75 +162,9 @@ void DimensionContainer::setWallpaperShader(unsigned int program) {
   wallpaperShaderStarted = SDL_GetTicks();
 }
 
-void DimensionContainer::startTransition(SDL_Texture *nextWp) {
-  finishTransition();
-  nextWallpaper = nextWp;
-}
-
-void DimensionContainer::startTransitionFromFrame(mxApp &app) {
-  if (!app.tex)
-    return;
-  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> frame(
-      app.ren->createTarget(app.width, app.height), SDL_DestroyTexture);
-  if (!frame)
-    return;
-
-  auto *target = SDL_GetRenderTarget(app.ren);
-  const auto blend = app.tex->blend;
-  SDL_SetRenderTarget(app.ren, frame.get());
-  SDL_SetTextureBlendMode(app.tex, SDL_BLENDMODE_NONE);
-  SDL_RenderCopy(app.ren, app.tex, nullptr, nullptr);
-  SDL_SetTextureBlendMode(app.tex, blend);
-  SDL_SetRenderTarget(app.ren, target);
-
-  finishTransition();
-  transitionTexture = std::move(frame);
-  nextWallpaper = transitionTexture.get();
-}
-
-void DimensionContainer::finishTransition() {
-  nextWallpaper = nullptr;
-  transitionTexture.reset();
-  transitionAlpha = 255;
-}
-
-void DimensionContainer::forgetTransition(SDL_Texture *texture) {
-  if (nextWallpaper == texture)
-    finishTransition();
-}
-
-void DimensionContainer::retainClosingWallpaper(mxApp &app, DimensionContainer &closing) {
-  if (!nextWallpaper || nextWallpaper != closing.wallpaper)
-    return;
-
-  if (closing.wallpaperShader) {
-    // Keep the rendered effect after the closing dimension releases its shader.
-    auto *target = SDL_GetRenderTarget(app.ren);
-    transitionTexture.reset(app.ren->createTarget(app.width, app.height));
-    if (transitionTexture) {
-      SDL_SetRenderTarget(app.ren, transitionTexture.get());
-      const auto blend = closing.wallpaper->blend;
-      SDL_SetTextureBlendMode(closing.wallpaper, SDL_BLENDMODE_NONE);
-      SDL_RenderCopy(app.ren, closing.wallpaper, nullptr, nullptr);
-      SDL_SetTextureBlendMode(closing.wallpaper, blend);
-      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
-      const auto elapsed =
-          static_cast<float>(SDL_GetTicks() - closing.wallpaperShaderStarted) * 0.001f;
-      app.ren->applyEffect(closing.wallpaper, closing.wallpaperShader, elapsed);
-      SDL_SetRenderTarget(app.ren, target);
-      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-    }
-  }
-  if (!transitionTexture)
-    transitionTexture.reset(std::exchange(closing.wallpaper, nullptr));
-  nextWallpaper = transitionTexture.get();
-}
-
 void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {
   if (wallpaper == texture)
     return;
-  if (wallpaper && system_bar)
-    system_bar->forgetWallpaperTransitions(wallpaper);
   SDL_DestroyTexture(std::exchange(wallpaper, texture));
 }
 
@@ -299,7 +220,8 @@ DimensionContainer *Dimension::createDimension(mxApp &app,
   return dimension;
 }
 
-Dimension::Dimension(mxApp &app) : dashboardMenu(app) {
+Dimension::Dimension(mxApp &app)
+    : rotateDimensions(app.config.valueOr("desktop", "rotate", "on") != "off"), dashboardMenu(app) {
   cursor_x = (app.width / 2) - (32 / 2);
   cursor_y = (app.height / 2) - (32 / 2);
   wallpaper =
@@ -903,7 +825,7 @@ int Dimension::getCurrentDimension() const {
   return system_bar->getCurrentDimension();
 }
 
-void Dimension::removeScriptDimension(mxApp &app, int index, int previous) {
+void Dimension::removeScriptDimension(int index, int previous) {
   if (index <= 0 || static_cast<size_t>(index) >= dimensions.size() || !dimensions[index])
     return;
 
@@ -914,13 +836,6 @@ void Dimension::removeScriptDimension(mxApp &app, int index, int previous) {
   }
   system_bar->deactivateDimension(index);
 
-  auto *closing = static_cast<DimensionContainer *>(dimensions[index].get());
-  auto *outgoingWallpaper = closing->wallpaper;
-  auto *current = static_cast<DimensionContainer *>(dimensions[getCurrentDimension()].get());
-  current->retainClosingWallpaper(app, *closing);
-  for (const auto &screen : dimensions)
-    if (auto *dimension = static_cast<DimensionContainer *>(screen.get()); dimension && dimension != current)
-      dimension->forgetTransition(outgoingWallpaper);
   // Keep other script dimension handles stable while releasing this workspace.
   dimensions[index].reset();
 }
@@ -1153,6 +1068,71 @@ void Dimension::queueTerminalScript(std::filesystem::path path, TerminalScriptRe
 }
 #endif
 
+void Dimension::drawWorkspace(mxApp &app, int current) {
+  const bool showDashboard = system_bar->empty() && current != 0;
+  const int visibleDimension = showDashboard ? 0 : current;
+  const auto now = SDL_GetTicks();
+  if (visibleDimension != drawnDimension && workspace) {
+    workspace.swap(outgoingWorkspace);
+    rotateForward = visibleDimension > drawnDimension;
+    transitionStart = now;
+  }
+  drawnDimension = visibleDimension;
+
+  const auto drawCurrent = [&] {
+    if (showDashboard)
+      drawDash(app);
+    else
+      dimensions[current]->draw(app);
+  };
+  if (!workspace || workspace->w != app.width || workspace->h != app.height)
+    workspace.reset(app.ren->createTarget(app.width, app.height));
+  if (!workspace) {
+    outgoingWorkspace.reset();
+    drawCurrent();
+    return;
+  }
+
+  // Controls that select their own render target still draw into this workspace.
+  {
+    struct RestoreFrame {
+      mxApp &app;
+      SDL_Texture *frame;
+      SDL_Color color;
+      std::optional<SDL_Rect> clip;
+      ~RestoreFrame() {
+        app.tex = frame;
+        app.ren->setRenderTarget(frame);
+        app.ren->setDrawColor(color.r, color.g, color.b, color.a);
+        app.ren->setClipRect(clip ? &*clip : nullptr);
+      }
+    } restore{app, app.tex, app.ren->drawColor(), app.ren->clipRect()};
+    app.tex = workspace.get();
+    app.ren->setRenderTarget(app.tex);
+    app.ren->setClipRect(nullptr);
+    app.ren->setDrawColor(0, 0, 0, 255);
+    app.ren->clear();
+    drawCurrent();
+  }
+
+  constexpr TickCount durationMs = 460;
+  const auto elapsed = now - transitionStart;
+  if (outgoingWorkspace && elapsed < durationMs) {
+    const float progress = static_cast<float>(elapsed) / durationMs;
+    if (rotateDimensions) {
+      app.ren->drawCubeTransition(outgoingWorkspace.get(), workspace.get(), progress, rotateForward);
+    } else {
+      SDL_RenderCopy(app.ren, workspace.get(), nullptr, nullptr);
+      SDL_SetTextureAlphaMod(outgoingWorkspace.get(), static_cast<Uint8>(255 * (1.0f - progress)));
+      SDL_RenderCopy(app.ren, outgoingWorkspace.get(), nullptr, nullptr);
+      SDL_SetTextureAlphaMod(outgoingWorkspace.get(), 255);
+    }
+  } else {
+    outgoingWorkspace.reset();
+    SDL_RenderCopy(app.ren, workspace.get(), nullptr, nullptr);
+  }
+}
+
 void Dimension::draw(mxApp &app) {
 #if defined(MASTERX_DESKTOP_LAUNCHERS) && !defined(_WIN32)
   std::erase_if(desktopChildren, [](pid_t child) {
@@ -1162,15 +1142,13 @@ void Dimension::draw(mxApp &app) {
 #endif
   cursor_shown = false;
   const int cur = getCurrentDimension();
-  if (cur >= 0 && cur < static_cast<int>(dimensions.size())) {
-    if (system_bar->empty() && cur != 0)
-      drawDash(app);
-    else
-      dimensions[cur]->draw(app);
-  }
+  const auto *activeDimension = cur >= 0 && cur < static_cast<int>(dimensions.size())
+                                    ? dimensions[cur].get() : nullptr;
+  if (activeDimension)
+    drawWorkspace(app, cur);
 #ifdef MASTERX_LSC
-  // A script may immediately open its own dimension. Let the Terminal fade finish first.
-  if (!term->nextWallpaper && !terminalScripts.empty()) {
+  // A script may immediately open its own dimension. Let the Terminal transition finish first.
+  if ((!outgoingWorkspace || activeDimension != term) && !terminalScripts.empty()) {
     auto script = std::move(terminalScripts.front());
     terminalScripts.pop_front();
     termtabs->newTab(app);

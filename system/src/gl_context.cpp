@@ -2,7 +2,9 @@
 #include "mx_render_compat.hpp"
 #include "tee_stream.hpp"
 #include <charconv>
+#include <cmath>
 #include <cstring>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -84,7 +86,7 @@ constexpr char kVertexMain[] =
     "void main() {\n"
     "    float ndcX = aPos.x * uProj.x - 1.0;\n"
     "    float ndcY = aPos.y * uProj.y * uProj.w + uProj.z;\n"
-    "    gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);\n"
+    "    gl_Position = aPos.w * vec4(ndcX, ndcY, 0.0, 1.0);\n"
     "    vUV = aUV;\n"
     "}\n";
 
@@ -92,7 +94,7 @@ const std::string kVS = std::string(
     "#ifdef GL_ES\n"
     "precision mediump float;\n"
     "#endif\n"
-    "attribute vec2 aPos;\n"
+    "attribute vec4 aPos;\n"
     "attribute vec2 aUV;\n"
     "uniform vec4 uProj;\n" // (2/w, 2/h, -1 or +1 for flipY, -1 or +1)
     "varying vec2 vUV;\n") + kVertexMain;
@@ -101,7 +103,7 @@ const std::string kModernVS = std::string(
     "#ifdef GL_ES\n"
     "precision mediump float;\n"
     "#endif\n"
-    "in vec2 aPos;\n"
+    "in vec4 aPos;\n"
     "in vec2 aUV;\n"
     "uniform vec4 uProj;\n"
     "out vec2 vUV;\n") + kVertexMain;
@@ -435,14 +437,19 @@ void GLContext::issueQuad(float x0, float y0, float x1, float y1, float u0,
   const float verts[] = {
       x0, y0, u0, v0, x1, y0, u1, v0, x0, y1, u0, v1, x1, y1, u1, v1,
   };
+  issueTexturedVertices(verts, 2);
+}
+
+void GLContext::issueTexturedVertices(const float *vertices, int positionSize) {
+  const auto stride = static_cast<GLsizei>((positionSize + 2) * sizeof(float));
   glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+  glBufferData(GL_ARRAY_BUFFER, 4 * stride, vertices, GL_STREAM_DRAW);
   glEnableVertexAttribArray(0);
   glEnableVertexAttribArray(1);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+  glVertexAttribPointer(0, positionSize, GL_FLOAT, GL_FALSE, stride,
                         reinterpret_cast<const void *>(0));
-  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
-                        reinterpret_cast<const void *>(2 * sizeof(float)));
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride,
+                        reinterpret_cast<const void *>(positionSize * sizeof(float)));
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   glDisableVertexAttribArray(0);
   glDisableVertexAttribArray(1);
@@ -564,6 +571,72 @@ void GLContext::copy(Texture *t, const SDL_Rect *src, const SDL_Rect *dst) {
   glBindTexture(GL_TEXTURE_2D, 0);
   if (prev != blend_)
     setBlendMode(prev);
+}
+
+void GLContext::drawCubeTransition(Texture *outgoing, Texture *incoming, float progress, bool forward) {
+  if (progress <= 0.0f) {
+    copy(outgoing, nullptr, nullptr);
+    return;
+  }
+  if (progress >= 1.0f) {
+    copy(incoming, nullptr, nullptr);
+    return;
+  }
+
+  constexpr auto pi = std::numbers::pi_v<float>;
+  const float eased = progress * progress * (3.0f - 2.0f * progress);
+  const float angle = eased * (pi / 2.0f);
+  const float cosine = std::cos(angle);
+  const float sine = std::sin(angle);
+  const float direction = forward ? 1.0f : -1.0f;
+  const float halfWidth = currentTargetW() / 2.0f;
+  const float halfHeight = currentTargetH() / 2.0f;
+  const float cameraDistance = 4.8f * halfWidth;
+  const float scale = 1.0f - 0.25f * std::sin(eased * pi);
+
+  const auto previousColor = drawCol_;
+  const auto previousBlend = blend_;
+  setDrawColor(12, 17, 28, 255);
+  clear();
+  setDrawColor(previousColor.r, previousColor.g, previousColor.b, previousColor.a);
+  setBlendMode(SDL_BLENDMODE_BLEND);
+
+  struct Edge {
+    float x, z;
+  };
+  const auto face = [&](Texture *texture, Edge left, Edge right, float facing) {
+    const auto rotate = [&](Edge edge) -> Edge {
+      return {edge.x * cosine - direction * edge.z * sine,
+              direction * edge.x * sine + edge.z * cosine};
+    };
+    const auto l = rotate(left);
+    const auto r = rotate(right);
+    const float lw = 1.0f + (halfWidth - l.z) / cameraDistance;
+    const float rw = 1.0f + (halfWidth - r.z) / cameraDistance;
+    const float lx = halfWidth + scale * l.x / lw;
+    const float rx = halfWidth + scale * r.x / rw;
+    if (lx >= rx)
+      return;
+    const float lh = scale * halfHeight / lw;
+    const float rh = scale * halfHeight / rw;
+    // Carry clip W so the texture is interpolated in perspective across each face.
+    const float vertices[] = {
+        lx, halfHeight - lh, 0.0f, lw, 0.0f, 0.0f,
+        rx, halfHeight - rh, 0.0f, rw, 1.0f, 0.0f,
+        lx, halfHeight + lh, 0.0f, lw, 0.0f, 1.0f,
+        rx, halfHeight + rh, 0.0f, rw, 1.0f, 1.0f,
+    };
+    useTextured(texture);
+    const float light = 0.73f + 0.27f * facing;
+    glUniform4f(locTexMod_, light, light, light, 0.80f + 0.20f * facing);
+    issueTexturedVertices(vertices, 4);
+  };
+
+  face(outgoing, {-halfWidth, halfWidth}, {halfWidth, halfWidth}, cosine);
+  const float side = direction * halfWidth;
+  face(incoming, {side, side}, {side, -side}, sine);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  setBlendMode(previousBlend);
 }
 
 // ---------------------------------------------------------------------

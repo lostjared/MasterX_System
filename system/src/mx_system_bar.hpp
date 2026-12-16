@@ -48,7 +48,6 @@ public:
   void addMinimizedWindow(Window *win);
   void addLaunchItem(std::string label, std::function<void(mxApp &)> launch);
   void loadDimension(int id);
-  void forgetWallpaperTransitions(SDL_Texture *texture);
   void restoreWindow(Window *window);
   friend class Window;
 

@@ -62,6 +62,7 @@ public:
   void drawLine(int x1, int y1, int x2, int y2);
   void drawPoint(int x, int y);
   void copy(Texture *t, const SDL_Rect *src, const SDL_Rect *dst);
+  void drawCubeTransition(Texture *outgoing, Texture *incoming, float progress, bool forward);
 
   // Texture creation
   Texture *createFromSurface(SDL_Surface *surf);
@@ -120,6 +121,7 @@ private:
   void uploadProj(int locProj);
   void issueQuad(float x0, float y0, float x1, float y1, float u0, float v0,
                  float u1, float v1);
+  void issueTexturedVertices(const float *vertices, int positionSize);
   int currentTargetW() const;
   int currentTargetH() const;
   bool currentTargetFlipY() const; // true when drawing to default FB

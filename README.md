@@ -181,6 +181,12 @@ resolution=1920x1080
 MasterX defaults to `1280x720` if the setting is missing or invalid.
 Use `-r 1280x720` or `--resolution 1280x720` to override the setting for one launch.
 
+#### Dimension transitions
+
+Set `rotate=on` in the `[desktop]` section of `assets/mx.cfg` to rotate
+workspaces as faces of a 3D cube. Set `rotate=off` for a flat fade.
+Rotation is enabled by default. Restart MasterX to apply the change.
+
 #### Dashboard launchers
 
 MasterX creates a Dashboard icon for each section in `assets/mx.cfg` with
