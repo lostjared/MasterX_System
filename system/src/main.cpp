@@ -196,8 +196,10 @@ void handleEvent(SDL_Event &e) {
     e.window.data1 = width;
     e.window.data2 = height;
     if (screens != nullptr) {
-      for (auto &screen : *screens)
-        screen->event(*p_app, e);
+      for (const auto &screen : *screens) {
+        if (screen)
+          screen->event(*p_app, e);
+      }
     }
     return;
   }
