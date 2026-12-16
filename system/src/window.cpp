@@ -82,6 +82,8 @@ bool mxApp::init(const std::string &name, int w, int h,
                  bool use_config_resolution) {
 
   config.loadFile(getPath("mx.cfg"));
+  wallpaperShadersEnabled = config.valueOr("desktop", "wallpaper_shaders", "on") == "on";
+  randomWallpapersEnabled = config.valueOr("desktop", "random_wallpapers", "on") == "on";
   if (use_config_resolution) {
     const auto resolution = config.valueOr("desktop", "resolution");
     if (!resolution.empty()) {

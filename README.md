@@ -289,8 +289,15 @@ and animates it behind the progress bar. Welcome and About also each pick
 a random shader at launch when configured with `default`.
 Set `shader=off` in a workspace or launcher section to show its wallpaper
 without a shader. In **Settings** under **Set Wallpaper**, **Disable Shaders**
-turns off wallpaper effects across MasterX for the current session. **Enable
+turns off wallpaper effects across MasterX. **Enable
 Shaders** restores configured effects and respects `shader=off` in each section.
+**Disable Random Wallpapers** in the same menu switches `wallpaper=default`
+to the built-in image for each workspace. Launcher dimensions use their script
+wallpaper when available and fall back to the Dashboard image. **Enable Random
+Wallpapers** brings back the random images. Explicit wallpaper paths stay in effect.
+The Dashboard saves both toggles in `[desktop]` as `wallpaper_shaders=on/off`
+and `random_wallpapers=on/off`. Older configurations default both to `on`.
+
 The bundled shaders are in `system/system_shaders` in the source tree.
 
 Save one of these examples as `shader.frag`, then run

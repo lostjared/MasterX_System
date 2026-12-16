@@ -54,6 +54,8 @@ public:
   void hideDashboardIcon() { dashboardIconHidden = true; }
   bool hasDashboardIcon() const { return !dashboardIconHidden; }
   void replaceWallpaper(SDL_Texture *texture);
+  void setRandomWallpaper(mxApp &app);
+  void swapWallpaper() noexcept;
   void setWallpaperShader(unsigned int program);
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
@@ -76,6 +78,7 @@ private:
   bool visible = false;
   bool dashboardIconHidden = false;
   bool matrix_on = false;
+  SDL_Texture *alternateWallpaper = nullptr;
   unsigned int wallpaperShader = 0;
   Uint64 wallpaperShaderStarted = 0;
   int mx = 0, my = 0;
@@ -109,8 +112,6 @@ public:
   void drawDash(mxApp &app);
   Screen *getDimension();
   Screen *getDimension(int index);
-  std::string selectRandomImage(std::vector<std::string> &logos,
-                                std::mt19937 &gen);
   void drawIconWithText(bool underline, SDL_Renderer *renderer, TTF_Font *font,
                         const std::string &name, SDL_Texture *ico, int x,
                         int y);
@@ -127,7 +128,8 @@ private:
   bool rotateLeft = true;
   const bool rotateDimensions;
   Menu dashboardMenu;
-  SDL_Texture *wallpaper, *matrix_texture = nullptr;
+  SDL_Texture *matrix_texture = nullptr;
+  void setRandomWallpapers(mxApp &app, bool enabled);
   DimensionContainer *welcome, *dash;
   DimensionContainer *about;
   DimensionContainer *term, *asteroid, *tetris;

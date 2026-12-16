@@ -18,7 +18,6 @@
 #ifdef MASTERX_LSC
 #include "ls_c_text_view.hpp"
 #include "loadpng.hpp"
-#include <regex>
 #endif
 #include <algorithm>
 #include <random>
@@ -46,6 +45,7 @@ DimensionContainer::DimensionContainer(mxApp &app)
 DimensionContainer::~DimensionContainer() {
   mx::system_out << "MasterX: Releasing Dimension: " << name << "\n";
   GLContext::deleteEffectShader(wallpaperShader);
+  SDL_DestroyTexture(alternateWallpaper);
   if (wallpaper) {
     SDL_DestroyTexture(wallpaper);
   }
@@ -171,6 +171,20 @@ void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {
   if (wallpaper == texture)
     return;
   SDL_DestroyTexture(std::exchange(wallpaper, texture));
+  SDL_DestroyTexture(std::exchange(alternateWallpaper, nullptr));
+}
+
+void DimensionContainer::setRandomWallpaper(mxApp &app) {
+  if (alternateWallpaper)
+    return;
+  alternateWallpaper = loadTexture(app, "default");
+  if (app.randomWallpapersEnabled)
+    swapWallpaper();
+}
+
+void DimensionContainer::swapWallpaper() noexcept {
+  if (alternateWallpaper)
+    std::swap(wallpaper, alternateWallpaper);
 }
 
 void DimensionContainer::setIcon(SDL_Texture *icon) { this->icon = icon; }
@@ -188,17 +202,6 @@ bool DimensionContainer::event(mxApp &app, SDL_Event &e) {
 
 void DimensionContainer::setVisible(bool v) { visible = v; }
 
-std::string Dimension::selectRandomImage(std::vector<std::string> &logos,
-                                         std::mt19937 &gen) {
-  if (logos.empty()) {
-    return "";
-  }
-  std::uniform_int_distribution<size_t> dis(0, logos.size() - 1);
-  const size_t random_index = dis(gen);
-  std::string selected_image = logos[random_index];
-  logos.erase(logos.begin() + random_index);
-  return selected_image;
-}
 
 void Dimension::resizeEvent(int w, int h) {
   for (auto &d : dimensions) {
@@ -229,8 +232,6 @@ Dimension::Dimension(mxApp &app)
     : rotateDimensions(app.config.valueOr("desktop", "rotate", "on") != "off"), dashboardMenu(app) {
   cursor_x = (app.width / 2) - (32 / 2);
   cursor_y = (app.height / 2) - (32 / 2);
-  wallpaper =
-      loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value);
 #ifdef MASTERX_DESKTOP_LAUNCHERS
   loadDesktopApplications(app);
 #endif
@@ -244,11 +245,7 @@ Dimension::Dimension(mxApp &app)
 #ifdef MASTERX_DESKTOP_LAUNCHERS
   loadLaunchMenu();
 #endif
-  std::vector<std::string> logos = app.config.splitByComma(
-      app.config.itemAtKey("desktop", "backgrounds").value);
-  std::random_device rd;
-  std::mt19937 gen(rd());
-  std::mt19937 shaderRandom(rd());
+  std::mt19937 shaderRandom(std::random_device{}());
   const auto assets = utf8Path(getPath("."));
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
   dash = dynamic_cast<DimensionContainer *>(getDimension());
@@ -259,7 +256,7 @@ Dimension::Dimension(mxApp &app)
   }
   dash->init(
       system_bar, "Dashboard",
-      loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value));
+      loadTexture(app, "images/desktop.png"));
   dash->setActive(true);
   dash->setVisible(false);
   dash->setDimension(this);
@@ -303,16 +300,26 @@ Dimension::Dimension(mxApp &app)
         return true;
       }));
 #endif
-  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Disable Shaders",
-      [](mxApp &app, Window *, SDL_Event &) {
-        app.wallpaperShadersEnabled = false;
-        return true;
-      }));
-  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Enable Shaders",
-      [](mxApp &app, Window *, SDL_Event &) {
-        app.wallpaperShadersEnabled = true;
-        return true;
-      }));
+  const auto addWallpaperToggle = [&](const char *label, bool random, bool enabled) {
+    Menu::addItem(wallpaperMenu.children, -1, create_menu_item(label,
+        [this, label, random, enabled](mxApp &app, Window *, SDL_Event &) {
+          try {
+            app.config.saveDesktopSetting(random ? "random_wallpapers" : "wallpaper_shaders",
+                                          enabled ? "on" : "off");
+            if (random)
+              setRandomWallpapers(app, enabled);
+            else
+              app.wallpaperShadersEnabled = enabled;
+          } catch (const std::exception &error) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, label, error.what(), app.win);
+          }
+          return true;
+        }));
+  };
+  addWallpaperToggle("Disable Shaders", false, false);
+  addWallpaperToggle("Enable Shaders", false, true);
+  addWallpaperToggle("Disable Random Wallpapers", true, false);
+  addWallpaperToggle("Enable Random Wallpapers", true, true);
   dashboardMenu.addItem(settings, -1, wallpaperMenu);
   dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Fullscreen",
       [](mxApp &app, Window *, SDL_Event &) {
@@ -357,7 +364,7 @@ Dimension::Dimension(mxApp &app)
     exit(EXIT_FAILURE);
   }
   welcome->init(system_bar, "Welcome",
-                loadTexture(app, selectRandomImage(logos, gen)));
+                loadTexture(app, "images/startup.png"));
   if (welcome->wallpaper)
     welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
   welcome->setActive(false);
@@ -418,7 +425,7 @@ Dimension::Dimension(mxApp &app)
     exit(EXIT_FAILURE);
   }
   about->init(system_bar, "About",
-              loadTexture(app, selectRandomImage(logos, gen)));
+              loadTexture(app, "images/about.png"));
   if (about->wallpaper)
     about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
   about->setActive(false);
@@ -463,8 +470,7 @@ Dimension::Dimension(mxApp &app)
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-  SDL_Texture *term_tex = loadTexture(app, selectRandomImage(logos, gen));
-  term->init(system_bar, "Terminal", term_tex);
+  term->init(system_bar, "Terminal", loadTexture(app, "images/terminal.png"));
   term->setActive(false);
   term->setVisible(false);
   system_bar->activateDimension(1);
@@ -846,7 +852,6 @@ Dimension::Dimension(mxApp &app)
   tetris_window->setSystemBar(system_bar);
   asteroid_window->setSystemBar(system_bar);
   piece->setSystemBar(system_bar);
-  termtabs->setWallpaper(term_tex);
   system_bar->setDimensions(&dimensions);
   welcome_window->setSystemBar(system_bar);
   welcome_help->setSystemBar(system_bar);
@@ -868,8 +873,11 @@ Dimension::Dimension(mxApp &app)
       section = "terminal";
     else if (section == "MastePiece")
       section = "MasterPiece";
-    const auto background = app.config.valueOr(section, "wallpaper");
-    if (workspace != dash && !background.empty())
+    const bool randomByDefault = workspace == welcome || workspace == about || workspace == term;
+    const auto background = app.config.valueOr(section, "wallpaper", randomByDefault ? "default" : "");
+    if (background == "default")
+      workspace->setRandomWallpaper(app);
+    else if (!background.empty())
       workspace->replaceWallpaper(loadTexture(app, background));
     const auto shader = app.config.valueOr(section, "shader");
     if (!shader.empty())
@@ -913,9 +921,6 @@ void Dimension::removeScriptDimension(int index, int previous) {
 }
 
 Dimension::~Dimension() {
-  if (wallpaper != nullptr) {
-    SDL_DestroyTexture(wallpaper);
-  }
   if (hand_cursor != nullptr) {
     SDL_FreeCursor(hand_cursor);
   }
@@ -928,9 +933,21 @@ Dimension::~Dimension() {
   mx::system_out << "MasterX: Releasing Dimensions\n";
 }
 
+void Dimension::setRandomWallpapers(mxApp &app, bool enabled) {
+  if (app.randomWallpapersEnabled == enabled)
+    return;
+  app.randomWallpapersEnabled = enabled;
+  for (auto &screen : dimensions) {
+    if (auto *workspace = dynamic_cast<DimensionContainer *>(screen.get()))
+      workspace->swapWallpaper();
+  }
+  termtabs->setWallpaper(term->wallpaper);
+  outgoingWorkspace.reset();
+}
+
 void Dimension::drawDash(mxApp &app) {
   SDL_SetRenderTarget(app.ren, app.tex);
-  SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
+  SDL_RenderCopy(app.ren, dash->wallpaper, nullptr, nullptr);
   drawIcons(app.ren, app.font, app.icon, app.width, app.height);
 }
 
@@ -1262,34 +1279,10 @@ void Dimension::setDashboardWallpaper(mxApp &app, const std::string &filename) {
     throw std::runtime_error("Could not load the selected PNG image.");
   std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> background(
       SDL_CreateTextureFromSurface(app.ren, image.get()), SDL_DestroyTexture);
-  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> dashboardBackground(
-      SDL_CreateTextureFromSurface(app.ren, image.get()), SDL_DestroyTexture);
-  if (!background || !dashboardBackground)
+  if (!background)
     throw std::runtime_error("Could not create the wallpaper texture.");
-  const auto path = utf8Path(getPath("mx.cfg"));
-  auto config = readTextFile(path);
-  if (!config)
-    throw std::runtime_error("Could not read mx.cfg.");
-  const std::regex section(R"((?:^|\n)\[desktop\][^\n]*\n([^\[]*))");
-  std::smatch match;
-  if (!std::regex_search(*config, match, section))
-    throw std::runtime_error("Could not find the desktop section in mx.cfg.");
-  const auto start = static_cast<size_t>(match.position(1));
-  auto settings = match.str(1);
-  const std::regex key(R"((^|\n)([ \t]*wallpaper[ \t]*=)[^\r\n]*)");
-  std::smatch entry;
-  if (!std::regex_search(settings, entry, key))
-    throw std::runtime_error("Could not find the wallpaper setting in mx.cfg.");
-  settings.replace(static_cast<size_t>(entry.position()), static_cast<size_t>(entry.length()),
-                   entry.str(1) + entry.str(2) + filename);
-  config->replace(start, static_cast<size_t>(match.length(1)), settings);
-  if (!replaceTextFile(path, *config))
-    throw std::runtime_error("Could not save the wallpaper setting to mx.cfg.");
-  app.config.setItem("desktop", "wallpaper", filename);
-  SDL_DestroyTexture(wallpaper);
-  wallpaper = background.release();
-  SDL_DestroyTexture(dash->wallpaper);
-  dash->wallpaper = dashboardBackground.release();
+  app.config.saveDesktopSetting("wallpaper", filename);
+  dash->replaceWallpaper(background.release());
 }
 #endif
 

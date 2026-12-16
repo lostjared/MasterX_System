@@ -848,18 +848,26 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                   app.config.valueOr(run->configSection, "wallpaper");
               const auto configuredShader = run->configSection.empty() ? std::string{} :
                   app.config.valueOr(run->configSection, "shader");
-              if (!configuredBackground.empty()) {
-                wallpaper.reset(loadTexture(app, configuredBackground));
-              } else if (background.empty() || background == "default") {
-                wallpaper.reset(loadTexture(app, app.config.itemAtKey("desktop", "wallpaper").value));
-              } else {
+              const auto desktopBackground = app.config.itemAtKey("desktop", "wallpaper").value;
+              const bool scriptUsesDesktop = background.empty() || background == "default";
+              const auto selection = configuredBackground.empty() && scriptUsesDesktop
+                  ? desktopBackground : configuredBackground;
+              const bool randomWallpaper = selection == "default";
+              if (!selection.empty() && !randomWallpaper) {
+                wallpaper.reset(loadTexture(app, selection));
+              } else if (!scriptUsesDesktop) {
                 const auto path = scriptPath(directory, background).u8string();
                 const std::string filename(path.begin(), path.end());
                 const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
                     LoadPNG(filename.c_str()), SDL_FreeSurface);
-                if (!image)
+                if (image)
+                  wallpaper.reset(SDL_CreateTextureFromSurface(app.ren, image.get()));
+                else if (!randomWallpaper)
                   throw std::runtime_error("Could not load dimension background PNG: " + filename);
-                wallpaper.reset(SDL_CreateTextureFromSurface(app.ren, image.get()));
+              }
+              if (!wallpaper && randomWallpaper) {
+                wallpaper.reset(loadTexture(app, desktopBackground == "default"
+                    ? "images/desktop.png" : desktopBackground));
               }
               if (!wallpaper)
                 throw std::runtime_error("Could not create dimension wallpaper texture");
@@ -882,6 +890,8 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                 throw;
               }
               wallpaper.release();
+              if (randomWallpaper)
+                dimension->setRandomWallpaper(app);
               dimension->setWallpaperShader(program);
               if (run->dimensions.empty())
                 run->previousDimension = previous;

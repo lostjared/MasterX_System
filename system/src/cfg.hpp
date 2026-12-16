@@ -1,13 +1,20 @@
 #ifndef CFG_H_X
 #define CFG_H_X
 
+#include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string_view>
 #include <iostream>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace mx {
+
+bool validText(std::string_view text);
+std::optional<std::string> readTextFile(const std::filesystem::path &path);
+bool replaceTextFile(const std::filesystem::path &path, std::string_view text);
 
 class Item {
 public:
@@ -32,6 +39,7 @@ public:
   void loadFile(const std::string &f);
   void saveFile(const std::string &f2);
   void backupSuccessfulLoad();
+  void saveDesktopSetting(const std::string &key, const std::string &value);
   std::vector<std::string> splitByComma(const std::string &str);
 };
 } // namespace mx

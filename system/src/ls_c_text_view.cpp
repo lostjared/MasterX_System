@@ -2,7 +2,6 @@
 #include "dimension.hpp"
 #include "mx_window.hpp"
 #include <algorithm>
-#include <fstream>
 #include <stdexcept>
 #ifdef _WIN32
 #include <windows.h>
@@ -11,17 +10,12 @@
 #include <SDL_syswm.h>
 #endif
 #else
-#include <cerrno>
-#include <fcntl.h>
 #include <future>
-#include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 namespace mx {
 namespace {
 
-constexpr size_t maxTextBytes = 8 * 1024 * 1024;
 constexpr int defaultFontSize = 16;
 constexpr int minFontSize = 8;
 constexpr int maxFontSize = 48;
@@ -39,24 +33,6 @@ HWND hostWindow(SDL_Window *window) {
 }
 #endif
 
-bool validText(std::string_view text) {
-  if (text.size() > maxTextBytes || text.find('\0') != std::string_view::npos)
-    return false;
-#ifdef _WIN32
-  return text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                                            static_cast<int>(text.size()), nullptr, 0) > 0;
-#else
-  const char *next = text.data();
-  size_t remaining = text.size();
-  while (remaining) {
-    const auto before = remaining;
-    if (SDL_StepUTF8(&next, &remaining) == SDL_INVALID_UNICODE_CODEPOINT &&
-        before - remaining != 3)
-      return false;
-  }
-  return true;
-#endif
-}
 
 } // namespace
 
@@ -109,18 +85,6 @@ bool ScriptTextView::adjustFontSize(mxApp &app, int delta) {
   return true;
 }
 
-std::optional<std::string> readTextFile(const std::filesystem::path &path) {
-  std::ifstream stream(path, std::ios::binary | std::ios::ate);
-  const auto size = stream.tellg();
-  if (size < 0 || size > static_cast<std::streamoff>(maxTextBytes))
-    return std::nullopt;
-  std::string content(static_cast<size_t>(size), '\0');
-  stream.seekg(0);
-  if (!stream.read(content.data(), size) || !validText(content))
-    return std::nullopt;
-  return content;
-}
-
 bool ScriptTextView::load(const std::filesystem::path &path) {
   auto loaded = readTextFile(path);
   if (!loaded)
@@ -159,55 +123,6 @@ bool ScriptTextView::save(const std::filesystem::path &path) {
   return true;
 }
 
-bool replaceTextFile(const std::filesystem::path &path, std::string_view output) {
-  if (path.filename().empty() || !validText(output))
-    return false;
-
-  // Write beside the destination and replace it only after a successful flush.
-#ifdef _WIN32
-  static unsigned sequence = 0;
-  const auto temp = path.parent_path() / (L".masterx-edit-" +
-      std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++sequence) + L".tmp");
-  HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                            FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (file == INVALID_HANDLE_VALUE)
-    return false;
-  DWORD written = 0;
-  const bool complete = WriteFile(file, output.data(), static_cast<DWORD>(output.size()),
-                                  &written, nullptr) &&
-                        written == output.size() && FlushFileBuffers(file);
-  const bool closed = CloseHandle(file) != 0;
-  if (!complete || !closed || !MoveFileExW(temp.c_str(), path.c_str(),
-                                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-    DeleteFileW(temp.c_str());
-    return false;
-  }
-#else
-  auto temp = (path.parent_path() / ".masterx-edit-XXXXXX").native();
-  const int file = mkostemp(temp.data(), O_CLOEXEC);
-  if (file < 0)
-    return false;
-  size_t offset = 0;
-  while (offset < output.size()) {
-    const auto count = write(file, output.data() + offset, output.size() - offset);
-    if (count < 0 && errno == EINTR)
-      continue;
-    if (count <= 0)
-      break;
-    offset += static_cast<size_t>(count);
-  }
-  struct stat existing{};
-  const bool havePermissions = stat(path.c_str(), &existing) != 0 ||
-      fchmod(file, existing.st_mode & 0777) == 0;
-  const bool complete = offset == output.size() && havePermissions && fsync(file) == 0;
-  const bool closed = close(file) == 0;
-  if (!complete || !closed || rename(temp.c_str(), path.c_str()) != 0) {
-    unlink(temp.c_str());
-    return false;
-  }
-#endif
-  return true;
-}
 
 #ifdef _WIN32
 std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial) {

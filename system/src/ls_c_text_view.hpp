@@ -40,8 +40,6 @@ private:
   bool bom = false;
 };
 
-std::optional<std::string> readTextFile(const std::filesystem::path &path);
-bool replaceTextFile(const std::filesystem::path &path, std::string_view text);
 
 #ifdef _WIN32
 std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial);

@@ -65,6 +65,7 @@ struct mxApp {
   TTF_Font *matrix_font_ = nullptr;
   bool matrix_mode = false;
   bool wallpaperShadersEnabled = true;
+  bool randomWallpapersEnabled = true;
 };
 
 class Screen {

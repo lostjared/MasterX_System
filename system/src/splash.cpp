@@ -10,10 +10,12 @@ namespace mx {
 
 Splash::Splash(mxApp &app) {
   std::mt19937 random(std::random_device{}());
-  const auto logos = app.config.splitByComma(app.config.itemAtKey("desktop", "backgrounds").value);
-  const auto index = std::uniform_int_distribution<size_t>(0, logos.size() - 1)(random);
-  std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
-      LoadPNG(getPath(logos[index]).c_str()), SDL_FreeSurface);
+  std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(nullptr, SDL_FreeSurface);
+  if (app.randomWallpapersEnabled) {
+    const auto logos = app.config.splitByComma(app.config.itemAtKey("desktop", "backgrounds").value);
+    const auto index = std::uniform_int_distribution<size_t>(0, logos.size() - 1)(random);
+    image.reset(LoadPNG(getPath(logos[index]).c_str()));
+  }
   if (!image)
     image.reset(LoadPNG(getPath("images/startup.png").c_str()));
   if (image)
@@ -21,7 +23,7 @@ Splash::Splash(mxApp &app) {
 
   // These effects sample the startup image. Keep the image-only screen
   // available if the shader directory is unavailable or compilation fails.
-  if (bg) {
+  if (bg && app.wallpaperShadersEnabled) {
     auto candidates = configuredShaderPaths(utf8Path(getPath(".")), app.config.valueOr("desktop", "shader", "default"));
     std::shuffle(candidates.begin(), candidates.end(), random);
     for (const auto &path : candidates) {
