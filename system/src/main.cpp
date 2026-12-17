@@ -262,7 +262,7 @@ std::optional<std::string> get_current_directory() {
   } else {
     return std::nullopt;
   }
-#elif !defined(FOR_WASM) && !defined(__APPLE__)
+#elif !defined(FOR_WASM)
   char cwd[PATH_MAX];
   if (getcwd(cwd, sizeof(cwd)) != nullptr) {
     return std::string(cwd);
@@ -464,8 +464,7 @@ int main(int argc, char **argv) {
   screens = &screen_obj;
   if (!app.init("MasterX System", window_width, window_height,
                 !resolution_override)) {
-    mx::system_err << "Could not start the renderer. MasterX requires a graphics driver "
-                      "with OpenGL 3.0 support. See error.log.txt for details.\n";
+    mx::system_err << "Could not start the OpenGL renderer. See error.log.txt for details.\n";
     mx::system_err.flush();
     mx::system_out.flush();
     return EXIT_FAILURE;

@@ -140,7 +140,7 @@ private:
   int is_echo_enabled();
   bool echo_enabled = true;
 #endif
-#if defined(__linux__) || defined(_WIN32)
+#ifndef FOR_WASM
   bool cursorVisible = true;
 #endif
   std::string handleBackspaces(const std::string &str);

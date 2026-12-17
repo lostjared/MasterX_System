@@ -189,6 +189,10 @@ bool mxApp::init(const std::string &name, int w, int h,
   // A compatibility context also runs the built-in legacy shaders.
   const bool ready = initRenderer(3, 3, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY) ||
                      initRenderer(3, 0, 0);
+#elif defined(__APPLE__)
+  // The renderer uses legacy GLSL, which requires a compatibility context.
+  const bool ready = initRenderer(2, 1, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY) ||
+                     initRenderer(2, 1, 0);
 #elif defined(MASTERX_LSC)
   const bool ready = initRenderer(3, 0, SDL_GL_CONTEXT_PROFILE_ES) ||
                      initRenderer(2, 0, SDL_GL_CONTEXT_PROFILE_ES);

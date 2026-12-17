@@ -15,6 +15,10 @@
 #include <unistd.h>
 #include <vector>
 
+#ifdef __APPLE__
+#include <util.h>
+#endif
+
 extern char **environ;
 
 namespace mx {
@@ -59,7 +63,22 @@ winsize terminalSize(std::pair<int, int> dimensions) {
   return size;
 }
 
-int openPtySlave(int master, const winsize &size) {
+int openShellPty(int &master, winsize &size) {
+#ifdef __APPLE__
+  int slave = -1;
+  if (openpty(&master, &slave, nullptr, nullptr, &size) < 0)
+    processError("Create shell pseudoterminal");
+  if (fcntl(master, F_SETFD, FD_CLOEXEC) < 0 ||
+      fcntl(slave, F_SETFD, FD_CLOEXEC) < 0) {
+    const int error = errno;
+    close(slave);
+    errno = error;
+    processError("Configure shell pseudoterminal");
+  }
+#else
+  master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (master < 0)
+    processError("Create shell pseudoterminal");
   if (grantpt(master) < 0 || unlockpt(master) < 0 || ioctl(master, TIOCSWINSZ, &size) < 0)
     processError("Configure shell pseudoterminal");
   char name[128];
@@ -69,7 +88,26 @@ int openPtySlave(int master, const winsize &size) {
   const int slave = open(name, O_RDWR | O_NOCTTY | O_CLOEXEC);
   if (slave < 0)
     processError("Open shell pseudoterminal");
+#endif
   return slave;
+}
+
+int createCloexecPipe(int (&fds)[2]) {
+#if defined(__linux__)
+  return pipe2(fds, O_CLOEXEC);
+#else
+  if (pipe(fds) < 0)
+    return -1;
+  if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) < 0 ||
+      fcntl(fds[1], F_SETFD, FD_CLOEXEC) < 0) {
+    const int error = errno;
+    close(fds[0]);
+    close(fds[1]);
+    errno = error;
+    return -1;
+  }
+  return 0;
+#endif
 }
 
 bool redirect(int source, int target) {
@@ -139,13 +177,10 @@ int runProcess(const std::string &command, const std::filesystem::path &director
   auto size = terminalSize(dimensions);
   int childFd;
   if (child.pty) {
-    child.output = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
-    if (child.output < 0)
-      processError("Create shell pseudoterminal");
-    childFd = openPtySlave(child.output, size);
+    childFd = openShellPty(child.output, size);
   } else {
     int pipeFd[2];
-    if (pipe2(pipeFd, O_CLOEXEC) < 0)
+    if (createCloexecPipe(pipeFd) < 0)
       processError("Create shell output pipe");
     child.output = pipeFd[0];
     childFd = pipeFd[1];

@@ -1831,7 +1831,7 @@ void Terminal::applyAnsiData(const std::string &input) {
           for (int code : nums) {
             switch (code) {
             case 25:
-#if defined(__linux__) || defined(_WIN32)
+#ifndef FOR_WASM
               cursorVisible = set;
 #endif
               break;
@@ -2607,7 +2607,7 @@ std::vector<std::string> Terminal::splitText(const std::string &text) {
 }
 
 void Terminal::drawCursor(mxApp &app, int x, int y, bool showCursor) {
-#if defined(__linux__) || defined(_WIN32)
+#ifndef FOR_WASM
   if (cursorVisible && showCursor) {
 #else
   if (showCursor) {
@@ -3975,9 +3975,9 @@ void importLsCModule(Interpreter &interpreter, const std::string &module,
   const auto absolutePath = path.u8string();
   const std::string libraryPath(absolutePath.begin(), absolutePath.end());
 #ifndef _WIN32
-  const auto filename = path.filename();
-  const bool isMxvk = filename == "libls-mxvk.so" || filename == "libmxvk.so";
-  if (desktop && (isMxvk || filename == "libls-graphics.so" || filename == "libgraphics.so")) {
+  const auto stem = path.stem();
+  const bool isMxvk = stem == "libls-mxvk" || stem == "libmxvk";
+  if (desktop && (isMxvk || stem == "libls-graphics" || stem == "libgraphics")) {
     const auto kind = isMxvk ? GraphicsModuleKind::mxvk : GraphicsModuleKind::graphics;
     auto graphics = std::make_shared<GraphicsModule>(
         *desktop, libraryPath, kind, std::move(currentRun));
@@ -3999,9 +3999,14 @@ std::pair<std::string, std::string> findLsCModule(const std::string &name) {
   if (!std::filesystem::is_regular_file(library))
     library = directory / ("ls-" + name + ".dll");
 #else
-  auto library = directory / ("lib" + name + ".so");
+#ifdef __APPLE__
+  constexpr auto extension = ".dylib";
+#else
+  constexpr auto extension = ".so";
+#endif
+  auto library = directory / ("lib" + name + extension);
   if (!std::filesystem::is_regular_file(library))
-    library = directory / ("libls-" + name + ".so");
+    library = directory / ("libls-" + name + extension);
 #endif
   if (!std::filesystem::is_regular_file(library) ||
       !std::filesystem::is_regular_file(header)) {

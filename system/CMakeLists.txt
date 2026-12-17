@@ -140,8 +140,15 @@ if(WIN32)
     FILES_MATCHING PATTERN "*.glsl" PATTERN "*.frag")
 else()
   include(GNUInstallDirs)
-  find_package(OpenGL REQUIRED COMPONENTS GLES2)
-  target_link_libraries(MasterX PRIVATE OpenGL::GLES2)
+  # macOS exposes desktop OpenGL through the system framework. Linux keeps
+  # using GLES2 because that is the context requested by the native desktop.
+  if(APPLE)
+    find_package(OpenGL REQUIRED)
+    target_link_libraries(MasterX PRIVATE OpenGL::GL)
+  else()
+    find_package(OpenGL REQUIRED COMPONENTS GLES2)
+    target_link_libraries(MasterX PRIVATE OpenGL::GLES2)
+  endif()
   set(masterx_data_dir "${CMAKE_INSTALL_DATADIR}/applications/MasterX")
   file(RELATIVE_PATH masterx_data_from_bin "${CMAKE_INSTALL_FULL_BINDIR}"
     "${CMAKE_INSTALL_FULL_DATADIR}/applications/MasterX")
@@ -150,17 +157,19 @@ else()
   install(DIRECTORY assets DESTINATION "${masterx_data_dir}" PATTERN "*~" EXCLUDE)
   install(DIRECTORY system_shaders DESTINATION "${masterx_data_dir}/assets"
     FILES_MATCHING PATTERN "*.glsl" PATTERN "*.frag")
-  install(FILES MasterX_System.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
-  install(FILES assets/images/xicon.png
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"
-    RENAME MasterX_System.png)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES MasterX_System.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    install(FILES assets/images/xicon.png
+      DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"
+      RENAME MasterX_System.png)
+  endif()
 
   add_custom_command(TARGET MasterX POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:MasterX>/assets"
     VERBATIM)
 
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
     target_compile_definitions(MasterX PRIVATE MASTERX_DESKTOP_LAUNCHERS)
     find_library(MASTERX_UTIL_LIBRARY util)
     if(MASTERX_UTIL_LIBRARY)
@@ -168,7 +177,7 @@ else()
     endif()
     set(MASTERX_LSC "AUTO" CACHE STRING "Enable ls-C desktop scripting (AUTO, ON, OFF)")
     set_property(CACHE MASTERX_LSC PROPERTY STRINGS AUTO ON OFF)
-    set(MASTERX_MXPARSER_ROOT "" CACHE PATH "Linux MXParser and MXLex SDK installation")
+    set(MASTERX_MXPARSER_ROOT "" CACHE PATH "MXParser and MXLex SDK installation")
     if(NOT MASTERX_LSC MATCHES "^(AUTO|ON|OFF)$")
       message(FATAL_ERROR "MASTERX_LSC must be AUTO, ON or OFF")
     endif()
@@ -199,18 +208,19 @@ else()
         endif()
       endif()
       set(mxparser_import_dir "${mxparser_prefix}/share/ls-c")
-      if(MXParser_FOUND AND EXISTS "${mxparser_lib_dir}/libcstd.so"
+      set(mxparser_shared_suffix "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+      if(MXParser_FOUND AND EXISTS "${mxparser_lib_dir}/libcstd${mxparser_shared_suffix}"
           AND EXISTS "${mxparser_import_dir}/cstd.ls-h")
         find_package(Threads REQUIRED)
         target_compile_definitions(MasterX PRIVATE MASTERX_LSC)
         target_link_libraries(MasterX PRIVATE mxparser::mxparser Threads::Threads)
         target_sources(MasterX PRIVATE src/linux_shell.cpp src/ls_c_desktop.cpp src/ls_c_text_view.cpp)
 
-        set(mxparser_modules "${mxparser_lib_dir}/libcstd.so" "${mxparser_import_dir}/cstd.ls-h")
+        set(mxparser_modules "${mxparser_lib_dir}/libcstd${mxparser_shared_suffix}" "${mxparser_import_dir}/cstd.ls-h")
         foreach(module IN ITEMS graphics mxvk)
-          if(EXISTS "${mxparser_lib_dir}/libls-${module}.so" AND
+          if(EXISTS "${mxparser_lib_dir}/libls-${module}${mxparser_shared_suffix}" AND
               EXISTS "${mxparser_import_dir}/${module}.ls-h")
-            list(APPEND mxparser_modules "${mxparser_lib_dir}/libls-${module}.so"
+            list(APPEND mxparser_modules "${mxparser_lib_dir}/libls-${module}${mxparser_shared_suffix}"
               "${mxparser_import_dir}/${module}.ls-h")
           endif()
         endforeach()
@@ -252,15 +262,15 @@ else()
         message(STATUS "MasterX ls-C scripting enabled")
       elseif(MASTERX_LSC STREQUAL "ON" OR MASTERX_MXPARSER_ROOT)
         message(FATAL_ERROR
-          "MasterX ls-C scripting requires the Linux MXParser/MXLex SDK with cstd. "
+          "MasterX ls-C scripting requires the POSIX MXParser/MXLex SDK with cstd. "
           "MASTERX_MXPARSER_ROOT='${MASTERX_MXPARSER_ROOT}', MXParser_DIR='${MXParser_DIR}'. "
           "Install MXParser with WITH_NATIVE_MODULES=ON, then set MASTERX_MXPARSER_ROOT to its install prefix. "
-          "See the Linux build section in README.md.")
+          "See the Linux or macOS build instructions in README.md.")
       else()
         message(STATUS "MXParser SDK with cstd not found. MasterX will use the Bash terminal.")
       endif()
     elseif(MASTERX_LSC STREQUAL "ON")
-      message(FATAL_ERROR "MasterX ls-C scripting on Linux requires SDL3")
+      message(FATAL_ERROR "MasterX ls-C scripting on POSIX requires SDL3")
     endif()
   endif()
 

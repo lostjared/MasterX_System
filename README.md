@@ -18,7 +18,7 @@ MXVM is intended to replace the original ETL (Easy Toy Language). It includes a 
 - MXVM bytecode virtual machine and compiler
 - OpenGL shader effects and animated transitions
 - Multiple independent desktop workspaces
-- Native Windows and Linux support
+- Native Windows, Linux, and macOS builds
 
 ## Build on Linux
 
@@ -83,6 +83,27 @@ MasterX data directory. The Dashboard launches native Linux executables
 and ls-C `.c` scripts. For an installed build, resolve relative launcher
 paths under `share/applications/MasterX` in the install prefix. The shipped
 Notepad, File Browser, and Columns launchers work from the Dashboard with ls-C enabled.
+
+## Build on macOS
+
+The macOS desktop uses SDL3, SDL3_ttf, Apple’s system OpenGL framework, and
+libpng. Install the native dependencies with Homebrew, then run the helper from
+the `MasterX_System` directory:
+
+```bash
+brew install cmake ninja sdl3 sdl3_ttf libpng
+bash build-macos.sh
+./build/macos/MasterX --terminal
+```
+
+Use `bash build-macos.sh --install` to install into `build/macos-install`, or set
+`MASTERX_INSTALL_PREFIX` and `MASTERX_BUILD_DIR` to choose other locations.
+The default macOS build uses the POSIX shell terminal and does not require
+MXParser. For ls-C scripting, install the SDK dependencies with
+`brew install pkgconf libffi pcre2`, build and install MXLex and MXParser into the
+same prefix with MXParser's `WITH_NATIVE_MODULES=ON`, then run
+`MASTERX_LSC=ON MASTERX_MXPARSER_ROOT=/path/to/sdk bash build-macos.sh`.
+Enable MXParser's `WITH_SDL3_DEMO` to include the SDL graphics module.
 
 ## Build on Windows
 

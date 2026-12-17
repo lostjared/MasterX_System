@@ -10,9 +10,9 @@
 #include <string_view>
 #include <vector>
 
-#if defined(_WIN32) && defined(MASTERX_SDL3)
+#if (defined(_WIN32) || defined(__APPLE__)) && defined(MASTERX_SDL3)
 #include <SDL3/SDL_opengl.h>
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(__APPLE__)
 #include <SDL_opengl.h>
 #elif defined(FOR_WASM)
 #include <SDL_opengles2.h>
@@ -29,8 +29,9 @@ namespace mx {
 // ---------------------------------------------------------------------
 namespace {
 
-#ifdef _WIN32
-// opengl32.dll exports OpenGL 1.1. Load newer entry points from the SDL context.
+#if defined(_WIN32) || defined(__APPLE__)
+// Resolve the shader, buffer, and framebuffer APIs from the SDL context on
+// Windows and macOS, where the desktop OpenGL headers expose the legacy API.
 #define MASTERX_GL_FUNCTIONS(X)                                                 \
   X(PFNGLACTIVETEXTUREPROC, glActiveTexture)                                     \
   X(PFNGLATTACHSHADERPROC, glAttachShader)                                       \
@@ -236,7 +237,7 @@ bool GLContext::init(SDL_Window *win) {
   }
   SDL_GL_SetSwapInterval(1);
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
   if (!loadGLFunctions())
     return false;
 #endif
