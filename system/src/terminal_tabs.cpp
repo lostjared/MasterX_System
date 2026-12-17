@@ -26,9 +26,6 @@ void TerminalTabs::setClassic(mxApp &app, bool enabled) {
   if (!classic_)
     return;
 
-  if (dim && dim->getMatrix())
-    dim->setMatrix(app, dim->matrix_tex, false);
-
   if (!classicOverlay_) {
     constexpr auto fragment = R"glsl(
 #ifdef GL_ES
@@ -52,8 +49,6 @@ void TerminalTabs::toggleMatrix(mxApp &app) {
   if (!dim)
     return;
   const bool enabled = !dim->getMatrix();
-  if (enabled)
-    setClassic(app, false);
   dim->setMatrix(app, dim->matrix_tex, enabled);
 }
 
@@ -152,8 +147,6 @@ void TerminalTabs::setShader(mxApp &app, const std::string &source) {
     tab->setCustomEffect(program);
   GLContext::deleteEffectShader(std::exchange(customEffect_, program));
   effect_ = Terminal::TermEffect::None;
-  if (dim && dim->getMatrix())
-    dim->setMatrix(app, dim->matrix_tex, false);
 }
 
 void TerminalTabs::setBackground(mxApp &app, const std::string &path) {
@@ -170,8 +163,6 @@ void TerminalTabs::setBackground(mxApp &app, const std::string &path) {
   dim->replaceWallpaper(texture);
   setWallpaper(texture);
   setEffect(Terminal::TermEffect::None, app);
-  if (dim->getMatrix())
-    dim->setMatrix(app, dim->matrix_tex, false);
 }
 
 bool TerminalTabs::hasSelectedText() const {

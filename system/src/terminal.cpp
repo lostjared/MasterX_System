@@ -5328,9 +5328,17 @@ unsigned int Terminal::effectProgram() const {
 }
 
 void Terminal::drawBackgroundOnly(mxApp &app) {
-  // The dimension already drew its wallpaper or Matrix background.
-  if (dim && !dim->getMatrix())
-    drawEffectBackground(app);
+  // The dimension already drew its wallpaper or Matrix background. Terminal
+  // shaders are rendered first, then Matrix Mode is composited over them so
+  // both effects remain visible at the same time.
+  if (!app.wallpaperShadersEnabled || !effectProgram())
+    return;
+  drawEffectBackground(app);
+  if (!dim || !dim->getMatrix() || !dim->matrix_tex)
+    return;
+
+  SDL_SetTextureBlendMode(dim->matrix_tex, SDL_BLENDMODE_ADD);
+  SDL_RenderCopy(app.ren, dim->matrix_tex, nullptr, nullptr);
 }
 
 void Terminal::drawEffectBackground(mxApp &app) {

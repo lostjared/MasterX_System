@@ -158,7 +158,12 @@ void DimensionContainer::draw(mxApp &app) {
                                   textureWidth, textureHeight);
       SDL_SetRenderTarget(app.ren, app.tex);
       if (matrixOverWallpaper) {
-        SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
+        if (app.wallpaperShadersEnabled && wallpaperShader) {
+          const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) * 0.001f;
+          app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
+        } else {
+          SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
+        }
         SDL_SetTextureBlendMode(matrix_tex, SDL_BLENDMODE_ADD);
       }
       SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);

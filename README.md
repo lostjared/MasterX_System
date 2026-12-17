@@ -312,7 +312,8 @@ The renderer supplies `vUV` (top-left origin) and the optional uniforms
 Use the Effects menu to select a built-in effect or turn the shader off.
 In the Terminal window, choose **File > Classic** to toggle green phosphor
 text, a block cursor, and scanlines over the current wallpaper or shader.
-Selecting Classic switches Matrix Mode off.
+Matrix Mode can stay on with Classic, a built-in effect, or a custom shader:
+the rain appears over the background while terminal text remains readable.
 
 In `assets/mx.cfg`, `[desktop]` accepts `wallpaper=default` to choose randomly
 from `backgrounds`, or an assets-relative path such as `wallpaper=images/bg2.png`
@@ -415,8 +416,8 @@ void main() {
 
 Run `setbackground("image.png");` to show a PNG as the Terminal wallpaper
 across all tabs. Relative paths use the current tab's working directory.
-Loading an image turns off the active shader and Matrix Mode so the wallpaper
-is visible.
+Loading an image turns off the active terminal shader. Matrix Mode stays on
+and shows its rain over the new wallpaper if enabled.
 
 In the Windows REPL, enter `using cstd;` or `using mxvk;` to import a module
 for the current tab. To use another module, place `name.dll` (or `ls-name.dll`),
