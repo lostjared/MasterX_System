@@ -127,6 +127,15 @@ namespace mxvm {
             std::cerr << "No instructions to execute\n";
             return EXIT_FAILURE;
         }
+        exec_label_targets.clear();
+        exec_label_targets.reserve(labels.size());
+        for (const auto &[label, location] : labels) {
+            if (location.first >= inc.size())
+                throw mx::Exception("Label points outside instruction stream: " + label);
+            exec_label_targets.emplace(label, static_cast<size_t>(location.first));
+        }
+        exec_variable_cache.clear();
+        exec_variable_cache.reserve(vars.size());
         pc = 0;
         running = true;
 
@@ -620,9 +629,9 @@ namespace mxvm {
     }
 
     void Program::exec_jmp(const Instruction &instr) {
-        auto it = labels.find(instr.op1.op);
-        if (it != labels.end()) {
-            pc = it->second.first;
+        auto it = exec_label_targets.find(instr.op1.op);
+        if (it != exec_label_targets.end()) {
+            pc = it->second;
         } else {
             throw mx::Exception("Label not found: " + instr.op1.op);
         }
@@ -679,6 +688,14 @@ namespace mxvm {
     }
 
     Variable &Program::getVariable(const std::string &n) {
+        auto cached = exec_variable_cache.find(n);
+        if (cached != exec_variable_cache.end())
+            return *cached->second;
+
+        auto cache = [&](Variable &v) -> Variable & {
+            exec_variable_cache[n] = &v;
+            return v;
+        };
         auto rax_pos = n.find("%");
         if (rax_pos != std::string::npos) {
             auto dot = n.find(".");
@@ -686,23 +703,23 @@ namespace mxvm {
                 std::string n_ = n.substr(dot + 1);
                 auto e = vars.find(n_);
                 if (e != vars.end())
-                    return e->second;
+                    return cache(e->second);
             } else {
                 auto e = vars.find(n);
                 if (e != vars.end())
-                    return e->second;
+                    return cache(e->second);
             }
         }
         auto pos = n.find(".");
         if (pos == std::string::npos) {
             auto it = vars.find(name + "." + n);
             if (it != vars.end()) {
-                return it->second;
+                return cache(it->second);
             }
         } else {
             auto it = vars.find(n);
             if (it != vars.end())
-                return it->second;
+                return cache(it->second);
         }
 
         if (Program::base != nullptr) {
@@ -710,11 +727,11 @@ namespace mxvm {
                 if (pos == std::string::npos) {
                     auto it = obj.second->vars.find(name + "." + n);
                     if (it != obj.second->vars.end())
-                        return it->second;
+                        return cache(it->second);
                 } else {
                     auto it = obj.second->vars.find(n);
                     if (it != obj.second->vars.end())
-                        return it->second;
+                        return cache(it->second);
                 }
             }
         }
@@ -1760,10 +1777,10 @@ namespace mxvm {
         if (instr.op1.op.empty()) {
             throw mx::Exception("CALL requires a label operand");
         }
-        auto it = labels.find(instr.op1.op);
-        if (it != labels.end()) {
+        auto it = exec_label_targets.find(instr.op1.op);
+        if (it != exec_label_targets.end()) {
             stack.push(static_cast<int64_t>(pc + 1));
-            pc = it->second.first;
+            pc = it->second;
         } else {
             throw mx::Exception("CALL Label not found: " + instr.op1.op);
         }

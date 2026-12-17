@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <map>
+#include <limits>
 #include <memory>
 #include <set>
 #include <sstream>

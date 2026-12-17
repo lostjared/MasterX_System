@@ -400,6 +400,8 @@ namespace mxvm {
         size_t pc;             ///< program counter
         bool running;          ///< interpreter running flag
         int exitCode = 0;
+        std::unordered_map<std::string, size_t> exec_label_targets;
+        std::unordered_map<std::string, Variable *> exec_variable_cache;
         bool zero_flag = false;    ///< comparison zero flag
         bool less_flag = false;    ///< comparison less-than flag
         bool greater_flag = false; ///< comparison greater-than flag
