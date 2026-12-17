@@ -87,23 +87,38 @@ Notepad, File Browser, and Columns launchers work from the Dashboard with ls-C e
 ## Build on macOS
 
 The macOS desktop uses SDL3, SDL3_ttf, Apple’s system OpenGL framework, and
-libpng. Install the native dependencies with Homebrew, then run the helper from
-the `MasterX_System` directory:
+libpng. Install Xcode Command Line Tools and the native dependencies with
+[Homebrew](https://brew.sh/), then run the helper from the `MasterX_System`
+directory:
 
 ```bash
+xcode-select --install
 brew install cmake ninja sdl3 sdl3_ttf libpng
 bash build-macos.sh
 ./build/macos/MasterX --terminal
 ```
 
-Use `bash build-macos.sh --install` to install into `build/macos-install`, or set
-`MASTERX_INSTALL_PREFIX` and `MASTERX_BUILD_DIR` to choose other locations.
-The default macOS build uses the POSIX shell terminal and does not require
-MXParser. For ls-C scripting, install the SDK dependencies with
-`brew install pkgconf libffi pcre2`, build and install MXLex and MXParser into the
-same prefix with MXParser's `WITH_NATIVE_MODULES=ON`, then run
-`MASTERX_LSC=ON MASTERX_MXPARSER_ROOT=/path/to/sdk bash build-macos.sh`.
-Enable MXParser's `WITH_SDL3_DEMO` to include the SDL graphics module.
+The script configures a Release build with Ninja in `build/macos`. To install
+the result, run `bash build-macos.sh --install`; this installs to
+`build/macos-install` by default. Set `MASTERX_BUILD_DIR` or
+`MASTERX_INSTALL_PREFIX` before running the script to change those locations.
+The default build sets `MASTERX_LSC=OFF`, so it uses the POSIX shell terminal
+and does not require the sibling MXLex or MXParser repositories.
+
+To enable ls-C scripting, install its additional dependencies and build an
+MXParser SDK with native modules enabled. Then point the MasterX build at that
+SDK:
+
+```bash
+brew install pkgconf libffi pcre2
+MASTERX_LSC=ON \
+MASTERX_MXPARSER_ROOT=/path/to/mxparser-install \
+bash build-macos.sh
+```
+
+The SDK must contain an MXLex installation and be built with MXParser's
+`WITH_NATIVE_MODULES=ON`. Enable `WITH_SDL3_DEMO=ON` when building MXParser if
+the ls-C SDL graphics module is needed.
 
 ## Build on Windows
 
