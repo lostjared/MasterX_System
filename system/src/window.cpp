@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include "matrix.hpp"
+#include <algorithm>
 #include <charconv>
 #include <string_view>
 
@@ -56,6 +57,50 @@ void updateTaskbarFullscreen(SDL_Window *window, bool fullscreen) {
 } // namespace
 #endif
 
+void mxApp::drawLoading() {
+  // Draw the startup label without loading a font or image from disk.
+  constexpr unsigned char glyphs[][7] = {
+      {16, 16, 16, 16, 16, 16, 31}, // L
+      { 0,  0, 14, 17, 17, 17, 14}, // o
+      { 0,  0, 14,  1, 15, 17, 15}, // a
+      { 1,  1, 15, 17, 17, 17, 15}, // d
+      { 4,  0, 12,  4,  4,  4, 14}, // i
+      { 0,  0, 22, 25, 17, 17, 17}, // n
+      { 0,  0, 15, 17, 15,  1, 14}, // g
+      { 0,  0,  0,  0,  0,  0,  0}, // space
+      { 0,  0,  0,  0,  0,  0,  4}, // .
+  };
+  constexpr std::string_view label = "Loading ...";
+  constexpr int glyphWidth = 5;
+  constexpr int glyphHeight = 7;
+  constexpr int advance = glyphWidth + 1;
+  constexpr int labelWidth = static_cast<int>(label.size()) * advance - 1;
+  const int scale = std::max(1, std::min({4, width / labelWidth, height / glyphHeight}));
+  const int x = (width - labelWidth * scale) / 2;
+  const int y = (height - glyphHeight * scale) / 2;
+
+  SDL_SetRenderTarget(ren, nullptr);
+  SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+  SDL_RenderClear(ren);
+  SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+  constexpr std::string_view glyphCharacters = "Loading .";
+  for (int i = 0; i < static_cast<int>(label.size()); ++i) {
+    const auto &glyph = glyphs[glyphCharacters.find(label[i])];
+    for (int row = 0; row < glyphHeight; ++row) {
+      for (int col = 0; col < glyphWidth; ++col) {
+        if (glyph[row] & (1 << (glyphWidth - 1 - col))) {
+          const SDL_Rect pixel{x + (i * advance + col) * scale, y + row * scale, scale, scale};
+          SDL_RenderFillRect(ren, &pixel);
+        }
+      }
+    }
+  }
+  if (SDL_GetWindowFlags(win) & SDL_WINDOW_HIDDEN)
+    SDL_ShowWindow(win);
+  SDL_RenderPresent(ren);
+  SDL_PumpEvents();
+}
+
 void mxApp::resize(int w, int h) {
   if (w == width && h == height)
     return;
@@ -109,8 +154,6 @@ bool mxApp::init(const std::string &name, int w, int h,
   term_font = config.itemAtKey("fonts", "term").value;
   matrix_font = config.itemAtKey("fonts", "matrix").value;
 
-  matrix_font_ = loadFont(matrix_font, 14);
-
   mx::system_out << "MasterX System v" << version << " Loading .... \n";
   mx::system_out << "(C) 2026 LostSideDead Software\n";
 
@@ -120,11 +163,12 @@ bool mxApp::init(const std::string &name, int w, int h,
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, profile);
 #ifdef MASTERX_SDL3
-    win = SDL_CreateWindow(name.c_str(), w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+    win = SDL_CreateWindow(name.c_str(), w, h,
+                           SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
 #else
     win = SDL_CreateWindow(
         name.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+        SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
 #endif
     if (!win) {
       mx::system_err << "SDL_CreateWindow Error: " << SDL_GetError() << std::endl;
@@ -154,6 +198,11 @@ bool mxApp::init(const std::string &name, int w, int h,
   if (!ready)
     return false;
 
+  width = w;
+  height = h;
+  ren->setLogicalSize(width, height);
+  drawLoading();
+
   tex = ren->createTarget(w, h);
   if (tex == nullptr) {
     mx::system_err << "GLContext::createTarget failed\n";
@@ -163,9 +212,8 @@ bool mxApp::init(const std::string &name, int w, int h,
     return false;
   }
   init_ = true;
-  width = w;
-  height = h;
 
+  matrix_font_ = loadFont(matrix_font, 14);
   font = loadFont(system_font, 14);
   icon = loadTexture(*this, "images/xicon.bmp");
   SDL_Surface *ico = SDL_LoadBMP(getPath("images/xicon.bmp").c_str());

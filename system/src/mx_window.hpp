@@ -58,6 +58,9 @@ public:
   bool minimized = false;
   bool dragging = false;
 
+protected:
+  void drawWindow(mxApp &app, bool fillClient);
+
 private:
   // Edge-drag resize state (active only when canResize() is true).
   // resizeEdges_ is a bitmask of (1=left, 2=right, 4=top, 8=bottom).

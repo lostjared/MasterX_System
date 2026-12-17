@@ -157,6 +157,10 @@ void DimensionContainer::draw(mxApp &app) {
       mx::createMatrixRainTexture(app.ren, matrix_tex, app.matrix_font_,
                                   textureWidth, textureHeight);
       SDL_SetRenderTarget(app.ren, app.tex);
+      if (matrixOverWallpaper) {
+        SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
+        SDL_SetTextureBlendMode(matrix_tex, SDL_BLENDMODE_ADD);
+      }
       SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);
     } else if (app.wallpaperShadersEnabled && wallpaperShader) {
       const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) * 0.001f;
@@ -433,6 +437,7 @@ Dimension::Dimension(mxApp &app)
   term->setIcon(loadTexture(app, "images/term.png"));
   term->setStartupWindows([this, &app] { createTerminalWindow(app); });
   term->setMatrix(app, matrix_texture, false);
+  term->matrixOverWallpaper = true;
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
   auto *piece_cont = dynamic_cast<DimensionContainer *>(getDimension());
   if (!piece_cont) {

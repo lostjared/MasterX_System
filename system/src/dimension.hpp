@@ -82,6 +82,7 @@ private:
   bool visible = false;
   bool dashboardIconHidden = false;
   bool matrix_on = false;
+  bool matrixOverWallpaper = false;
   SDL_Texture *alternateWallpaper = nullptr;
   unsigned int wallpaperShader = 0;
   Uint64 wallpaperShaderStarted = 0;

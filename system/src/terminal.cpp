@@ -2219,16 +2219,12 @@ void Terminal::draw(mxApp &app) {
   g_activeTerminal = this;
 #endif
 
-  if (!embedded_)
-    Window::draw(app);
-
-  // Even when minimized, keep the shader effect running on the
-  // full wallpaper so the dimension background stays animated.
-  if (isDraw() == false) {
-    if (effectProgram() && dim && !dim->getMatrix())
-      drawEffectBackground(app);
-    return;
+  if (!embedded_) {
+    drawBackgroundOnly(app);
+    drawWindow(app, false);
   }
+  if (!isDraw())
+    return;
 
   const auto pane = contentRect();
   if (pane.w <= 0 || pane.h <= 0)
@@ -2264,26 +2260,10 @@ void Terminal::draw(mxApp &app) {
 #endif
   updatePtySize();
 
-  // The wallpaper effect can cover the desktop, so draw it before clipping the pane.
-  const bool effect = app.wallpaperShadersEnabled && dim && effectProgram() && !dim->getMatrix();
-  const bool matrix = dim && !embedded_ && dim->getMatrix();
+  // Tint the workspace background so terminal text stays readable.
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-  if (effect)
-    drawEffectBackground(app);
-  else if (matrix)
-    SDL_RenderCopy(app.ren, dim->matrix_tex, nullptr, nullptr);
-  if (!embedded_ && (effect || matrix))
-    Window::drawMenubar(app);
-
   SDL_RenderSetClipRect(app.ren, &pane);
-  if (dim && dim->wallpaper && !effect && !matrix) {
-    const int wpW = dim->wallpaper->w;
-    const int wpH = dim->wallpaper->h;
-    const SDL_Rect src{pane.x * wpW / app.width, pane.y * wpH / app.height,
-                       pane.w * wpW / app.width, pane.h * wpH / app.height};
-    SDL_RenderCopy(app.ren, dim->wallpaper, &src, &pane);
-  }
-  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 200);
+  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 128);
   SDL_RenderFillRect(app.ren, &pane);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
 

@@ -136,7 +136,10 @@ bool Window::isPointInside(int xx, int yy) {
 }
 
 void Window::draw(mxApp &app) {
+  drawWindow(app, true);
+}
 
+void Window::drawWindow(mxApp &app, bool fillClient) {
   if (shown == false || (minimized == true && isMinimizing == false))
     return;
 
@@ -192,8 +195,10 @@ void Window::draw(mxApp &app) {
   SDL_Rect rc = {x, y, w, h};
 
   if (isRestoring || isMinimizing) {
-    SDL_SetRenderDrawColor(app.ren, 205, 205, 205, 255);
-    SDL_RenderFillRect(app.ren, &rc);
+    if (fillClient) {
+      SDL_SetRenderDrawColor(app.ren, 205, 205, 205, 255);
+      SDL_RenderFillRect(app.ren, &rc);
+    }
     drawMenubar(app);
     SDL_Rect animClip = {x + 1, y + kTitleBarHeight + 1, w - 2,
                          h - kTitleBarHeight - 2};
@@ -206,16 +211,18 @@ void Window::draw(mxApp &app) {
       SDL_RenderSetClipRect(app.ren, nullptr);
     }
   } else {
-    SDL_SetRenderDrawColor(app.ren, 205, 205, 205, 255);
-    SDL_RenderFillRect(app.ren, &rc);
+    if (fillClient) {
+      SDL_SetRenderDrawColor(app.ren, 205, 205, 205, 255);
+      SDL_RenderFillRect(app.ren, &rc);
 
-    int startGray = 165;
-    int endGray = 205;
-    const int frameRight = x + w - 1;
-    for (int i = 0; i < h; ++i) {
-      int grayValue = startGray + (endGray - startGray) * i / h;
-      SDL_SetRenderDrawColor(app.ren, grayValue, grayValue, grayValue, 255);
-      SDL_RenderDrawLine(app.ren, x, y + i, frameRight, y + i);
+      int startGray = 165;
+      int endGray = 205;
+      const int frameRight = x + w - 1;
+      for (int i = 0; i < h; ++i) {
+        int grayValue = startGray + (endGray - startGray) * i / h;
+        SDL_SetRenderDrawColor(app.ren, grayValue, grayValue, grayValue, 255);
+        SDL_RenderDrawLine(app.ren, x, y + i, frameRight, y + i);
+      }
     }
     drawMenubar(app);
     SDL_Rect clientClip = {x + 1, y + kTitleBarHeight + 1, w - 2,

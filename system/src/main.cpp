@@ -157,21 +157,6 @@ void draw(mx::mxApp &app) {
   SDL_RenderPresent(app.ren);
 }
 
-void draw_loading(mx::mxApp &app) {
-  TTF_Font *fnt = app.loadFont("fonts/Nunito-ExtraBold.ttf", 36);
-  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 255);
-  SDL_RenderClear(app.ren);
-  SDL_SetRenderTarget(app.ren, app.tex);
-  SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 255);
-  SDL_RenderClear(app.ren);
-  SDL_Color col = {255, 255, 255, 255};
-  app.font_printText(fnt, 25, 25, "Loading...", col);
-  SDL_SetRenderTarget(app.ren, nullptr);
-  SDL_RenderCopy(app.ren, app.tex, nullptr, nullptr);
-  SDL_RenderPresent(app.ren);
-  TTF_CloseFont(fnt);
-}
-
 void handleEvent(SDL_Event &e) {
   if (p_app == nullptr)
     return;
@@ -256,17 +241,6 @@ void forceFrameRender() {
 }
 }
 #endif
-
-void init(mx::mxApp &app, bool startTerminal) {
-  if (screens != nullptr) {
-    screens->push_back(startTerminal ? nullptr : std::make_unique<mx::Splash>(app));
-    if (startTerminal)
-      draw_loading(app);
-    else
-      draw(app);
-    screens->push_back(std::make_unique<mx::Dimension>(*p_app));
-  }
-}
 
 #ifdef FOR_WASM
 std::string cur_path = "/assets";
@@ -518,8 +492,11 @@ int main(int argc, char **argv) {
     SDL_GetWindowSize(app.win, &width, &height);
     if (width > 0 && height > 0)
       app.resize(width, height);
+    app.drawLoading();
   }
-  init(app, start_terminal);
+  auto desktop = std::make_unique<mx::Dimension>(app);
+  screens->push_back(start_terminal ? nullptr : std::make_unique<mx::Splash>(app));
+  screens->push_back(std::move(desktop));
   if (start_terminal) {
     setScreen(ID_DIM);
     if (screens != nullptr && static_cast<int>(screens->size()) > ID_DIM) {

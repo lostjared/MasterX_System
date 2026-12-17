@@ -451,29 +451,7 @@ void TerminalTabs::draw(mxApp &app) {
     }
   }
 
-  // Window chrome (title bar + frame). Window::draw also runs
-  // minimize/restore animations.
-  Window::draw(app);
-  if (!isDraw()) {
-    // Still pump the shader effect on the wallpaper even when minimized
-    // so the dimension background remains animated.
-    if (Terminal *t = activeTab()) {
-      if (!t->dim)
-        t->dim = this->dim;
-      SDL_RenderSetClipRect(app.ren, nullptr);
-      t->drawBackgroundOnly(app);
-    }
-    return;
-  }
-
-  // Always re-sync the active tab's rect; the parent window may
-  // have moved or been resized this frame.
-  layoutActiveTab();
-
-  // Propagate parent state (dim/systemBar/wallpaper) to every tab.
-  // The first tab is created during our own constructor when the
-  // parent has not yet been added to a DimensionContainer, so dim
-  // is still nullptr at that point — fix that up lazily here.
+  // The first tab is constructed before this window is attached to a dimension.
   for (auto &t : tabs_) {
     if (!t->dim)
       t->dim = this->dim;
@@ -481,11 +459,18 @@ void TerminalTabs::draw(mxApp &app) {
       t->systemBar = this->systemBar;
   }
 
-  // Redraw the chrome over the terminal's wallpaper effect.
-  if (Terminal *t = activeTab())
+  Terminal *t = activeTab();
+  if (t)
+    t->drawBackgroundOnly(app);
+
+  drawWindow(app, false);
+  if (!isDraw())
+    return;
+
+  layoutActiveTab();
+  if (t)
     t->draw(app);
 
-  Window::drawMenubar(app);
   drawTabBar(app);
 }
 

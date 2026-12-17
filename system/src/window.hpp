@@ -36,6 +36,7 @@ struct mxApp {
   ~mxApp();
   bool init(const std::string &name, int w, int h,
             bool use_config_resolution = false);
+  void drawLoading();
   void release();
   int width = 0, height = 0;
   TTF_Font *font = 0;
