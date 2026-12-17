@@ -23,13 +23,14 @@ MX_MessageBox::MX_MessageBox(mxApp &app) : Window(app), app_(app) {
   removeAtClose(true);
 }
 
-void MX_MessageBox::open(mxApp &app, DimensionContainer &workspace,
-                         const std::string &title, const std::string &text,
-                         EventCallbackMsg callback, bool hasCancel) {
+MX_MessageBox *MX_MessageBox::open(mxApp &app, DimensionContainer &workspace,
+                                   const std::string &title, const std::string &text,
+                                   EventCallbackMsg callback, Buttons buttons, int cancelResult) {
   auto dialog = std::make_unique<MX_MessageBox>(app);
   auto *window = dialog.get();
   window->text_ = text;
   window->callback_ = std::move(callback);
+  window->cancelResult_ = cancelResult;
   window->create(&workspace, title, 0, 0, 400, 175);
   window->setSystemBar(workspace.system_bar);
 
@@ -42,16 +43,23 @@ void MX_MessageBox::open(mxApp &app, DimensionContainer &workspace,
       return true;
     });
     window->children.push_back(std::move(button));
-    return control;
+    window->choices_[window->choiceCount_++] = {control, label};
   };
-  window->ok_ = addButton("OK", 1);
-  if (hasCancel)
-    window->cancel_ = addButton("Cancel", 2);
+  if (buttons == Buttons::yesNoCancel) {
+    addButton("Yes", 1);
+    addButton("No", 0);
+    addButton("Cancel", -1);
+  } else {
+    addButton("OK", 1);
+    if (buttons == Buttons::okCancel)
+      addButton("Cancel", 2);
+  }
   window->layout(app.width, app.height);
   window->show(true);
   workspace.objects.push_back(std::move(dialog));
   workspace.events.addWindow(window);
   workspace.events.setFocus(window);
+  return window;
 }
 
 void MX_MessageBox::layout(int width, int height) {
@@ -79,21 +87,26 @@ void MX_MessageBox::layout(int width, int height) {
            top + padding + (availableHeight - frameHeight) / 2,
            frameWidth, frameHeight});
 
-  const int gap = cancel_ ? buttonGap : 0;
-  const int buttonLimit = std::max(1, (frameWidth - 2 * padding - gap) / (cancel_ ? 2 : 1));
-  const int okWidth = std::min(buttonWidth(app_.font, "OK"), buttonLimit);
-  const int cancelWidth = cancel_ ? std::min(buttonWidth(app_.font, "Cancel"), buttonLimit) : 0;
-  const int left = (frameWidth - okWidth - cancelWidth - gap) / 2;
+  const int gaps = (choiceCount_ - 1) * buttonGap;
+  const int buttonLimit = std::max(1, (frameWidth - 2 * padding - gaps) / choiceCount_);
+  std::array<int, 3> widths{};
+  int totalWidth = gaps;
+  for (int i = 0; i < choiceCount_; ++i) {
+    widths[i] = std::min(buttonWidth(app_.font, choices_[i].label), buttonLimit);
+    totalWidth += widths[i];
+  }
+  int left = (frameWidth - totalWidth) / 2;
   const int y = frameHeight - padding - buttonHeight_;
-  ok_->setGeometry(left, y, okWidth, buttonHeight_);
-  if (cancel_)
-    cancel_->setGeometry(left + okWidth + gap, y, cancelWidth, buttonHeight_);
+  for (int i = 0; i < choiceCount_; ++i) {
+    choices_[i].button->setGeometry(left, y, widths[i], buttonHeight_);
+    left += widths[i] + buttonGap;
+  }
   scroll_ = std::min(scroll_, maxScroll());
 }
 
 void MX_MessageBox::screenResize(int width, int height) {
   Window::screenResize(width, height);
-  if (ok_)
+  if (choiceCount_)
     layout(width, height);
 }
 
@@ -128,7 +141,7 @@ bool MX_MessageBox::event(mxApp &app, SDL_Event &event) {
     if (event.type == SDL_KEYDOWN) {
       const auto key = mx::eventKey(event);
       if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_ESCAPE) {
-        dismiss(key == SDLK_ESCAPE ? 2 : 1);
+        dismiss(key == SDLK_ESCAPE ? cancelResult_ : 1);
         return true;
       }
     }
@@ -143,6 +156,11 @@ bool MX_MessageBox::event(mxApp &app, SDL_Event &event) {
   return Window::event(app, event);
 }
 
+bool MX_MessageBox::interceptClose() {
+  dismiss(cancelResult_);
+  return true;
+}
+
 void MX_MessageBox::dismiss(int button) {
   auto callback = callback_;
   if (callback)
@@ -153,13 +171,20 @@ void MX_MessageBox::dismiss(int button) {
 void MX_MessageBox::OkMX_MessageBox(mxApp &app, DimensionContainer *dim,
                                     const std::string &title, const std::string &text) {
   if (dim)
-    open(app, *dim, title, text, {}, false);
+    open(app, *dim, title, text, {}, Buttons::ok, 2);
 }
 
 void MX_MessageBox::OkCancelMX_MessageBox(mxApp &app, DimensionContainer *dim,
                                           const std::string &title, const std::string &text,
                                           EventCallbackMsg callback) {
   if (dim)
-    open(app, *dim, title, text, std::move(callback), true);
+    open(app, *dim, title, text, std::move(callback), Buttons::okCancel, 2);
+}
+
+MX_MessageBox *MX_MessageBox::Prompt(mxApp &app, DimensionContainer &workspace,
+                                    const std::string &title, const std::string &text,
+                                    bool confirm, EventCallbackMsg callback) {
+  return open(app, workspace, title, text, std::move(callback),
+              confirm ? Buttons::yesNoCancel : Buttons::ok, -1);
 }
 } // namespace mx

@@ -46,6 +46,5 @@ std::string pickTextFile(mxApp &app, bool save, const std::filesystem::path &ini
 #else
 std::future<std::string> pickTextFile(mxApp &app, bool save, const std::filesystem::path &initial);
 #endif
-int showTextDialog(mxApp &app, bool confirm, const std::string &title, const std::string &message);
 
 } // namespace mx

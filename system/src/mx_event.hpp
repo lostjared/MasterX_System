@@ -16,6 +16,7 @@ public:
   void setFocus(Window *window);
   void clearFocus();
   Window *currentWindow();
+  Window *modalWindow() const;
   void addWindow(Window *window);
   void removeWindow(Window *window);
   std::vector<Window *> window_stack;

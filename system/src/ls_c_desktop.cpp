@@ -2,6 +2,7 @@
 #include "dimension.hpp"
 #include "loadpng.hpp"
 #include "ls_c_text_view.hpp"
+#include "messagebox.hpp"
 #include "mx_chrome.hpp"
 #include "mx_controls.hpp"
 #include "mx_item_views.hpp"
@@ -822,6 +823,13 @@ void LsCDesktop::process(mxApp &app, Dimension &desktop) {
     if (!command.run->interrupted)
       command.action(app, desktop);
 
+  for (const auto &run : runs) {
+    if (run->interrupted && run->cancelMessage) {
+      auto closeMessage = std::exchange(run->cancelMessage, {});
+      closeMessage();
+    }
+  }
+
   desktop.closeEmptyDimensions();
   std::erase_if(runs, [&](const auto &run) {
     if (!run->finished)
@@ -849,6 +857,45 @@ int LsCDesktop::submit(Command command, const std::shared_ptr<Run> &run) {
       return result.get();
   }
   throw std::runtime_error("MasterX desktop operation interrupted");
+}
+
+std::future<int> LsCDesktop::openMessage(mxApp &app, Dimension &desktop,
+                                        const std::shared_ptr<Run> &run,
+                                        const std::string &title, const std::string &message,
+                                        bool confirm) {
+  auto *workspace = desktop.currentWorkspace();
+  if (!workspace)
+    return {};
+  auto result = std::make_shared<std::promise<int>>();
+  auto answer = result->get_future();
+  auto *dialog = MX_MessageBox::Prompt(app, *workspace, title, message, confirm,
+      [result](mxApp &, Window *, int button) {
+        result->set_value(button);
+        return true;
+      });
+  // The dialog owns the promise. Its expiration guards the window pointer.
+  run->cancelMessage = [dialog, lifetime = std::weak_ptr(result)] {
+    if (!lifetime.expired())
+      dialog->destroyWindow();
+  };
+  return answer;
+}
+
+int LsCDesktop::waitForMessage(std::future<int> &answer, const std::shared_ptr<Run> &run) {
+  if (!answer.valid())
+    return -1;
+  while (!run->interrupted) {
+    if (answer.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready)
+      continue;
+    try {
+      return answer.get();
+    } catch (const std::future_error &error) {
+      if (error.code() != std::make_error_code(std::future_errc::broken_promise))
+        throw;
+      return -1;
+    }
+  }
+  throw std::runtime_error("MasterX message dialog interrupted");
 }
 
 void LsCDesktop::post(Command command, const std::shared_ptr<Run> &run) {
@@ -1415,11 +1462,21 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
 #endif
       }));
   interpreter.submit("int mx_dialog_file(int save, const char *initial, char *path, int capacity);");
-  bindCommand("mx_dialog_message", "const char *title, const char *message, int confirm",
-      +[](LsCDesktop &, mxApp &app, Dimension &, std::string title,
-          std::string message, int confirm) {
-        return showTextDialog(app, confirm != 0, title, message);
-      });
+  interpreter.register_function("mx_dialog_message", NativeCallback(
+      [this, currentRun](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const auto title = args.at(0).string();
+        const auto message = args.at(1).string();
+        const bool confirm = args.at(2).as<int>() != 0;
+        const auto run = currentRun();
+        const auto answer = std::make_shared<std::future<int>>();
+        submit(Command([answer, run, title, message, confirm](mxApp &app, Dimension &desktop) {
+          *answer = openMessage(app, desktop, run, title, message, confirm);
+          return 0;
+        }), run);
+        // The script waits on its worker thread while the desktop processes input.
+        return static_cast<int64_t>(waitForMessage(*answer, run));
+      }));
+  interpreter.submit("int mx_dialog_message(const char *title, const char *message, int confirm);");
   bindCommand("mx_window_next_key", "int window",
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
         auto *window = findWindow(desktop, id);
@@ -1730,8 +1787,10 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       [this, currentRun, directory = workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
         const int id = args.at(0).as<int>(), control = args.at(1).as<int>();
         auto source = loadGLSLSource(scriptPath(directory, args.at(2).string()));
-        return static_cast<int64_t>(submit(Command(
-            [id, control, source = std::move(source)](mxApp &app, Dimension &desktop) {
+        const auto run = currentRun();
+        const auto answer = std::make_shared<std::future<int>>();
+        const int status = submit(Command(
+            [id, control, source = std::move(source), answer, run](mxApp &app, Dimension &desktop) {
               auto *window = findWindow(desktop, id);
               if (!window)
                 return 0;
@@ -1743,9 +1802,12 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                 diagnostic = "Could not read the shader source.";
               else if (view->setFragment(app, source, diagnostic))
                 return 1;
-              SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Shader", diagnostic.c_str(), app.win);
+              *answer = openMessage(app, desktop, run, "Shader", diagnostic, false);
               return 0;
-            }), currentRun()));
+            }), run);
+        if (answer->valid())
+          waitForMessage(*answer, run);
+        return static_cast<int64_t>(status);
       }));
   interpreter.submit("int mx_shaderview_set_fragment(int window, int view, const char *filename);");
   interpreter.register_function("mx_shaderview_set_image", NativeCallback(
@@ -1754,8 +1816,10 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         const auto path = scriptPath(directory, args.at(2).string()).u8string();
         const std::string filename(path.begin(), path.end());
         std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(LoadPNG(filename.c_str()), SDL_FreeSurface);
-        return static_cast<int64_t>(submit(Command(
-            [id, control, image = std::move(image)](mxApp &app, Dimension &desktop) {
+        const auto run = currentRun();
+        const auto answer = std::make_shared<std::future<int>>();
+        const int status = submit(Command(
+            [id, control, image = std::move(image), answer, run](mxApp &app, Dimension &desktop) {
               auto *window = findWindow(desktop, id);
               if (!window)
                 return 0;
@@ -1764,9 +1828,12 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
                 throw std::runtime_error("MasterX control is not a ShaderView");
               if (image && view->setImage(app, *image))
                 return 1;
-              SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Shader", "Could not load the PNG image.", app.win);
+              *answer = openMessage(app, desktop, run, "Shader", "Could not load the PNG image.", false);
               return 0;
-            }), currentRun()));
+            }), run);
+        if (answer->valid())
+          waitForMessage(*answer, run);
+        return static_cast<int64_t>(status);
       }));
   interpreter.submit("int mx_shaderview_set_image(int window, int view, const char *filename);");
   interpreter.register_function("mx_shaderview_save_png", NativeCallback(

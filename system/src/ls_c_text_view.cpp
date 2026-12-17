@@ -192,26 +192,4 @@ std::future<std::string> pickTextFile(mxApp &app, bool save, const std::filesyst
 }
 #endif
 
-int showTextDialog(mxApp &app, bool confirm, const std::string &title, const std::string &message) {
-#ifdef _WIN32
-  const auto wideTitle = std::filesystem::path(std::u8string(title.begin(), title.end())).native();
-  const auto wideMessage = std::filesystem::path(std::u8string(message.begin(), message.end())).native();
-  const auto flags = confirm ? MB_YESNOCANCEL | MB_ICONQUESTION : MB_OK | MB_ICONINFORMATION;
-  const int result = MessageBoxW(hostWindow(app.win), wideMessage.c_str(), wideTitle.c_str(), flags);
-  if (result == IDYES || result == IDOK)
-    return 1;
-  return result == IDNO ? 0 : -1;
-#else
-  const SDL_MessageBoxButtonData choices[] = {
-      {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, confirm ? "Yes" : "OK"},
-      {0, 0, "No"}, {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, -1, "Cancel"}};
-  const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, app.win, title.c_str(),
-      message.c_str(), confirm ? 3 : 1, choices, nullptr};
-  int result = -1;
-  if (!SDL_ShowMessageBox(&dialog, &result))
-    throw std::runtime_error(std::string("Could not open the message dialog: ") + SDL_GetError());
-  return result;
-#endif
-}
-
 } // namespace mx

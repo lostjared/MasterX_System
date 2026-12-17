@@ -6,6 +6,12 @@
 namespace mx {
 
 bool EventHandler::pumpEvent(SDL_Event &e) {
+  // Modal dialogs own input within their workspace. The SystemBar still
+  // handles switching dimensions before events reach this handler.
+  if (auto *window = modalWindow()) {
+    window->event(app_, e);
+    return true;
+  }
   Window *chk = nullptr;
   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
     const int x = static_cast<int>(e.button.x);
@@ -60,13 +66,17 @@ bool EventHandler::allHidden() const {
 }
 
 void EventHandler::sendDrawMessage() {
-  for (auto &window : window_stack) {
-    if (window != nullptr)
+  auto *dialog = modalWindow();
+  for (auto *window : window_stack) {
+    if (window && window != dialog)
       window->draw(app_);
   }
-  if (!window_stack.empty() && !allHidden() &&
-      window_stack[cur_focus] != nullptr)
+  if (dialog) {
+    dialog->draw(app_);
+    dialog->menu.draw(app_);
+  } else if (!window_stack.empty() && !allHidden() && window_stack[cur_focus]) {
     window_stack[cur_focus]->menu.draw(app_);
+  }
 }
 
 Window *EventHandler::checkWindowClick(int x, int y) {
@@ -97,6 +107,14 @@ void EventHandler::clearFocus() {
   if (window_stack.empty()) {
     cur_focus = 0;
   }
+}
+
+Window *EventHandler::modalWindow() const {
+  for (auto it = window_stack.rbegin(); it != window_stack.rend(); ++it) {
+    if ((*it)->isModal() && (*it)->isDraw())
+      return *it;
+  }
+  return nullptr;
 }
 
 Window *EventHandler::currentWindow() {

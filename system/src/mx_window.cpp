@@ -260,8 +260,10 @@ void Window::drawMenubar(mxApp &app) {
   // Windows-style title bar buttons: wide flat rectangles that span
   // the full titlebar height, with a crisp icon always visible.
   // Close=rightmost, Maximize=middle, Minimize=left of those.
-  const bool allowMaximizeButton = canResize();
-  const int btnW = std::min(46, (w - 2) / (allowMaximizeButton ? 3 : 2));
+  const bool allowMinimizeButton = !isModal();
+  const bool allowMaximizeButton = canResize() && !isModal();
+  const int buttonCount = 1 + allowMinimizeButton + allowMaximizeButton;
+  const int btnW = std::min(46, (w - 2) / buttonCount);
   const int btnH = kTitleBarHeight - 1;
   const int btnY = y + 1;
   const int closeBtnX = frameRight - btnW;
@@ -270,7 +272,7 @@ void Window::drawMenubar(mxApp &app) {
       allowMaximizeButton ? maximizeBtnX - btnW : closeBtnX - btnW;
 
   // Store hit rects (full height so click targets match visual).
-  minimizeButton = {minimizeBtnX, btnY, btnW, btnH};
+  minimizeButton = allowMinimizeButton ? SDL_Rect{minimizeBtnX, btnY, btnW, btnH} : SDL_Rect{};
   maximizeButton = allowMaximizeButton ? SDL_Rect{maximizeBtnX, btnY, btnW, btnH}
                                        : SDL_Rect{0, 0, 0, 0};
   closeButton = {closeBtnX, btnY, btnW, btnH};
@@ -287,7 +289,8 @@ void Window::drawMenubar(mxApp &app) {
     }
   };
 
-  drawWinBtn(minimizeButton, minimizeHovered, false);
+  if (allowMinimizeButton)
+    drawWinBtn(minimizeButton, minimizeHovered, false);
   if (allowMaximizeButton)
     drawWinBtn(maximizeButton, maximizeHovered, false);
   drawWinBtn(closeButton, closeHovered, true);
@@ -298,7 +301,7 @@ void Window::drawMenubar(mxApp &app) {
   const SDL_Color iconColDim = {200, 200, 200, 255};
 
   // ── Minimize: single horizontal bar near the bottom of the icon area ──
-  {
+  if (allowMinimizeButton) {
     const int cx = minimizeButton.x + minimizeButton.w / 2;
     const int cy = minimizeButton.y + minimizeButton.h / 2;
     const SDL_Color &c = minimizeHovered ? iconCol : iconColDim;
@@ -358,7 +361,7 @@ void Window::drawMenubar(mxApp &app) {
   }
 
   const int textX = x + 25;
-  const int available = minimizeButton.x - textX - 4;
+  const int available = (allowMinimizeButton ? minimizeButton.x : closeButton.x) - textX - 4;
   if (available > 0) {
     if (auto *surface = mx::blendedText(app.font, title.c_str(), {255, 255, 255, 255})) {
       if (auto *texture = SDL_CreateTextureFromSurface(app.ren, surface)) {

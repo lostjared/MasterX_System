@@ -490,12 +490,8 @@ int main(int argc, char **argv) {
   screens = &screen_obj;
   if (!app.init("MasterX System", window_width, window_height,
                 !resolution_override)) {
-#ifdef _WIN32
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MasterX System",
-                             "Could not start the renderer. MasterX requires "
-                             "a graphics driver with OpenGL 3.0 support. "
-                             "See error.log.txt for details.", nullptr);
-#endif
+    mx::system_err << "Could not start the renderer. MasterX requires a graphics driver "
+                      "with OpenGL 3.0 support. See error.log.txt for details.\n";
     mx::system_err.flush();
     mx::system_out.flush();
     return EXIT_FAILURE;

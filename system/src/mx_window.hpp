@@ -26,6 +26,7 @@ public:
   virtual void stateChanged(bool min, bool max, bool close) {}
   virtual void activate() {}
   virtual bool interceptClose() { return false; }
+  virtual bool isModal() const { return false; }
   virtual void screenResize(int w, int h);
   void create(DimensionContainer *dim, const std::string &name, const int x,
               const int y, const int w, const int h);

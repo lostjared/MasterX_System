@@ -409,9 +409,10 @@ On selection it returns 1 and writes the full UTF-8 path to `path`. On cancel
 it returns 0 and writes an empty string. Supply the output array's size as
 `capacity`. The Save As dialog confirms replacement of existing files.
 
-`mx_dialog_message` displays an informational message when `confirm` is 0.
-With `confirm` set to 1, it returns 1 for Yes, 0 for No, and -1 for Cancel.
-The dialogs are modal to MasterX.
+`mx_dialog_message` opens inside the current MasterX dimension and waits for
+an answer while the desktop stays responsive. With `confirm` set to 0, OK returns
+1. With `confirm` set to 1, Yes returns 1 and No returns 0. Cancel, Escape, or
+closing the dialog returns -1. The message box is modal within its dimension.
 
 ## Canvases
 

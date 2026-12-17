@@ -37,6 +37,7 @@ public:
     int previousDimension = 0;
     std::vector<int> dimensions;
     std::function<void()> interruptTerminal;
+    std::function<void()> cancelMessage;
     std::thread worker;
     std::string error;
     std::mutex waitMutex;
@@ -79,6 +80,9 @@ private:
     std::shared_ptr<Run> run;
   };
   int submit(Command command, const std::shared_ptr<Run> &run);
+  static std::future<int> openMessage(mxApp &app, Dimension &desktop, const std::shared_ptr<Run> &run,
+                                      const std::string &title, const std::string &message, bool confirm);
+  static int waitForMessage(std::future<int> &answer, const std::shared_ptr<Run> &run);
   void post(Command command, const std::shared_ptr<Run> &run);
   int createScriptWindow(mxApp &app, Dimension &desktop, int id,
                          const std::string &title, int x, int y, int width, int height,

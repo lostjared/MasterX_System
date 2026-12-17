@@ -301,7 +301,7 @@ Dimension::Dimension(mxApp &app)
             wallpaperSelection.emplace(pickTextFile(app, false, desktopInstallRoot()));
 #endif
         } catch (const std::exception &error) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Set Wallpaper", error.what(), app.win);
+          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Set Wallpaper", error.what());
         }
         return true;
       }));
@@ -310,7 +310,7 @@ Dimension::Dimension(mxApp &app)
         try {
           setDashboardWallpaper(app, "images/desktop.png");
         } catch (const std::exception &error) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Restore Wallpaper", error.what(), app.win);
+          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Restore Wallpaper", error.what());
         }
         return true;
       }));
@@ -326,7 +326,7 @@ Dimension::Dimension(mxApp &app)
             else
               app.wallpaperShadersEnabled = enabled;
           } catch (const std::exception &error) {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, label, error.what(), app.win);
+            MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), label, error.what());
           }
           return true;
         }));
@@ -342,7 +342,7 @@ Dimension::Dimension(mxApp &app)
     const auto value = std::to_string(percent);
     Menu::addItem(fontSizeMenu.children, -1, create_menu_item(value + "%",
         [this, value](mxApp &app, Window *, SDL_Event &) {
-          auto *workspace = static_cast<DimensionContainer *>(getDimension(getCurrentDimension()));
+          auto *workspace = currentWorkspace();
           try {
             app.config.saveDesktopSetting("font_scale", value);
             const auto message = "Saved " + value + "% text size. Restart MasterX to apply it.";
@@ -947,6 +947,10 @@ int Dimension::getCurrentDimension() const {
   return system_bar->getCurrentDimension();
 }
 
+DimensionContainer *Dimension::currentWorkspace() {
+  return static_cast<DimensionContainer *>(getDimension(getCurrentDimension()));
+}
+
 void Dimension::closeEmptyDimensions() {
   // Process background dimensions first so the active one cannot return to
   // a dimension whose last window also closed in this batch.
@@ -1125,7 +1129,7 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
 #endif
   } catch (const std::exception &error) {
     system_err << application.name << ": " << error.what() << '\n';
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, application.name.c_str(), error.what(), app.win);
+    MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), application.name, error.what());
   }
 }
 #endif
@@ -1301,7 +1305,7 @@ void Dimension::draw(mxApp &app) {
     try {
       setDashboardWallpaper(app, selection.get());
     } catch (const std::exception &error) {
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Set Wallpaper", error.what(), app.win);
+      MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Set Wallpaper", error.what());
     }
   }
 #endif

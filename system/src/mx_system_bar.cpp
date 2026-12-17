@@ -479,8 +479,12 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
   if (button != layout.buttons.end()) {
     const int index = button->dimension;
     if (SDL_PointInRect(&pointer, &button->close)) {
-#ifdef MASTERX_LSC
       auto *dimension = static_cast<DimensionContainer *>((*dimensions)[index].get());
+      if (auto *dialog = dimension->events.modalWindow()) {
+        dialog->requestClose();
+        return true;
+      }
+#ifdef MASTERX_LSC
       if (app.scriptDesktop.closeRunningDimension(*dimension, index))
         return true;
 #endif

@@ -106,6 +106,7 @@ public:
                                       SDL_Texture *icon);
   void setCurrentDimension(int dim);
   int getCurrentDimension() const;
+  DimensionContainer *currentWorkspace();
   void removeScriptDimension(int index, int previous);
   void closeEmptyDimensions();
 #ifdef MASTERX_LSC
