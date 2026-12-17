@@ -1192,9 +1192,11 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   std::string titleText =
       " MX Editor   File: " + tname + (isModified() ? "  [Modified]" : "") +
       (highlightC ? "  [C syntax]" : "");
-  renderLine(app, titleText, area.x + margin + charW * 25, area.y + 2);
   // Keep the classic edit.exe keyboard menu visible in the terminal editor.
-  renderLine(app, "File   Edit   Search   Help", area.x + margin, area.y + 2);
+  constexpr std::string_view menuLabels = "File   Edit   Search   Help";
+  renderLine(app, menuLabels.data(), area.x + margin, area.y + 2);
+  const int titleX = area.x + margin + cells(menuLabels) * charW + charW * 2;
+  renderLine(app, titleText, titleX, area.y + 2);
 
   // Help bar at bottom: nano-style hints.
   SDL_Rect help = {area.x, area.y + area.h - helpH, area.w, helpH};
