@@ -53,6 +53,21 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
         originals[dst] = src.resolve()
 
     add(build / "masterx/MasterX", macos / "MasterX")
+    # Preserve the layout used by MXVM for module libraries and declarations.
+    vm_install = build / "mxvm-install"
+    vm_bundle = resources / "mxvm"
+    for tool in ("mxvmc", "mxx", "mxvm-html"):
+        add(vm_install / "bin" / tool, vm_bundle / "bin" / tool)
+    copy_tree(vm_install / "include/mxvm", vm_bundle / "include/mxvm")
+    for module_file in (vm_install / "lib/modules").rglob("*"):
+        if not module_file.is_file():
+            continue
+        destination = vm_bundle / "lib/modules" / module_file.relative_to(vm_install / "lib/modules")
+        if module_file.suffix == ".dylib":
+            add(module_file, destination)
+        else:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(module_file, destination)
     for pattern in ("libcstd.dylib", "libls-graphics.dylib", "libls-mxvk.dylib"):
         candidates = list((sdk / "lib").rglob(pattern))
         if not candidates:
@@ -92,6 +107,15 @@ int main(int argc, char **argv) {
         snprintf(exe, sizeof(exe), "%s/MasterX", dir) >= sizeof(exe)) return 1;
     setenv("VK_DRIVER_FILES", manifest, 1);
     setenv("VK_ICD_FILENAMES", manifest, 1);
+    char vm_bin[PATH_MAX];
+    if (snprintf(vm_bin, sizeof(vm_bin), "%s/../Resources/mxvm/bin", dir) >= sizeof(vm_bin)) return 1;
+    const char *old_path = getenv("PATH");
+    size_t path_size = strlen(vm_bin) + (old_path ? strlen(old_path) : 0) + 2;
+    char *new_path = malloc(path_size);
+    if (!new_path) return 1;
+    snprintf(new_path, path_size, "%s:%s", vm_bin, old_path ? old_path : "/usr/bin:/bin");
+    if (setenv("PATH", new_path, 1) != 0) return 1;
+    free(new_path);
     argv[0] = exe;
     execv(exe, argv);
     perror("execv MasterX");
@@ -118,7 +142,7 @@ int main(int argc, char **argv) {
             commands = run("otool", "-l", source)
             paths = re.findall(r"cmd LC_RPATH\s+cmdsize \d+\s+path (.*?) \(offset", commands)
             options = [Path(p.replace("@loader_path", str(source.parent)).replace("@executable_path", str(build / "masterx"))) / tail for p in paths]
-            options += [source.parent / tail, sdk / "lib" / tail, Path("/opt/homebrew/lib") / tail]
+            options += [source.parent / tail, vm_install / "lib" / tail, sdk / "lib" / tail, Path("/opt/homebrew/lib") / tail]
         else:
             options = [Path(name)]
         for option in options:
