@@ -56,6 +56,7 @@ public:
   bool hasDashboardIcon() const { return !dashboardIconHidden; }
   void replaceWallpaper(SDL_Texture *texture);
   void setRandomWallpaper(mxApp &app);
+  void randomizeWallpaper(mxApp &app);
   void swapWallpaper() noexcept;
   void setWallpaperShader(unsigned int program);
   void destroyWindow(Window *win);
@@ -136,6 +137,7 @@ private:
   Menu dashboardMenu;
   SDL_Texture *matrix_texture = nullptr;
   void setRandomWallpapers(mxApp &app, bool enabled);
+  void randomizeWallpapers(mxApp &app);
   DimensionContainer *welcome, *dash;
   DimensionContainer *about;
   DimensionContainer *term, *asteroid, *tetris;

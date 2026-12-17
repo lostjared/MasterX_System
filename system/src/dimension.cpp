@@ -206,6 +206,12 @@ void DimensionContainer::setRandomWallpaper(mxApp &app) {
     swapWallpaper();
 }
 
+void DimensionContainer::randomizeWallpaper(mxApp &app) {
+  auto *next = loadTexture(app, "default");
+  SDL_DestroyTexture(std::exchange(alternateWallpaper, wallpaper));
+  wallpaper = next;
+}
+
 void DimensionContainer::swapWallpaper() noexcept {
   if (alternateWallpaper)
     std::swap(wallpaper, alternateWallpaper);
@@ -298,6 +304,7 @@ Dimension::Dimension(mxApp &app)
   SDL_SetRenderTarget(app.ren, app.tex);
   dash->setMatrix(app, matrix_texture, false);
   const auto settings = dashboardMenu.addHeader(create_header("Settings"));
+  const auto wallpaperMenuIndex = dashboardMenu.menu[settings].items.size();
   auto wallpaperMenu = create_menu_item("Set Wallpaper", nullptr);
 #ifdef MASTERX_LSC
   Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Set Wallpaper",
@@ -324,42 +331,56 @@ Dimension::Dimension(mxApp &app)
         return true;
       }));
 #endif
-  const auto addWallpaperToggle = [&](const char *label, bool random, bool enabled) {
-    Menu::addItem(wallpaperMenu.children, -1, create_menu_item(label,
-        [this, label, random, enabled](mxApp &app, Window *, SDL_Event &) {
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Randomize",
+      [this](mxApp &app, Window *, SDL_Event &) {
+        randomizeWallpapers(app);
+        return true;
+      }));
+  const auto addWallpaperToggle = [&](const char *enableLabel, const char *disableLabel,
+                                      bool random, bool enabled) {
+    const auto itemIndex = static_cast<int>(wallpaperMenu.children.size());
+    Menu::addItem(wallpaperMenu.children, -1,
+      create_menu_item(enabled ? disableLabel : enableLabel,
+        [this, enableLabel, disableLabel, random, itemIndex, settings, wallpaperMenuIndex](mxApp &app, Window *, SDL_Event &) {
           try {
+            const bool enabled = random ? !app.randomWallpapersEnabled
+                                        : !app.wallpaperShadersEnabled;
             app.config.saveDesktopSetting(random ? "random_wallpapers" : "wallpaper_shaders",
                                           enabled ? "on" : "off");
             if (random)
               setRandomWallpapers(app, enabled);
             else
               app.wallpaperShadersEnabled = enabled;
+            dashboardMenu.menu.at(settings).items.at(wallpaperMenuIndex).children.at(itemIndex).text =
+                enabled ? disableLabel : enableLabel;
           } catch (const std::exception &error) {
-            MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), label, error.what());
+            MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), enableLabel, error.what());
           }
           return true;
         }));
   };
-  addWallpaperToggle("Disable Shaders", false, false);
-  addWallpaperToggle("Enable Shaders", false, true);
-  addWallpaperToggle("Disable Random Wallpapers", true, false);
-  addWallpaperToggle("Enable Random Wallpapers", true, true);
-  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Enable Auto",
-      [this](mxApp &app, Window *, SDL_Event &) {
+  addWallpaperToggle("Enable Shaders", "Disable Shaders", false,
+                     app.wallpaperShadersEnabled);
+  addWallpaperToggle("Enable Random Wallpapers", "Disable Random Wallpapers", true,
+                     app.randomWallpapersEnabled);
+
+  const auto autoEnabled = app.config.valueOr("desktop", "shader", "default") == "auto";
+  const auto autoItemIndex = static_cast<int>(wallpaperMenu.children.size());
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item(
+      autoEnabled ? "Disable Auto" : "Enable Auto",
+      [this, autoItemIndex, settings, wallpaperMenuIndex](mxApp &app, Window *, SDL_Event &) {
         try {
-          app.config.saveDesktopSetting("shader", "auto");
-          app.config.saveDesktopSetting("wallpaper", "default");
+          const bool enabled = app.config.valueOr("desktop", "shader", "default") != "auto";
+          if (enabled) {
+            app.config.saveDesktopSetting("shader", "auto");
+            app.config.saveDesktopSetting("wallpaper", "default");
+          } else {
+            app.config.saveDesktopSetting("shader", "default");
+          }
+          dashboardMenu.menu.at(settings).items.at(wallpaperMenuIndex).children.at(autoItemIndex).text =
+              enabled ? "Disable Auto" : "Enable Auto";
         } catch (const std::exception &error) {
-          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Enable Auto", error.what());
-        }
-        return true;
-      }));
-  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Disable Auto",
-      [this](mxApp &app, Window *, SDL_Event &) {
-        try {
-          app.config.saveDesktopSetting("shader", "default");
-        } catch (const std::exception &error) {
-          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Disable Auto", error.what());
+          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Auto", error.what());
         }
         return true;
       }));
@@ -411,7 +432,13 @@ Dimension::Dimension(mxApp &app)
                 app, dash, "Cannot set Resolution",
                 "Cannot set Resolution while in fullscreen or Matrix mode");
           } else {
-            SDL_SetWindowSize(app.win, width, height);
+            try {
+              app.config.saveDesktopSetting("resolution",
+                                            std::to_string(width) + "x" + std::to_string(height));
+              SDL_SetWindowSize(app.win, width, height);
+            } catch (const std::exception &error) {
+              MX_MessageBox::OkMX_MessageBox(app, dash, "Set Resolution", error.what());
+            }
           }
           return true;
         }));
@@ -1042,6 +1069,15 @@ void Dimension::setRandomWallpapers(mxApp &app, bool enabled) {
   for (auto &screen : dimensions) {
     if (auto *workspace = dynamic_cast<DimensionContainer *>(screen.get()))
       workspace->swapWallpaper();
+  }
+  termtabs->setWallpaper(term->wallpaper);
+  outgoingWorkspace.reset();
+}
+
+void Dimension::randomizeWallpapers(mxApp &app) {
+  for (auto &screen : dimensions) {
+    if (auto *workspace = dynamic_cast<DimensionContainer *>(screen.get()))
+      workspace->randomizeWallpaper(app);
   }
   termtabs->setWallpaper(term->wallpaper);
   outgoingWorkspace.reset();
