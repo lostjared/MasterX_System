@@ -1375,13 +1375,13 @@ namespace pascal {
             for (const auto &pair : stringLiterals)
                 out << "\t\tstring " << pair.second << " = " << escapeStringForMxvm(pair.first) << "\n";
             if (usedStrings.count("fmt_int"))
-                out << "\t\tstring fmt_int = \"%lld \"\n";
+                out << "\t\tstring fmt_int = \"%lld\"\n";
             if (usedStrings.count("fmt_str"))
-                out << "\t\tstring fmt_str = \"%s \"\n";
+                out << "\t\tstring fmt_str = \"%s\"\n";
             if (usedStrings.count("fmt_chr"))
-                out << "\t\tstring fmt_chr = \"%c \"\n";
+                out << "\t\tstring fmt_chr = \"%c\"\n";
             if (usedStrings.count("fmt_float"))
-                out << "\t\tstring fmt_float = \"%.6f \"\n";
+                out << "\t\tstring fmt_float = \"%.6f\"\n";
             if (usedStrings.count("newline"))
                 out << "\t\tstring newline = \"\\n\"\n";
             out << "\t\tstring input_buffer, 256\n";

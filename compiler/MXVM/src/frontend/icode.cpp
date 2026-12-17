@@ -64,7 +64,10 @@ namespace pascal {
             code += lines[i];
             code.push_back('\n');
         }
-        std::unordered_set<std::string> used = {"rax", "fmt_int", "fmt_str", "fmt_chr", "fmt_float", "newline"};
+        // Keep only the implicit VM accumulator.  Format strings are ordinary
+        // data symbols and should be removed when a later optimization pass
+        // coalesces their print calls.
+        std::unordered_set<std::string> used = {"rax"};
         std::regex varUsagePattern("\\b([a-zA-Z_][a-zA-Z0-9_]*)\\b");
         for (auto it = std::sregex_iterator(code.begin(), code.end(), varUsagePattern);
              it != std::sregex_iterator(); ++it)
@@ -576,13 +579,79 @@ namespace pascal {
         }
     }
 
+    // Remove an assignment whose destination is immediately overwritten before
+    // control flow or any other instruction can observe it.  Restricting this
+    // to adjacent movs keeps the transformation valid across calls, branches,
+    // and exported/global variables.
+    static void removeOverwrittenMoves(std::vector<std::string> &code) {
+        for (size_t i = 0; i + 1 < code.size();) {
+            std::string first = trim(rtrim_comment(code[i]));
+            if (first.empty()) {
+                ++i;
+                continue;
+            }
+            size_t next = i + 1;
+            while (next < code.size() && trim(rtrim_comment(code[next])).empty())
+                ++next;
+            if (next >= code.size())
+                break;
+
+            std::string second = trim(rtrim_comment(code[next]));
+            std::string dst1, src1, dst2, src2;
+            if (parse2(first, "mov", dst1, src1) &&
+                parse2(second, "mov", dst2, src2) &&
+                dst1 == dst2) {
+                code[i].clear();
+                continue;
+            }
+            ++i;
+        }
+    }
+
+    static bool coalesceStringIntegerPrints(std::vector<std::string> &code) {
+        bool changed = false;
+        for (size_t i = 0; i + 2 < code.size();) {
+            std::string a = trim(rtrim_comment(code[i]));
+            if (a.empty()) {
+                ++i;
+                continue;
+            }
+            size_t j = i + 1;
+            while (j < code.size() && trim(rtrim_comment(code[j])).empty())
+                ++j;
+            if (j >= code.size())
+                break;
+            size_t k = j + 1;
+            while (k < code.size() && trim(rtrim_comment(code[k])).empty())
+                ++k;
+            if (k >= code.size())
+                break;
+
+            std::string fmt, strArg, intFmt, intArg, newline;
+            if (parse2(a, "print", fmt, strArg) && fmt == "fmt_str" &&
+                parse2(trim(rtrim_comment(code[j])), "print", intFmt, intArg) &&
+                intFmt == "fmt_int" &&
+                parse1(trim(rtrim_comment(code[k])), "print", newline) &&
+                newline == "newline") {
+                code[i] = "\t\tprint fmt_str_int_newline, " + strArg + ", " + intArg;
+                code[j].clear();
+                code[k].clear();
+                changed = true;
+                i = k + 1;
+                continue;
+            }
+            ++i;
+        }
+        return changed;
+    }
+
     static void peepholeOpt(std::vector<std::string> &code) {
         copyPropagation(code);
         foldMovArithMov(code);
         foldAndTest(code);
         foldOrTest(code);
         foldCmpTest(code);
-        foldCmpTest(code);
+        removeOverwrittenMoves(code);
         copyPropagation(code);
     }
 
@@ -696,6 +765,7 @@ namespace pascal {
         }
 
         peepholeOpt(pass2);
+        const bool hasCoalescedPrints = coalesceStringIntegerPrints(pass2);
 
         std::vector<std::string> pass3;
         pass3.reserve(pass2.size());
@@ -708,6 +778,14 @@ namespace pascal {
         finalLines.insert(finalLines.end(), pass3.begin(), pass3.end());
         if (cEnd + 1 < lines.size())
             finalLines.insert(finalLines.end(), lines.begin() + cEnd + 1, lines.end());
+
+        if (hasCoalescedPrints) {
+            size_t dS = 0, dE = 0, cS = 0, cE = 0;
+            locate_sections(finalLines, dS, dE, cS, cE);
+            if (dS && dE)
+                finalLines.insert(finalLines.begin() + dE + 1,
+                                  "\t\tstring fmt_str_int_newline = \"%s%lld\\n\"");
+        }
 
         sweep_unused_data(finalLines);
 

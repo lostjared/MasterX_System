@@ -13,7 +13,6 @@
 
 namespace mxvm {
 
-    static unsigned x64_sp_mod16 = 0;
     extern size_t xmm_offset;
     static int error_label_count = 0;
 
@@ -85,6 +84,11 @@ namespace mxvm {
 
     void Program::x64_emitReloadRegs(std::ostream &out) {
         for (const auto &[var, reg] : x64_reg_vars) {
+            // Avoid loading a value that the program's first instruction
+            // unconditionally replaces (the common `mov i, 0` prologue).
+            if (!inc.empty() && inc.front().instruction == MOV &&
+                inc.front().op1.op == var && inc.front().op3.op.empty())
+                continue;
             out << "\tmovq " << getMangledName(var) << "(%rip), " << reg << "\n";
         }
     }
@@ -97,9 +101,45 @@ namespace mxvm {
     }
 
     void Program::x64_emitRestoreRegs(std::ostream &out) {
+        if (x64_call_area_reserved) {
+            out << "\tadd $" << x64_call_area_size << ", %rsp\n";
+            x64_sp_mod16 = (x64_sp_mod16 + (16 - (x64_call_area_size % 16))) % 16;
+            x64_call_area_reserved = false;
+            x64_call_area_size = 0;
+        }
         for (auto it = x64_reg_save_order.rbegin(); it != x64_reg_save_order.rend(); ++it) {
             out << "\tpopq " << *it << "\n";
             x64_sp_mod16 ^= 8;
+        }
+    }
+
+    size_t Program::x64_computeMaxCallArea() const {
+        size_t max_args = 0;
+        for (const auto &instr : inc) {
+            if (instr.instruction != PRINT && instr.instruction != INVOKE)
+                continue;
+            size_t count = 0;
+            if (!instr.op1.op.empty()) ++count;
+            if (!instr.op2.op.empty()) ++count;
+            if (!instr.op3.op.empty()) ++count;
+            count += instr.vop.size();
+            if (instr.instruction == INVOKE && count > 0) --count;
+            max_args = std::max(max_args, count);
+        }
+        const size_t stack_args = max_args > 4 ? max_args - 4 : 0;
+        const size_t need = 32 + stack_args * 8;
+        return (need + 15) & ~size_t(15);
+    }
+
+    void Program::x64_emitCallArea(std::ostream &out) {
+        size_t area = x64_computeMaxCallArea();
+        if ((x64_sp_mod16 + area) % 16 != 0)
+            area += 8;
+        if (area > 0) {
+            out << "\tsub $" << area << ", %rsp\n";
+            x64_sp_mod16 = (x64_sp_mod16 + area) % 16;
+            x64_call_area_size = area;
+            x64_call_area_reserved = true;
         }
     }
 
@@ -133,20 +173,14 @@ namespace mxvm {
     }
 
     size_t Program::x64_reserve_call_area(std::ostream &out, size_t spill_bytes) {
-        const size_t need = 32 + spill_bytes;
-        size_t aligned_need = (need + 15) & ~15;
-        // Ensure RSP will be 16-byte aligned before the call instruction.
-        // If the stack is currently misaligned (x64_sp_mod16 == 8), add 8 more bytes.
-        if ((x64_sp_mod16 + aligned_need) % 16 != 0)
-            aligned_need += 8;
-        out << "\tsub $" << aligned_need << ", %rsp\n";
-        x64_sp_mod16 = (x64_sp_mod16 + aligned_need) % 16;
-        return aligned_need;
+        (void)out;
+        (void)spill_bytes;
+        return 0;
     }
 
     void Program::x64_release_call_area(std::ostream &out, size_t total) {
-        out << "\tadd $" << total << ", %rsp\n";
-        x64_sp_mod16 = (x64_sp_mod16 + (16 - (total % 16))) % 16;
+        (void)out;
+        (void)total;
     }
     void Program::x64_emit_iob_func(std::ostream &out, int index, const std::string &dstReg) {
         out << "\tmov $" << index << ", %ecx\n";
@@ -420,13 +454,16 @@ namespace mxvm {
                 x64_sp_mod16 ^= 8;
                 out << "\tpush %r13\n";
                 x64_sp_mod16 ^= 8;
+            }
+            x64_emitSaveRegs(out);
+            x64_emitCallArea(out);
+            if (uses_std_module) {
                 out << "\tmov %rcx, %r12\n";
                 out << "\tmov %rdx, %r13\n";
                 size_t total = x64_reserve_call_area(out, 0);
                 out << "\tcall set_program_args\n";
                 x64_release_call_area(out, total);
             }
-            x64_emitSaveRegs(out);
             x64_emitReloadRegs(out);
         }
 
@@ -442,6 +479,7 @@ namespace mxvm {
                     out << "\tmov %rsp, %rbp\n";
                     x64_sp_mod16 = 0;
                     x64_emitSaveRegs(out);
+                    x64_emitCallArea(out);
                     x64_emitReloadRegs(out);
                     if (isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
                         Operand rax_op;
@@ -554,7 +592,7 @@ namespace mxvm {
         }
 
         out << "\tleaq " << getMangledName(i.op2) << "(%rip), %rax\n";
-        out << "\tmovq %rax, " << getMangledName(i.op1) << "(%rip)\n";
+        x64_emitStoreVar(out, "%rax", i.op1);
         getVariable(i.op1.op).var_value.owns = false;
     }
 
@@ -782,13 +820,13 @@ namespace mxvm {
         out << "\ttest %rax, %rax\n";
         out << "\tjz .alloc_failed_" << error_label_count << "\n";
 
-        out << "\tmovq %rax, " << getMangledName(i.op1) << "(%rip)\n";
+        x64_emitStoreVar(out, "%rax", i.op1);
         getVariable(i.op1.op).var_value.owns = true;
 
         out << "\tjmp .alloc_done_" << error_label_count << "\n";
         out << ".alloc_failed_" << error_label_count << ":\n";
         out << "\t# Handle allocation failure\n";
-        out << "\tmovq $0, " << getMangledName(i.op1) << "(%rip)\n";
+        x64_emitStoreVarImm(out, "0", i.op1);
         out << ".alloc_done_" << error_label_count << ":\n";
 
         error_label_count++;
@@ -843,7 +881,7 @@ namespace mxvm {
 
         out << "\ttest %rax, %rax\n";
         out << "\tjz .realloc_failed_" << error_label_count << "\n";
-        out << "\tmovq %rax, " << getMangledName(i.op1) << "(%rip)\n";
+        x64_emitStoreVar(out, "%rax", i.op1);
         out << "\tjmp .realloc_done_" << error_label_count << "\n";
         out << ".realloc_failed_" << error_label_count << ":\n";
         out << "\t# realloc failed, keep old pointer\n";
@@ -896,8 +934,15 @@ namespace mxvm {
                     x64_generateLoadVar(out, VarType::VAR_BYTE, "%rax", i.op2);
                     out << "\tmovb %al, " << getMangledName(i.op1) << "(%rip)\n";
                 } else {
-                    x64_generateLoadVar(out, dest.type, "%rax", i.op2);
-                    x64_emitStoreVar(out, "%rax", i.op1);
+                    auto src_it = x64_reg_vars.find(i.op2.op);
+                    auto dst_it = x64_reg_vars.find(i.op1.op);
+                    if (src_it != x64_reg_vars.end() && dst_it != x64_reg_vars.end()) {
+                        if (src_it->second != dst_it->second)
+                            out << "\tmovq " << src_it->second << ", " << dst_it->second << "\n";
+                    } else {
+                        x64_generateLoadVar(out, dest.type, "%rax", i.op2);
+                        x64_emitStoreVar(out, "%rax", i.op1);
+                    }
                 }
             } else {
 
@@ -1233,111 +1278,36 @@ namespace mxvm {
     }
 
     void Program::x64_gen_div(std::ostream &out, const Instruction &i) {
-        if (i.op3.op.empty()) {
-            if (isVariable(i.op1.op)) {
-                Variable &v = getVariable(i.op1.op);
-                if (v.type == VarType::VAR_INTEGER) {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op2);
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op1);
-                    out << "\tcmpq $0, %rcx\n";
-                    out << "\tje 1f\n";
-                    out << "\tcqto\n";
-                    out << "\tidivq %rcx\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txor %eax, %eax\n";
-                    out << "2:\n";
-                    x64_emitStoreVar(out, "%rax", i.op1);
-                } else if (v.type == VarType::VAR_FLOAT) {
-                    x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", i.op1);
-                    x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm1", i.op2);
-                    out << "\txorpd %xmm2, %xmm2\n";
-                    out << "\tucomisd %xmm2, %xmm1\n";
-                    out << "\tje 1f\n";
-                    out << "\tdivsd %xmm1, %xmm0\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txorpd %xmm0, %xmm0\n";
-                    out << "2:\n";
-                    out << "\tmovsd %xmm0, " << getMangledName(i.op1) << "(%rip)\n";
-                } else
-                    throw mx::Exception("DIV unsupported type");
-            } else
-                throw mx::Exception("DIV: first must be variable");
-        } else {
-            if (isVariable(i.op1.op)) {
-                Variable &v = getVariable(i.op1.op);
-                if (v.type == VarType::VAR_INTEGER) {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op3);
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op2);
-                    out << "\tcmpq $0, %rcx\n";
-                    out << "\tje 1f\n";
-                    out << "\tcqto\n";
-                    out << "\tidivq %rcx\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txor %eax, %eax\n";
-                    out << "2:\n";
-                    x64_emitStoreVar(out, "%rax", i.op1);
-                } else if (v.type == VarType::VAR_FLOAT) {
-                    x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", i.op2);
-                    x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm1", i.op3);
-                    out << "\txorpd %xmm2, %xmm2\n";
-                    out << "\tucomisd %xmm2, %xmm1\n";
-                    out << "\tje 1f\n";
-                    out << "\tdivsd %xmm1, %xmm0\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txorpd %xmm0, %xmm0\n";
-                    out << "2:\n";
-                    out << "\tmovsd %xmm0, " << getMangledName(i.op1) << "(%rip)\n";
-                } else
-                    throw mx::Exception("DIV unsupported type");
-            } else
-                throw mx::Exception("DIV: first must be variable");
-        }
+        if (!isVariable(i.op1.op))
+            throw mx::Exception("DIV: first must be variable");
+        Variable &v = getVariable(i.op1.op);
+        const Operand &lhs = i.op3.op.empty() ? i.op1 : i.op2;
+        const Operand &rhs = i.op3.op.empty() ? i.op2 : i.op3;
+        if (v.type == VarType::VAR_INTEGER) {
+            x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", lhs);
+            x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", rhs);
+            out << "\tcmpq $0, %rcx\n\tje 1f\n\tcqto\n\tidivq %rcx\n\tjmp 2f\n1:\n\txor %eax, %eax\n2:\n";
+            x64_emitStoreVar(out, "%rax", i.op1);
+        } else if (v.type == VarType::VAR_FLOAT) {
+            x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", lhs);
+            x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm1", rhs);
+            out << "\txorpd %xmm2, %xmm2\n\tucomisd %xmm2, %xmm1\n\tje 1f\n\tdivsd %xmm1, %xmm0\n\tjmp 2f\n1:\n\txorpd %xmm0, %xmm0\n2:\n";
+            out << "\tmovsd %xmm0, " << getMangledName(i.op1) << "(%rip)\n";
+        } else
+            throw mx::Exception("DIV unsupported type");
     }
 
     void Program::x64_gen_mod(std::ostream &out, const Instruction &i) {
-        if (i.op3.op.empty()) {
-            if (isVariable(i.op1.op)) {
-                Variable &v = getVariable(i.op1.op);
-                if (v.type == VarType::VAR_INTEGER) {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op2);
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op1);
-                    out << "\tcmpq $0, %rcx\n";
-                    out << "\tje 1f\n";
-                    out << "\tcqto\n";
-                    out << "\tidivq %rcx\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txor %edx, %edx\n";
-                    out << "2:\n";
-                    x64_emitStoreVar(out, "%rdx", i.op1);
-                } else
-                    throw mx::Exception("MOD int only");
-            } else
-                throw mx::Exception("MOD: first must be variable");
-        } else {
-            if (isVariable(i.op1.op)) {
-                Variable &v = getVariable(i.op1.op);
-                if (v.type == VarType::VAR_INTEGER) {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op3);
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op2);
-                    out << "\tcmpq $0, %rcx\n";
-                    out << "\tje 1f\n";
-                    out << "\tcqto\n";
-                    out << "\tidivq %rcx\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txor %edx, %edx\n";
-                    out << "2:\n";
-                    x64_emitStoreVar(out, "%rdx", i.op1);
-                } else
-                    throw mx::Exception("MOD int only");
-            } else
-                throw mx::Exception("MOD: first must be variable");
-        }
+        if (!isVariable(i.op1.op))
+            throw mx::Exception("MOD: first must be variable");
+        if (getVariable(i.op1.op).type != VarType::VAR_INTEGER)
+            throw mx::Exception("MOD int only");
+        const Operand &lhs = i.op3.op.empty() ? i.op1 : i.op2;
+        const Operand &rhs = i.op3.op.empty() ? i.op2 : i.op3;
+        x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", lhs);
+        x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", rhs);
+        out << "\tcmpq $0, %rcx\n\tje 1f\n\tcqto\n\tidivq %rcx\n\tjmp 2f\n1:\n\txor %edx, %edx\n2:\n";
+        x64_emitStoreVar(out, "%rdx", i.op1);
     }
 
     void Program::x64_gen_getline(std::ostream &out, const Instruction &i) {
@@ -1378,31 +1348,16 @@ namespace mxvm {
     }
 
     void Program::x64_gen_bitop(std::ostream &out, const std::string &opc, const Instruction &i) {
-        if (i.op3.op.empty()) {
-            if (isVariable(i.op1.op)) {
-                Variable &v = getVariable(i.op1.op);
-                if (v.type == VarType::VAR_INTEGER) {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op1);
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op2);
-                    out << "\t" << opc << "q %rcx, %rax\n";
-                    x64_emitStoreVar(out, "%rax", i.op1);
-                } else
-                    throw mx::Exception("bitop int only");
-            } else
-                throw mx::Exception("bitop first must be variable");
-        } else {
-            if (isVariable(i.op1.op)) {
-                Variable &v = getVariable(i.op1.op);
-                if (v.type == VarType::VAR_INTEGER) {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op2);
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op3);
-                    out << "\t" << opc << "q %rcx, %rax\n";
-                    x64_emitStoreVar(out, "%rax", i.op1);
-                } else
-                    throw mx::Exception("bitop int only");
-            } else
-                throw mx::Exception("bitop first must be variable");
-        }
+        if (!isVariable(i.op1.op))
+            throw mx::Exception("bitop first must be variable");
+        if (getVariable(i.op1.op).type != VarType::VAR_INTEGER)
+            throw mx::Exception("bitop int only");
+        const Operand &lhs = i.op3.op.empty() ? i.op1 : i.op2;
+        const Operand &rhs = i.op3.op.empty() ? i.op2 : i.op3;
+        x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", lhs);
+        x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", rhs);
+        out << "\t" << opc << "q %rcx, %rax\n";
+        x64_emitStoreVar(out, "%rax", i.op1);
     }
 
     void Program::x64_gen_not(std::ostream &out, const Instruction &i) {
@@ -1610,23 +1565,22 @@ namespace mxvm {
     }
     void Program::x64_gen_arth(std::ostream &out, std::string arth, const Instruction &i) {
         auto emitIntegerOp = [&](const Operand &lhs, const Operand &rhs, const Operand &dest) {
-            if (arth == "mul")
-                arth = "imul";
-            if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT && arth != "imul" && lhs.op == dest.op && isVariable(lhs.op)) {
+            const std::string op = (arth == "mul") ? "imul" : arth;
+            if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT && op != "imul" && lhs.op == dest.op && isVariable(lhs.op)) {
                 auto ra = x64_reg_vars.find(lhs.op);
                 if (ra != x64_reg_vars.end()) {
-                    out << "\t" << arth << "q $" << rhs.op << ", " << ra->second << "\n";
+                    out << "\t" << op << "q $" << rhs.op << ", " << ra->second << "\n";
                 } else {
-                    out << "\t" << arth << "q $" << rhs.op << ", " << getMangledName(lhs) << "(%rip)\n";
+                    out << "\t" << op << "q $" << rhs.op << ", " << getMangledName(lhs) << "(%rip)\n";
                 }
                 return;
             }
             x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", lhs);
             if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT) {
-                out << "\t" << arth << "q $" << rhs.op << ", %rax\n";
+                out << "\t" << op << "q $" << rhs.op << ", %rax\n";
             } else {
                 x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", rhs);
-                out << "\t" << arth << "q %rcx, %rax\n";
+                out << "\t" << op << "q %rcx, %rax\n";
             }
             x64_emitStoreVar(out, "%rax", dest);
         };

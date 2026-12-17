@@ -633,6 +633,9 @@ namespace mxvm {
 
         std::unordered_map<std::string, std::string> x64_reg_vars;   ///< Win64 variable-to-register mapping
         std::vector<std::string> x64_reg_save_order;
+        unsigned x64_sp_mod16 = 0;
+        size_t x64_call_area_size = 0;
+        bool x64_call_area_reserved = false;
 
         /** @brief Analyze variable usage and assign Win64 callee-saved registers
          * @param uses_std_module true if the program uses the std module (affects register choices)
@@ -650,6 +653,8 @@ namespace mxvm {
 
         /** @brief Restore callee-saved registers at function epilogue */
         void x64_emitRestoreRegs(std::ostream &out);
+        size_t x64_computeMaxCallArea() const;
+        void x64_emitCallArea(std::ostream &out);
 
         /** @brief Store a register value into a variable (register-allocated or memory)
          * @param out Assembly output stream
@@ -677,6 +682,10 @@ namespace mxvm {
         /** @{ */
         std::unordered_map<std::string, std::string> sysv_reg_vars;  ///< SysV variable-to-register mapping
         std::vector<std::string> sysv_reg_save_order;
+        unsigned sysv_sp_mod16 = 0;
+
+        /** @brief Emit a platform-aware aligned call sequence. */
+        void sysv_emitAlignedCall(std::ostream &out, const std::string &symbol);
 
         /** @brief Analyze variable usage and assign System V callee-saved registers
          * @param uses_std_module true if the program uses the std module
