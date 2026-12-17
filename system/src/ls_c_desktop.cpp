@@ -728,6 +728,7 @@ void LsCDesktop::process(mxApp &app, Dimension &desktop) {
     if (!command.run->interrupted)
       command.action(app, desktop);
 
+  desktop.closeEmptyDimensions();
   std::erase_if(runs, [&](const auto &run) {
     if (!run->finished)
       return false;
@@ -1064,12 +1065,6 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int enabled) {
         auto &window = getWindow(desktop, id);
         window.interceptingClose = enabled != 0;
-        window.menu.menu.front().items.front().callback =
-            [](mxApp &, Window *target, SDL_Event &) {
-              if (!target->interceptClose())
-                target->show(false);
-              return true;
-            };
         return 1;
       });
   bindCommand("mx_menu_add", "int window, const char *label",

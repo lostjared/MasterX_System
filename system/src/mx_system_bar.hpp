@@ -46,6 +46,7 @@ public:
   std::optional<bool> rotationLeftOverride() const { return requestedRotationLeft; }
   void activateDimension(int dim);
   void deactivateDimension(int dim);
+  void closeDimension(int dim);
   bool empty() const;
   void addMinimizedWindow(Window *win);
   void addLaunchItem(std::string label, std::function<void(mxApp &)> launch);
@@ -80,7 +81,7 @@ private:
   std::vector<std::unique_ptr<Screen>> *dimensions = nullptr;
   std::unique_ptr<MenuBar> menu;
   int cur_dim = 0;
-  int previousDimension = 0;
+  std::vector<int> dimensionHistory{0};
   std::optional<bool> requestedRotationLeft;
   SDL_Point pointer{-1, -1};
   size_t bar_offset = 0;

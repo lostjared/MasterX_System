@@ -25,7 +25,7 @@ PacWindow::PacWindow(mxApp &app) : Window(app), playerX(5), playerY(5) {
 }
 
 PacWindow::~PacWindow() {
-  // clean up here
+  SDL_DestroyTexture(game_over_tex);
   if (draw_tex != nullptr)
     SDL_DestroyTexture(draw_tex);
   if (game_over_font != nullptr) {
@@ -275,7 +275,7 @@ void PacWindow::drawGrid(mxApp &app) {
 
   drawCharacter(app.ren, playerX, playerY, 8);
 
-  static TickCount last = SDL_GetTicks();
+
   const auto current = SDL_GetTicks();
   if (current - last >= 100) {
     movementLogic();
@@ -525,31 +525,19 @@ void PacWindow::screenResize(int w, int h) {
   this->setRect(rc);
 }
 
-DimensionContainer *PacWindow::dim_c = nullptr;
-PacWindow *PacWindow::pac_window = nullptr;
-
 void PacWindow::main(mxApp &app, Dimension *dim) {
-  dim->dimensions.push_back(std::make_unique<DimensionContainer>(app));
-  dim_c = dynamic_cast<DimensionContainer *>(
-      dim->dimensions[dim->dimensions.size() - 1].get());
-  if (!dim_c) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  dim_c->init(dim->system_bar, "PacAttack",
-              loadTexture(app, "images/pacwall.png"));
-  dim_c->setActive(false);
-  dim_c->setVisible(false);
-  dim_c->setIcon(loadTexture(app, "images/ghost.png"));
-  dim_c->objects.push_back(std::make_unique<PacWindow>(app));
-  pac_window = dynamic_cast<PacWindow *>(
-      dim_c->objects[dim_c->objects.size() - 1].get());
-  if (!pac_window) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  auto *workspace = dim->createDimension(app, "PacAttack", false, false,
+                                          loadTexture(app, "images/pacwall.png"),
+                                          loadTexture(app, "images/ghost.png"));
+  workspace->setStartupWindows([&app, workspace] {
+    createWindow(app, *workspace);
+  });
+}
+
+void PacWindow::createWindow(mxApp &app, DimensionContainer &workspace) {
+  auto window = std::make_unique<PacWindow>(app);
+  auto *pac_window = window.get();
+  workspace.objects.push_back(std::move(window));
   const int baseWidth = 1280;
   const int baseHeight = 720;
   int screenWidth = app.width;
@@ -560,12 +548,11 @@ void PacWindow::main(mxApp &app, Dimension *dim) {
   int windowHeight = static_cast<int>(600 * scaleY);
   int windowPosX = (screenWidth - windowWidth) / 2;
   int windowPosY = (screenHeight - windowHeight) / 2;
-  pac_window->create(dim_c, "PacAttack", windowPosX, windowPosY - 50,
+  pac_window->create(&workspace, "PacAttack", windowPosX, windowPosY - 50,
                      windowWidth, windowHeight);
-  dim_c->events.addWindow(pac_window);
+  workspace.events.addWindow(pac_window);
   pac_window->setIcon(loadTexture(app, "images/ghost.png"));
-  pac_window->setSystemBar(dim->system_bar);
-  pac_window->setReload(true);
+  pac_window->setSystemBar(workspace.system_bar);
   pac_window->setCanResize(false);
 
   Menu_ID game_id = pac_window->menu.addHeader(create_header("Game"));
@@ -573,19 +560,15 @@ void PacWindow::main(mxApp &app, Dimension *dim) {
       game_id, pac_window->menu.addIcon(loadTexture(app, "images/ghost.png")),
       create_menu_item(
           "New Game", [](mxApp &app, Window *win, SDL_Event &e) -> bool {
-            static PacWindow *p = nullptr;
-            p = dynamic_cast<PacWindow *>(win);
-            if (!p) {
-              mx::system_err << "MasterX System: Bad cast..\n";
-              mx::system_err.flush();
-              exit(EXIT_FAILURE);
-            }
+            auto *game = static_cast<PacWindow *>(win);
             MX_MessageBox::OkCancelMX_MessageBox(
                 app, win->dim, "Start a new game?", "Start a new game?",
-                [&](mxApp &app, Window *win, int ok) -> bool {
-                  p->lives = 3;
-                  p->level = 1;
-                  p->newGame();
+                [game](mxApp &app, Window *win, int ok) -> bool {
+                  if (ok == 1) {
+                    game->lives = 3;
+                    game->level = 1;
+                    game->newGame();
+                  }
                   return true;
                 });
             return true;

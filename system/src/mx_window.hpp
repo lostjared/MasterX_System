@@ -30,6 +30,7 @@ public:
   void create(DimensionContainer *dim, const std::string &name, const int x,
               const int y, const int w, const int h);
   void destroyWindow();
+  void requestClose();
   void removeAtClose(bool b);
   void show(bool b);
   void minimize(bool m);

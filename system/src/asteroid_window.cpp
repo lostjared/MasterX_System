@@ -71,7 +71,6 @@ void AsteroidsWindow::draw(mxApp &app) {
   SDL_Rect rc;
   Window::getDrawRect(rc);
   SDL_RenderCopy(renderer, screen, nullptr, &rc);
-  static TickCount lastUpdate = SDL_GetTicks();
   const auto current = SDL_GetTicks();
   const auto delta = current - lastUpdate;
 
@@ -92,7 +91,6 @@ void AsteroidsWindow::draw(mxApp &app) {
       ship.speed += 0.1f;
     }
 
-    static TickCount lastFireTime = 0;
     constexpr TickCount fireCooldown = 300;
     const auto currentTime = SDL_GetTicks();
     if (state[SDL_SCANCODE_SPACE] &&

@@ -62,7 +62,7 @@ void PongWindow::drawGame(mxApp &app) {
   SDL_RenderFillRect(app.ren, &aiPaddle);
   SDL_RenderFillRect(app.ren, &ball);
 
-  static TickCount last = SDL_GetTicks();
+
   const auto current = SDL_GetTicks();
   if (current - last >= 25) {
     ballX += ballVelX;
@@ -151,26 +151,19 @@ void PongWindow::screenResize(int w, int h) {
   this->setRect(rc);
 }
 
-DimensionContainer *PongWindow::dim_c = nullptr;
-PongWindow *PongWindow::pong_window = nullptr;
-
 void PongWindow::main(mxApp &app, Dimension *dim) {
-  dim_c = dim->createDimension(app, "Pong", false, false,
-                               loadTexture(app, "images/pong.png"),
-                               loadTexture(app, "images/pongico.png"));
-  if (!dim_c) {
-    mx::system_err << "MasterX: Failed to create dimension.\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  dim_c->objects.push_back(std::make_unique<PongWindow>(app));
-  pong_window = dynamic_cast<PongWindow *>(
-      dim_c->objects[dim_c->objects.size() - 1].get());
-  if (!pong_window) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  auto *workspace = dim->createDimension(app, "Pong", false, false,
+                                          loadTexture(app, "images/pong.png"),
+                                          loadTexture(app, "images/pongico.png"));
+  workspace->setStartupWindows([&app, workspace] {
+    createWindow(app, *workspace);
+  });
+}
+
+void PongWindow::createWindow(mxApp &app, DimensionContainer &workspace) {
+  auto window = std::make_unique<PongWindow>(app);
+  auto *pong_window = window.get();
+  workspace.objects.push_back(std::move(window));
   const int baseWidth = 1280;
   const int baseHeight = 720;
   int screenWidth = app.width;
@@ -181,12 +174,11 @@ void PongWindow::main(mxApp &app, Dimension *dim) {
   int windowHeight = static_cast<int>(480 * scaleY);
   int windowPosX = (screenWidth - windowWidth) / 2;
   int windowPosY = (screenHeight - windowHeight) / 2;
-  pong_window->create(dim_c, "Pong", windowPosX, windowPosY - 50, windowWidth,
+  pong_window->create(&workspace, "Pong", windowPosX, windowPosY - 50, windowWidth,
                       windowHeight);
-  dim_c->events.addWindow(pong_window);
+  workspace.events.addWindow(pong_window);
   pong_window->setIcon(loadTexture(app, "images/pongico.png"));
-  pong_window->setSystemBar(dim->system_bar);
-  pong_window->setReload(true);
+  pong_window->setSystemBar(workspace.system_bar);
   pong_window->setCanResize(false);
 
   Menu_ID game_id = pong_window->menu.addHeader(create_header("Game"));
@@ -195,17 +187,12 @@ void PongWindow::main(mxApp &app, Dimension *dim) {
       pong_window->menu.addIcon(loadTexture(app, "images/pongico.png")),
       create_menu_item(
           "New Game", [](mxApp &app, Window *win, SDL_Event &e) -> bool {
-            static PongWindow *p = nullptr;
-            p = dynamic_cast<PongWindow *>(win);
-            if (!p) {
-              mx::system_err << "MasterX System: Bad cast..\n";
-              mx::system_err.flush();
-              exit(EXIT_FAILURE);
-            }
+            auto *game = static_cast<PongWindow *>(win);
             MX_MessageBox::OkCancelMX_MessageBox(
                 app, win->dim, "Start a new game?", "Start a new game?",
-                [&](mxApp &app, Window *win, int ok) -> bool {
-                  p->newGame();
+                [game](mxApp &app, Window *win, int ok) -> bool {
+                  if (ok == 1)
+                    game->newGame();
                   return true;
                 });
             return true;

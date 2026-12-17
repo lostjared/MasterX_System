@@ -7,6 +7,7 @@
 #undef main
 #include "../src/ls_c_desktop.cpp"
 #include "../src/wallpaper_shader.hpp"
+#include "../src/terminal_tabs.hpp"
 #include <GL/gl.h>
 #include <array>
 
@@ -170,6 +171,110 @@ int main(int argc, char **argv) {
       require(saved.valueOr("desktop", "random_wallpapers") == "on" &&
               saved.valueOr("desktop", "wallpaper_shaders") == "off",
               "Enabling random wallpapers changed the shader setting");
+      {
+        desktop.system_bar->loadDimension(0);
+        const auto openWindow = [&](mx::DimensionContainer &dimension, const char *title) {
+          auto *window = dimension.createWindow(app);
+          window->create(&dimension, title, 20, 40, 240, 180);
+          window->setSystemBar(desktop.system_bar);
+          window->show(true);
+          return window;
+        };
+        const int firstIndex = static_cast<int>(desktop.dimensions.size());
+        auto *first = desktop.createDimension(app, "First close test", false, false, nullptr, nullptr);
+        auto *firstWindow = openWindow(*first, "First window");
+        firstWindow->setReload(true);
+        desktop.system_bar->loadDimension(firstIndex);
+        const int secondIndex = static_cast<int>(desktop.dimensions.size());
+        auto *second = desktop.createDimension(app, "Second close test", false, false, nullptr, nullptr);
+        auto *secondWindow = openWindow(*second, "Second window");
+        auto *lastWindow = openWindow(*second, "Last window");
+        desktop.system_bar->loadDimension(secondIndex);
+        lastWindow->minimize(true);
+        secondWindow->requestClose();
+        desktop.closeEmptyDimensions();
+        require(desktop.getCurrentDimension() == secondIndex && second->isActive(),
+                "Closing a window exited a dimension with a minimized window");
+        auto quit = lastWindow->menu.menu.front().items.front().callback;
+        SDL_Event event{};
+        quit(app, lastWindow, event);
+        desktop.closeEmptyDimensions();
+        require(desktop.getCurrentDimension() == firstIndex && !second->isActive(),
+                "Closing the last window from Quit did not return to the previous dimension");
+        firstWindow->requestClose();
+        desktop.closeEmptyDimensions();
+        require(desktop.getCurrentDimension() == 0 && !first->isActive(),
+                "Closing nested dimensions did not return to the Dashboard");
+        desktop.system_bar->loadDimension(firstIndex);
+        require(firstWindow->isVisible(), "Closed built-in windows could not reopen");
+        firstWindow->destroyWindow();
+        desktop.closeEmptyDimensions();
+        require(desktop.getCurrentDimension() == 0, "Destroying the last open window did not exit its dimension");
+        auto &dashboard = static_cast<mx::DimensionContainer &>(*desktop.dimensions[0]);
+        auto *dashboardWindow = openWindow(dashboard, "Dashboard window");
+        dashboardWindow->removeAtClose(true);
+        dashboardWindow->requestClose();
+        desktop.closeEmptyDimensions();
+        require(desktop.getCurrentDimension() == 0 && dashboard.isActive(),
+                "Closing the Dashboard window exited the Dashboard");
+      }
+      {
+        for (const std::string_view name : {"Welcome", "About", "Terminal", "MastePiece",
+                                             "Asteroids", "Tetris", "PacAttack", "Pong"}) {
+          auto entry = std::ranges::find_if(desktop.dimensions, [name](const auto &screen) {
+            const auto *dimension = dynamic_cast<mx::DimensionContainer *>(screen.get());
+            return dimension && dimension->name == name;
+          });
+          require(entry != desktop.dimensions.end(), "Built-in dimension missing");
+          const int index = static_cast<int>(entry - desktop.dimensions.begin());
+          auto &workspace = static_cast<mx::DimensionContainer &>(**entry);
+          const size_t initialCount = name == "Welcome" ? 2 : 1;
+          auto openWindows = [&] {
+            std::vector<mx::Window *> windows;
+            for (auto &object : workspace.objects) {
+              if (auto *window = dynamic_cast<mx::Window *>(object.get()); window && window->isVisible())
+                windows.push_back(window);
+            }
+            return windows;
+          };
+          desktop.system_bar->loadDimension(index);
+          auto windows = openWindows();
+          require(windows.size() == initialCount, "Built-in startup windows missing");
+          SDL_Rect initial{};
+          windows.front()->getRect(initial);
+          auto moved = initial;
+          moved.x += 13;
+          windows.front()->setRect(moved);
+          if (auto *tabs = dynamic_cast<mx::TerminalTabs *>(windows.front()))
+            tabs->newTab(app);
+          desktop.system_bar->loadDimension(0);
+          desktop.system_bar->loadDimension(index);
+          SDL_Rect retained{};
+          openWindows().front()->getRect(retained);
+          require(retained.x == moved.x, "Switching away restarted an open built-in");
+          windows.front()->requestClose();
+          desktop.closeEmptyDimensions();
+          if (initialCount > 1) {
+            require(desktop.getCurrentDimension() == index, "Closing one Welcome window exited the dimension");
+            desktop.system_bar->loadDimension(0);
+            desktop.system_bar->loadDimension(index);
+            require(openWindows().size() == 1, "Switching back reopened a closed Welcome window early");
+            openWindows().front()->requestClose();
+            desktop.closeEmptyDimensions();
+          }
+          require(desktop.getCurrentDimension() == 0, "Built-in did not exit after closing all windows");
+          desktop.system_bar->loadDimension(index);
+          windows = openWindows();
+          require(windows.size() == initialCount && workspace.objects.size() == initialCount,
+                  "Reopening did not recreate exactly the built-in startup windows");
+          SDL_Rect restarted{};
+          windows.front()->getRect(restarted);
+          require(restarted.x == initial.x, "Reopened built-in kept the old window position");
+          if (auto *tabs = dynamic_cast<mx::TerminalTabs *>(windows.front()))
+            require(tabs->tabCount() == 1, "Reopening Terminal kept the old tabs");
+          desktop.system_bar->loadDimension(0);
+        }
+      }
       const auto baseCount = desktop.dimensions.size();
       for (const auto *choice : {"specific", "random", "omitted"}) {
         const bool omitted = std::string_view(choice) == "omitted";

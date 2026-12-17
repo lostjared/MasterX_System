@@ -85,7 +85,7 @@ Menu::Menu(mxApp &app, Window *w) : win{w} {
   Menu_Item<menuCallback> item_;
   item_.item_rect = {0};
   item_.callback = [](mxApp &app, Window *win, SDL_Event &e) -> bool {
-    win->show(false);
+    win->requestClose();
     return true;
   };
   item_.text = "Quit";

@@ -28,10 +28,10 @@ public:
   bool movePlayer(int dx, int dy);
   bool pelletsEmpty() const;
   static void main(mxApp &app, Dimension *dim);
-  static DimensionContainer *dim_c;
-  static PacWindow *pac_window;
 
 private:
+  static void createWindow(mxApp &app, DimensionContainer &workspace);
+  TickCount last = SDL_GetTicks();
   TTF_Font *game_over_font = nullptr;
   TTF_Font *game_score_font = nullptr;
   SDL_Texture *game_over_tex = nullptr;

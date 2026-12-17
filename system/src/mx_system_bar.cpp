@@ -207,6 +207,7 @@ void SystemBar::activateDimension(int dim) {
 }
 
 void SystemBar::deactivateDimension(int dim) {
+  std::erase(dimensionHistory, dim);
   auto it = std::find(activeDimensionsStack.begin(),
                       activeDimensionsStack.end(), dim);
   if (it != activeDimensionsStack.end()) {
@@ -214,6 +215,21 @@ void SystemBar::deactivateDimension(int dim) {
     if (bar_offset >= activeDimensionsStack.size())
       bar_offset = activeDimensionsStack.empty() ? 0 : activeDimensionsStack.size() - 1;
   }
+}
+
+void SystemBar::closeDimension(int dim) {
+  if (dim <= 0 || dim >= static_cast<int>(dimensions->size()))
+    return;
+  auto *dimension = static_cast<DimensionContainer *>((*dimensions)[dim].get());
+  if (!dimension)
+    return;
+  dimension->setActive(false);
+  dimension->setVisible(false);
+  deactivateDimension(dim);
+  if (dim != cur_dim)
+    return;
+  const int previous = dimensionHistory.empty() ? 0 : dimensionHistory.back();
+  setCurrentDimension(previous);
 }
 
 SystemBar::Layout SystemBar::layoutFor(const mxApp &app) {
@@ -318,7 +334,8 @@ void SystemBar::setCurrentDimension(int dim, std::optional<bool> rotateLeft) {
     }
     showMinimizedMenu = false;
     menu->menuOpen = false;
-    previousDimension = cur_dim;
+    std::erase(dimensionHistory, dim);
+    dimensionHistory.push_back(dim);
     cur_dim = dim;
     requestedRotationLeft = rotateLeft;
     if (setv) {
@@ -469,17 +486,12 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
   if (button != layout.buttons.end()) {
     const int index = button->dimension;
     if (SDL_PointInRect(&pointer, &button->close)) {
-      auto *dimension = static_cast<DimensionContainer *>((*dimensions)[index].get());
 #ifdef MASTERX_LSC
+      auto *dimension = static_cast<DimensionContainer *>((*dimensions)[index].get());
       if (app.scriptDesktop.closeRunningDimension(*dimension, index))
         return true;
 #endif
-      dimension->setActive(false);
-      deactivateDimension(index);
-      if (index == cur_dim) {
-        const auto *previous = static_cast<DimensionContainer *>((*dimensions)[previousDimension].get());
-        setCurrentDimension(previous && previous->isActive() ? previousDimension : 0);
-      }
+      closeDimension(index);
     } else {
       std::optional<bool> rotateLeft;
       if (index == 0 || cur_dim == 0) {

@@ -29,6 +29,7 @@ public:
   virtual void screenResize(int w, int h) override;
 
 private:
+  TickCount fallTime = SDL_GetTicks();
   const int rows = 20;
   const int cols = 10;
   std::vector<std::vector<int>> grid;

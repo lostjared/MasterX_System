@@ -2104,6 +2104,10 @@ std::string Terminal::parseTerminalData(const std::string &input) {
 }
 
 Terminal::~Terminal() {
+#ifdef FOR_WASM
+  if (g_activeTerminal == this)
+    g_activeTerminal = nullptr;
+#endif
   active = false;
 #if defined(MASTERX_LSC)
   interruptLsCEvaluation();

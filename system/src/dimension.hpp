@@ -48,6 +48,7 @@ public:
   std::vector<std::unique_ptr<Screen>> objects;
   std::vector<Window *> mini_win;
   void setActive(bool a);
+  void setStartupWindows(std::function<void()> create);
   bool isActive() const;
   void setVisible(bool v);
   bool isVisible() const;
@@ -73,6 +74,9 @@ public:
   void resizeEvent(int w, int h);
 
 private:
+  std::function<void()> createStartupWindows;
+  bool restartOnOpen = false;
+  bool checkWindowsAfterClose = false;
   bool hasBeenPresented = false;
   bool active = false;
   bool visible = false;
@@ -103,6 +107,7 @@ public:
   void setCurrentDimension(int dim);
   int getCurrentDimension() const;
   void removeScriptDimension(int index, int previous);
+  void closeEmptyDimensions();
 #ifdef MASTERX_LSC
   void queueTerminalScript(std::filesystem::path path, std::vector<std::string> arguments,
                            TerminalScriptReport report = {}, std::filesystem::path directory = {});
@@ -170,18 +175,18 @@ private:
 #endif
   size_t desktopPage = 0;
   size_t desktopPageCount = 1;
-  Window *welcome_window, *welcome_help;
-  Window *about_window;
-  Button *about_window_ok, *welcome_ok;
-  Image *welcome_image;
-  Label *about_window_info, *welcome_help_info;
+  void createWelcomeWindows(mxApp &app);
+  void createAboutWindows(mxApp &app);
+  void createTerminalWindow(mxApp &app);
+  void createMasterPieceWindow(mxApp &app, DimensionContainer *workspace);
+  void createAsteroidsWindow(mxApp &app);
+  void createTetrisWindow(mxApp &app);
   // System cursors used for the desktop. Hand is shown when hovering
   // an interactive element (icon/link); arrow is the default. These are
   // real OS cursors set via SDL_SetCursor, not drawn textures.
   SDL_Cursor *hand_cursor = nullptr;
   SDL_Cursor *reg_cursor = nullptr;
   int cursor_x = 0, cursor_y = 0;
-  Terminal *termx;
   TerminalTabs *termtabs;
 #ifdef MASTERX_LSC
   struct QueuedScript {
@@ -192,10 +197,6 @@ private:
   };
   std::deque<QueuedScript> terminalScripts;
 #endif
-  DimensionContainer *piece_cont;
-  MasterPiece *piece;
-  AsteroidsWindow *asteroid_window;
-  TetrisWindow *tetris_window;
 };
 
 } // namespace mx

@@ -15,6 +15,8 @@ public:
   void newGame();
 
 private:
+  TickCount lastUpdate = SDL_GetTicks();
+  TickCount lastFireTime = 0;
   struct Asteroid {
     float x, y;
     float dx, dy;

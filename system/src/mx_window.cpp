@@ -122,6 +122,14 @@ void Window::setIcon(SDL_Texture *icon) { this->icon = icon; }
 
 void Window::destroyWindow() { dim->destroyWindow(this); }
 
+void Window::requestClose() {
+  if (interceptClose())
+    return;
+  show(false);
+  if (remove_on)
+    destroyWindow();
+}
+
 bool Window::isPointInside(int xx, int yy) {
   return (xx >= x && xx < x + w && yy >= y && yy < y + h);
 }
@@ -398,6 +406,8 @@ void Window::show(bool b) {
       }
     }
   }
+  if (!b && shown && dim)
+    dim->checkWindowsAfterClose = true;
   shown = b;
   stateChanged(false, false, shown);
   if (shown == false) {
@@ -669,13 +679,8 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     }
 
     if (inCloseButton) {
-      if (interceptClose())
-        return true;
-      show(false);
-      if (remove_on) {
-        destroyWindow();
-        return true;
-      }
+      requestClose();
+      return true;
     }
 
     if (inMinButton) {

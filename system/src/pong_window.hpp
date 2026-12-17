@@ -18,13 +18,13 @@ public:
   virtual void screenResize(int w, int h) override;
 
   static void main(mxApp &app, Dimension *dim);
-  static DimensionContainer *dim_c;
-  static PongWindow *pong_window;
 
   void newGame();
   void resetGame();
 
 private:
+  static void createWindow(mxApp &app, DimensionContainer &workspace);
+  TickCount last = SDL_GetTicks();
   SDL_Texture *draw_tex = nullptr;
   void drawGame(mxApp &app);
   int ballX = 0;

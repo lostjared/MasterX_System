@@ -190,7 +190,6 @@ void TetrisWindow::draw(mxApp &app) {
       }
     }
 
-  static TickCount fallTime = SDL_GetTicks();
   constexpr TickCount fallInterval = 1000;
 
   const auto currentTime = SDL_GetTicks();

@@ -76,6 +76,7 @@ void DimensionContainer::destroyWindow(Window *win) {
   for (auto r = objects.begin(); r != objects.end(); ++r) {
     if (auto w = dynamic_cast<Window *>(r->get())) {
       if (w == win) {
+        checkWindowsAfterClose |= w->isVisible();
         objects.erase(r);
         mx::system_out << "MasterX System: Destroyed Window..\n";
         return;
@@ -102,18 +103,31 @@ void DimensionContainer::init(SystemBar *sbar, const std::string &name_,
   system_bar = sbar;
 }
 
+void DimensionContainer::setStartupWindows(std::function<void()> create) {
+  createStartupWindows = std::move(create);
+  createStartupWindows();
+}
+
 void DimensionContainer::setActive(bool a) {
   active = a;
-  if (active) {
-    for (auto &i : objects) {
-      if (auto win = dynamic_cast<Window *>(i.get())) {
-        if (win->reload()) {
-          if (win->isVisible() == false) {
-            win->activate();
-          }
-          win->show(true);
-        }
-      }
+  if (!active)
+    return;
+  if (createStartupWindows) {
+    if (restartOnOpen) {
+      events.window_stack.clear();
+      events.clearFocus();
+      mini_win.clear();
+      objects.clear();
+      createStartupWindows();
+      restartOnOpen = false;
+    }
+    return;
+  }
+  for (auto &object : objects) {
+    if (auto *window = dynamic_cast<Window *>(object.get()); window && window->reload()) {
+      if (!window->isVisible())
+        window->activate();
+      window->show(true);
     }
   }
 }
@@ -369,53 +383,7 @@ Dimension::Dimension(mxApp &app)
     welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
   welcome->setActive(false);
   welcome->setVisible(false);
-  welcome_window = welcome->createWindow(app);
-  welcome_window->create(welcome, "Welcome", 45, 25, 640, 480);
-  welcome_window->show(true);
-  welcome_window->setReload(false);
-  welcome_window->setCanResize(false);
-  welcome_window->removeAtClose(true);
-  welcome_window->children.push_back(std::make_unique<Image>(app));
-  welcome_image = dynamic_cast<Image *>(welcome_window->getControl());
-  welcome_image->create(app, welcome_window, "images/welcome_logo.png", 45, 45);
-  welcome_image->setGeometry(0, 0, 640, 480 - kTitleBarHeight);
-  welcome_window->children.push_back(std::make_unique<Button>(app));
-  welcome_ok = dynamic_cast<Button *>(welcome_window->getControl());
-  SDL_Rect i_rc;
-  welcome_window->getRect(i_rc);
-  welcome_ok->create(welcome_window, "Dismiss", i_rc.w - 110, i_rc.h - 35, 100,
-                     25);
-  welcome_ok->setShow(true);
-  welcome_ok->setCallback([](mxApp &app, Window *parent, SDL_Event &e) -> bool {
-    parent->show(false);
-    return true;
-  });
-  welcome_ok->setResizeCallback([&](Window *parent, int x, int y) -> void {
-    SDL_Rect rc, src;
-    parent->getRect(rc);
-    welcome_ok->setGeometry(rc.w - 110, rc.h - 40, 100, 30);
-    welcome_image->getRect(src);
-    welcome_image->setGeometry(src.x, src.y, rc.w, rc.h - kTitleBarHeight);
-    welcome_image->setWindowPos(rc.x, rc.y);
-  });
-
-  welcome_help = welcome->createWindow(app);
-  welcome_help->create(welcome, "Info", app.width - 360, 25, 320, 240);
-  welcome_help->show(true);
-  welcome_help->setReload(false);
-  welcome_help->setCanResize(false);
-  welcome_help->removeAtClose(true);
-
-  welcome_help->children.push_back(std::make_unique<Label>(app));
-  welcome_help_info = dynamic_cast<Label *>(welcome_help->getControl());
-  std::vector<std::string> info_help{
-      "MasterX System v" + app.version, "Created by Jared Bruni",
-      "Virtual Environment", "written in C++20", "https://lostsidedead.biz"};
-  welcome_help_info->create_multi(welcome_help, info_help, {0, 0, 0, 255}, 25,
-                                  25);
-  welcome_help_info->loadFont(app.system_font, 16);
-  welcome_help_info->linkMode(false);
-  welcome->events.setFocus(welcome_window);
+  welcome->setStartupWindows([this, &app] { createWelcomeWindows(app); });
 
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
   about = dynamic_cast<DimensionContainer *>(getDimension());
@@ -430,39 +398,7 @@ Dimension::Dimension(mxApp &app)
     about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
   about->setActive(false);
   about->setVisible(false);
-  about_window = about->createWindow(app);
-  int centered_x = (app.width - 800) / 2;
-  int centered_y = (app.height - 600) / 2;
-  about_window->create(about, "About", centered_x, centered_y - 35, 800, 600);
-  about_window->show(true);
-  about_window->setReload(false);
-  about_window->removeAtClose(true);
-  about_window->children.push_back(std::make_unique<Image>(app));
-  Image *image = dynamic_cast<Image *>(about_window->getControl());
-  image->create(app, about_window, "images/logo.png", 0, 0);
-  image->setGeometry(0, 0, 800, 600 - kTitleBarHeight);
-
-  about_window->children.push_back(std::make_unique<Button>(app));
-  about_window_ok = dynamic_cast<Button *>(about_window->getControl());
-
-  about_window_ok->create(about_window, "Ok", 800 - 110, 600 - 35, 100, 25);
-  about_window_ok->setShow(true);
-  about_window_ok->setCallback(
-      [](mxApp &app, Window *parent, SDL_Event &e) -> bool {
-        parent->show(false);
-        return false;
-      });
-  about_window->children.push_back(std::make_unique<Label>(app));
-  about_window_info = dynamic_cast<Label *>(about_window->getControl());
-  std::vector<std::string> info_text{
-      "MasterX System v" + app.version, "written by Jared Bruni",
-      "(C) 2026 LostSideDead Software", "https://lostsidedead.biz",
-      "\"Open Source, Open Mind\""};
-  about_window_info->create_multi(about_window, info_text, {255, 255, 255, 255},
-                                  25, 25);
-  about_window_info->loadFont(app.system_font, 36);
-  about_window_info->linkMode(false);
-  about_window->setCanResize(false);
+  about->setStartupWindows([this, &app] { createAboutWindows(app); });
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
   term = dynamic_cast<DimensionContainer *>(getDimension());
   if (!term) {
@@ -475,6 +411,179 @@ Dimension::Dimension(mxApp &app)
   term->setVisible(false);
   system_bar->activateDimension(1);
   system_bar->activateDimension(0);
+  term->setIcon(loadTexture(app, "images/term.png"));
+  term->setStartupWindows([this, &app] { createTerminalWindow(app); });
+  term->setMatrix(app, matrix_texture, false);
+  dimensions.push_back(std::make_unique<DimensionContainer>(app));
+  auto *piece_cont = dynamic_cast<DimensionContainer *>(getDimension());
+  if (!piece_cont) {
+    mx::system_err << "MasterX System: Bad cast..\n";
+    mx::system_err.flush();
+    exit(EXIT_FAILURE);
+  }
+
+  SDL_Texture *rtex = loadTexture(app, "images/mp_dat/mp_wall.png");
+  piece_cont->init(system_bar, "MastePiece", rtex);
+  piece_cont->setActive(false);
+  piece_cont->setVisible(false);
+  piece_cont->setIcon(loadTexture(app, "images/mp_dat/block_red.png"));
+  piece_cont->setStartupWindows([this, &app, piece_cont] { createMasterPieceWindow(app, piece_cont); });
+
+  dimensions.push_back(std::make_unique<DimensionContainer>(app));
+  asteroid = dynamic_cast<DimensionContainer *>(getDimension());
+  if (!asteroid) {
+    mx::system_err << "MasterX System: Bad cast..\n";
+    mx::system_err.flush();
+    exit(EXIT_FAILURE);
+  }
+  asteroid->init(system_bar, "Asteroids",
+                 loadTexture(app, "images/spacebg.png"));
+  asteroid->setActive(false);
+  asteroid->setVisible(false);
+  asteroid->setIcon(loadTexture(app, "images/ship.png"));
+  asteroid->setStartupWindows([this, &app] { createAsteroidsWindow(app); });
+
+  dimensions.push_back(std::make_unique<DimensionContainer>(app));
+  tetris = dynamic_cast<DimensionContainer *>(getDimension());
+  if (!tetris) {
+    mx::system_err << "MasterX System: Bad cast..\n";
+    mx::system_err.flush();
+    exit(EXIT_FAILURE);
+  }
+  tetris->init(system_bar, "Tetris", loadTexture(app, "images/tetrisbg.png"));
+  tetris->setActive(false);
+  tetris->setVisible(false);
+  tetris->setIcon(loadTexture(app, "images/tetrisicon.png"));
+  tetris->setStartupWindows([this, &app] { createTetrisWindow(app); });
+
+  system_bar->setDimensions(&dimensions);
+
+  PacWindow::main(app, this);
+  PongWindow::main(app, this);
+
+  // Built-in workspaces use their display names as configuration sections.
+  for (auto &screen : dimensions) {
+    auto *workspace = dynamic_cast<DimensionContainer *>(screen.get());
+    if (!workspace)
+      continue;
+    auto section = workspace->name;
+    if (workspace == dash)
+      section = "desktop";
+    else if (workspace == term)
+      section = "terminal";
+    else if (section == "MastePiece")
+      section = "MasterPiece";
+    const bool randomByDefault = workspace == welcome || workspace == about || workspace == term;
+    const auto background = app.config.valueOr(section, "wallpaper", randomByDefault ? "default" : "");
+    if (background == "default")
+      workspace->setRandomWallpaper(app);
+    else if (!background.empty())
+      workspace->replaceWallpaper(loadTexture(app, background));
+    const auto shader = app.config.valueOr(section, "shader");
+    if (!shader.empty())
+      workspace->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, shader));
+  }
+  termtabs->setWallpaper(term->wallpaper);
+
+  setCurrentDimension(1);
+  system_bar->activateDimension(1);
+  // Use real OS cursors instead of software-drawn cursor textures.
+  // SDL falls back to a built-in default if the platform theme has no
+  // entry for the requested kind, so these always succeed.
+  reg_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
+  hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+  if (reg_cursor)
+    SDL_SetCursor(reg_cursor);
+  app.config.backupSuccessfulLoad();
+}
+
+void Dimension::createWelcomeWindows(mxApp &app) {
+  auto *welcome_window = welcome->createWindow(app);
+  welcome_window->create(welcome, "Welcome", 45, 25, 640, 480);
+  welcome_window->show(true);
+  welcome_window->setCanResize(false);
+  welcome_window->removeAtClose(true);
+  welcome_window->children.push_back(std::make_unique<Image>(app));
+  auto *welcome_image = dynamic_cast<Image *>(welcome_window->getControl());
+  welcome_image->create(app, welcome_window, "images/welcome_logo.png", 45, 45);
+  welcome_image->setGeometry(0, 0, 640, 480 - kTitleBarHeight);
+  welcome_window->children.push_back(std::make_unique<Button>(app));
+  auto *welcome_ok = dynamic_cast<Button *>(welcome_window->getControl());
+  SDL_Rect i_rc;
+  welcome_window->getRect(i_rc);
+  welcome_ok->create(welcome_window, "Dismiss", i_rc.w - 110, i_rc.h - 35, 100,
+                     25);
+  welcome_ok->setShow(true);
+  welcome_ok->setCallback([](mxApp &app, Window *parent, SDL_Event &e) -> bool {
+    parent->show(false);
+    return true;
+  });
+  welcome_ok->setResizeCallback([welcome_ok, welcome_image](Window *parent, int x, int y) -> void {
+    SDL_Rect rc, src;
+    parent->getRect(rc);
+    welcome_ok->setGeometry(rc.w - 110, rc.h - 40, 100, 30);
+    welcome_image->getRect(src);
+    welcome_image->setGeometry(src.x, src.y, rc.w, rc.h - kTitleBarHeight);
+    welcome_image->setWindowPos(rc.x, rc.y);
+  });
+
+  auto *welcome_help = welcome->createWindow(app);
+  welcome_help->create(welcome, "Info", app.width - 360, 25, 320, 240);
+  welcome_help->show(true);
+  welcome_help->setCanResize(false);
+  welcome_help->removeAtClose(true);
+
+  welcome_help->children.push_back(std::make_unique<Label>(app));
+  auto *welcome_help_info = dynamic_cast<Label *>(welcome_help->getControl());
+  std::vector<std::string> info_help{
+      "MasterX System v" + app.version, "Created by Jared Bruni",
+      "Virtual Environment", "written in C++20", "https://lostsidedead.biz"};
+  welcome_help_info->create_multi(welcome_help, info_help, {0, 0, 0, 255}, 25,
+                                  25);
+  welcome_help_info->loadFont(app.system_font, 16);
+  welcome_help_info->linkMode(false);
+  welcome->events.setFocus(welcome_window);
+  welcome_window->setSystemBar(system_bar);
+  welcome_help->setSystemBar(system_bar);
+}
+
+void Dimension::createAboutWindows(mxApp &app) {
+  auto *about_window = about->createWindow(app);
+  int centered_x = (app.width - 800) / 2;
+  int centered_y = (app.height - 600) / 2;
+  about_window->create(about, "About", centered_x, centered_y - 35, 800, 600);
+  about_window->show(true);
+  about_window->removeAtClose(true);
+  about_window->children.push_back(std::make_unique<Image>(app));
+  Image *image = dynamic_cast<Image *>(about_window->getControl());
+  image->create(app, about_window, "images/logo.png", 0, 0);
+  image->setGeometry(0, 0, 800, 600 - kTitleBarHeight);
+
+  about_window->children.push_back(std::make_unique<Button>(app));
+  auto *about_window_ok = dynamic_cast<Button *>(about_window->getControl());
+
+  about_window_ok->create(about_window, "Ok", 800 - 110, 600 - 35, 100, 25);
+  about_window_ok->setShow(true);
+  about_window_ok->setCallback(
+      [](mxApp &app, Window *parent, SDL_Event &e) -> bool {
+        parent->show(false);
+        return false;
+      });
+  about_window->children.push_back(std::make_unique<Label>(app));
+  auto *about_window_info = dynamic_cast<Label *>(about_window->getControl());
+  std::vector<std::string> info_text{
+      "MasterX System v" + app.version, "written by Jared Bruni",
+      "(C) 2026 LostSideDead Software", "https://lostsidedead.biz",
+      "\"Open Source, Open Mind\""};
+  about_window_info->create_multi(about_window, info_text, {255, 255, 255, 255},
+                                  25, 25);
+  about_window_info->loadFont(app.system_font, 36);
+  about_window_info->linkMode(false);
+  about_window->setCanResize(false);
+  about_window->setSystemBar(system_bar);
+}
+
+void Dimension::createTerminalWindow(mxApp &app) {
   term->objects.push_back(std::make_unique<TerminalTabs>(app));
   termtabs = dynamic_cast<TerminalTabs *>(term->objects[0].get());
   if (!termtabs) {
@@ -482,7 +591,6 @@ Dimension::Dimension(mxApp &app)
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-  termx = termtabs->activeTab();
   const int baseWidth = 1280;
   const int baseHeight = 720;
   int screenWidth = app.width;
@@ -497,8 +605,6 @@ Dimension::Dimension(mxApp &app)
                    windowHeight);
   termtabs->screenResize(screenWidth, screenHeight);
   term->events.addWindow(termtabs);
-  term->setIcon(loadTexture(app, "images/term.png"));
-  termtabs->setReload(true);
   termtabs->setIcon(loadTexture(app, "images/term.png"));
   Menu_ID term_file = termtabs->menu.addHeader(create_header("File"));
   Menu_ID term_edit = termtabs->menu.addHeader(create_header("Edit"));
@@ -656,15 +762,6 @@ Dimension::Dimension(mxApp &app)
       create_menu_item("Hyperspace",
                        makeEffectCallback(Terminal::TermEffect::Hyperspace)));
 
-  term->setMatrix(app, matrix_texture, false);
-  dimensions.push_back(std::make_unique<DimensionContainer>(app));
-  piece_cont = dynamic_cast<DimensionContainer *>(getDimension());
-  if (!piece_cont) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-
   Menu_ID hlp_hte_menu = termtabs->menu.addHeader(create_header("Help"));
   termtabs->menu.addItem(
       hlp_hte_menu, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
@@ -676,23 +773,21 @@ Dimension::Dimension(mxApp &app)
             return true;
           }));
 
-  SDL_Texture *rtex = loadTexture(app, "images/mp_dat/mp_wall.png");
-  piece_cont->init(system_bar, "MastePiece", rtex);
-  piece_cont->setActive(false);
-  piece_cont->setVisible(false);
-  piece_cont->objects.push_back(std::make_unique<MasterPiece>(app));
-  piece = dynamic_cast<MasterPiece *>(piece_cont->objects[0].get());
-  if (!piece) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  termtabs->setSystemBar(system_bar);
+  termtabs->setWallpaper(term->wallpaper);
+  termtabs->show(true);
+}
+
+void Dimension::createMasterPieceWindow(mxApp &app, DimensionContainer *piece_cont) {
+  auto window = std::make_unique<MasterPiece>(app);
+  auto *piece = window.get();
+  piece_cont->objects.push_back(std::move(window));
+  piece->setSystemBar(system_bar);
   piece_cont->events.addWindow(piece);
-  piece_cont->setIcon(loadTexture(app, "images/mp_dat/block_red.png"));
-  windowWidth = static_cast<int>(640 * scaleX);
-  windowHeight = static_cast<int>(480 * scaleY);
-  windowPosX = (screenWidth - windowWidth) / 2;
-  windowPosY = (screenHeight - windowHeight) / 2;
+  const int windowWidth = app.width * 640 / 1280;
+  const int windowHeight = app.height * 480 / 720;
+  const int windowPosX = (app.width - windowWidth) / 2;
+  const int windowPosY = (app.height - windowHeight) / 2;
   piece->create(piece_cont, "MasterPiece", windowPosX, windowPosY, windowWidth,
                 windowHeight);
 
@@ -740,33 +835,22 @@ Dimension::Dimension(mxApp &app)
           }));
 
   piece->show(true);
-  piece->setReload(true);
   piece->setIcon(loadTexture(app, "images/mp_dat/block_dblue.png"));
+}
 
-  dimensions.push_back(std::make_unique<DimensionContainer>(app));
-  asteroid = dynamic_cast<DimensionContainer *>(getDimension());
-  if (!asteroid) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  asteroid->init(system_bar, "Asteroids",
-                 loadTexture(app, "images/spacebg.png"));
-  asteroid->setActive(false);
-  asteroid->setVisible(false);
-  asteroid->setIcon(loadTexture(app, "images/ship.png"));
-  asteroid->objects.push_back(std::make_unique<AsteroidsWindow>(app));
-  asteroid_window = dynamic_cast<AsteroidsWindow *>(asteroid->objects[0].get());
-  if (!asteroid_window) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+void Dimension::createAsteroidsWindow(mxApp &app) {
+  auto window = std::make_unique<AsteroidsWindow>(app);
+  auto *asteroid_window = window.get();
+  asteroid->objects.push_back(std::move(window));
+  asteroid_window->setSystemBar(system_bar);
+  const int windowWidth = app.width * 640 / 1280;
+  const int windowHeight = app.height * 480 / 720;
+  const int windowPosX = (app.width - windowWidth) / 2;
+  const int windowPosY = (app.height - windowHeight) / 2;
   asteroid_window->create(asteroid, "Asteroids", windowPosX, windowPosY,
                           windowWidth, windowHeight);
   asteroid->events.addWindow(asteroid_window);
   asteroid_window->show(true);
-  asteroid_window->setReload(true);
   asteroid_window->setIcon(loadTexture(app, "images/ship.png"));
   Menu_ID m_aster = asteroid_window->menu.addHeader(create_header("Game"));
   asteroid_window->menu.addItem(
@@ -790,44 +874,30 @@ Dimension::Dimension(mxApp &app)
                 "(C) 2026 LostSideDead Software writen by Jared Bruni");
             return true;
           }));
+}
 
-  dimensions.push_back(std::make_unique<DimensionContainer>(app));
-  tetris = dynamic_cast<DimensionContainer *>(getDimension());
-  if (!tetris) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  tetris->init(system_bar, "Tetris", loadTexture(app, "images/tetrisbg.png"));
-  tetris->setActive(false);
-  tetris->setVisible(false);
-  tetris->setIcon(loadTexture(app, "images/tetrisicon.png"));
-  tetris->objects.push_back(std::make_unique<TetrisWindow>(app));
-  tetris_window = dynamic_cast<TetrisWindow *>(tetris->objects[0].get());
-  if (!tetris_window) {
-    mx::system_err << "MasterX System: Bad cast..\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
-  windowWidth = static_cast<int>(300 * scaleX);
-  windowHeight = static_cast<int>(630 * scaleY);
-  windowPosX = (screenWidth - windowWidth) / 2;
-  windowPosY = (screenHeight - windowHeight) / 2;
+void Dimension::createTetrisWindow(mxApp &app) {
+  auto window = std::make_unique<TetrisWindow>(app);
+  auto *tetris_window = window.get();
+  tetris->objects.push_back(std::move(window));
+  tetris_window->setSystemBar(system_bar);
+  const int windowWidth = app.width * 300 / 1280;
+  const int windowHeight = app.height * 630 / 720;
+  const int windowPosX = (app.width - windowWidth) / 2;
   tetris_window->create(tetris, "Tetris", windowPosX, 10, windowWidth,
                         windowHeight);
   tetris->events.addWindow(tetris_window);
   tetris_window->show(true);
-  tetris_window->setReload(true);
   tetris_window->setIcon(loadTexture(app, "images/tetrisicon.png"));
   Menu_ID t_ = tetris_window->menu.addHeader(create_header("Game"));
   tetris_window->menu.addItem(
       t_,
       tetris_window->menu.addIcon(loadTexture(app, "images/tetrisicon.png")),
       create_menu_item(
-          "New Game", [&](mxApp &app, Window *win, SDL_Event &e) -> bool {
+          "New Game", [tetris_window](mxApp &app, Window *win, SDL_Event &e) -> bool {
             MX_MessageBox::OkCancelMX_MessageBox(
                 app, win->dim, "New Game?", "Do you wish to start a new game?",
-                [&](mxApp &app, Window *win, int button) -> bool {
+                [tetris_window](mxApp &app, Window *win, int button) -> bool {
                   switch (button) {
                   case 1: {
                     tetris_window->resetGame();
@@ -848,53 +918,6 @@ Dimension::Dimension(mxApp &app)
                 "(C) 2026 LostSideDead Software written by Jared Bruni");
             return true;
           }));
-
-  tetris_window->setSystemBar(system_bar);
-  asteroid_window->setSystemBar(system_bar);
-  piece->setSystemBar(system_bar);
-  system_bar->setDimensions(&dimensions);
-  welcome_window->setSystemBar(system_bar);
-  welcome_help->setSystemBar(system_bar);
-  about_window->setSystemBar(system_bar);
-  termtabs->setSystemBar(system_bar);
-
-  PacWindow::main(app, this);
-  PongWindow::main(app, this);
-
-  // Built-in workspaces use their display names as configuration sections.
-  for (auto &screen : dimensions) {
-    auto *workspace = dynamic_cast<DimensionContainer *>(screen.get());
-    if (!workspace)
-      continue;
-    auto section = workspace->name;
-    if (workspace == dash)
-      section = "desktop";
-    else if (workspace == term)
-      section = "terminal";
-    else if (section == "MastePiece")
-      section = "MasterPiece";
-    const bool randomByDefault = workspace == welcome || workspace == about || workspace == term;
-    const auto background = app.config.valueOr(section, "wallpaper", randomByDefault ? "default" : "");
-    if (background == "default")
-      workspace->setRandomWallpaper(app);
-    else if (!background.empty())
-      workspace->replaceWallpaper(loadTexture(app, background));
-    const auto shader = app.config.valueOr(section, "shader");
-    if (!shader.empty())
-      workspace->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, shader));
-  }
-  termtabs->setWallpaper(term->wallpaper);
-
-  setCurrentDimension(1);
-  system_bar->activateDimension(1);
-  // Use real OS cursors instead of software-drawn cursor textures.
-  // SDL falls back to a built-in default if the platform theme has no
-  // entry for the requested kind, so these always succeed.
-  reg_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
-  hand_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
-  if (reg_cursor)
-    SDL_SetCursor(reg_cursor);
-  app.config.backupSuccessfulLoad();
 }
 
 void Dimension::setCurrentDimension(int dim) {
@@ -903,6 +926,27 @@ void Dimension::setCurrentDimension(int dim) {
 
 int Dimension::getCurrentDimension() const {
   return system_bar->getCurrentDimension();
+}
+
+void Dimension::closeEmptyDimensions() {
+  // Process background dimensions first so the active one cannot return to
+  // a dimension whose last window also closed in this batch.
+  const auto current = getCurrentDimension();
+  const auto closeIfEmpty = [&](int index) {
+    if (index <= 0 || index >= static_cast<int>(dimensions.size()))
+      return;
+    auto *dimension = static_cast<DimensionContainer *>(dimensions[index].get());
+    if (dimension && std::exchange(dimension->checkWindowsAfterClose, false) &&
+        dimension->isActive() && dimension->events.allHidden()) {
+      dimension->restartOnOpen = static_cast<bool>(dimension->createStartupWindows);
+      system_bar->closeDimension(index);
+    }
+  };
+  for (int index = 1; index < static_cast<int>(dimensions.size()); ++index) {
+    if (index != current)
+      closeIfEmpty(index);
+  }
+  closeIfEmpty(current);
 }
 
 void Dimension::removeScriptDimension(int index, int previous) {
@@ -1227,6 +1271,7 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
 }
 
 void Dimension::draw(mxApp &app) {
+  closeEmptyDimensions();
 #if defined(MASTERX_LSC) && !defined(_WIN32)
   if (wallpaperSelection && wallpaperSelection->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     auto selection = std::move(*wallpaperSelection);
