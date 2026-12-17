@@ -636,9 +636,68 @@ void TextEditor::insertString(const std::string &s) {
       continue;
     else if (c == '\t')
       insertString("    ");
-    else if (static_cast<unsigned char>(c) >= 32)
+    else if (c == '}' && embedded && highlightC &&
+             lines[cursorRow].substr(0, cursorCol).find_first_not_of(" \t") == std::string::npos) {
+      // Align a closing brace with the indentation of its matching opener.
+      int depth = 0;
+      std::optional<Position> opener;
+      for (int row = cursorRow; row >= 0 && !opener; --row) {
+        const auto &line = lines[row];
+        int from = row == cursorRow ? cursorCol - 1 : static_cast<int>(line.size()) - 1;
+        for (int col = from; col >= 0; --col) {
+          bool ignored = false;
+          for (const auto &span : syntaxForRow(row).spans)
+            if (span.begin <= static_cast<size_t>(col) && static_cast<size_t>(col) < span.end) {
+              ignored = true;
+              break;
+            }
+          if (ignored) continue;
+          if (line[col] == '}') ++depth;
+          else if (line[col] == '{' && depth-- == 0) {
+            opener = Position{row, col};
+            break;
+          }
+        }
+      }
+      if (opener) {
+        const auto &line = lines[opener->first];
+        const auto indent = line.substr(0, line.find_first_not_of(" \t"));
+        lines[cursorRow].replace(0, cursorCol, indent);
+        cursorCol = static_cast<int>(indent.size());
+        markEdited(cursorRow);
+      }
+      insertChar(c);
+    } else if (static_cast<unsigned char>(c) >= 32)
       insertChar(c);
   }
+}
+
+std::optional<TextEditor::Position> TextEditor::matchingBrace(Position brace) {
+  if (brace.first < 0 || brace.first >= static_cast<int>(lines.size()) ||
+      brace.second < 0 || brace.second >= static_cast<int>(lines[brace.first].size()))
+    return std::nullopt;
+  const char symbol = lines[brace.first][brace.second];
+  if (symbol != '{' && symbol != '}') return std::nullopt;
+  const auto ignored = [this](int row, int col) {
+    for (const auto &span : syntaxForRow(row).spans)
+      if (span.begin <= static_cast<size_t>(col) && static_cast<size_t>(col) < span.end)
+        return true;
+    return false;
+  };
+  if (ignored(brace.first, brace.second)) return std::nullopt;
+  int depth = 0;
+  const int direction = symbol == '{' ? 1 : -1;
+  for (int row = brace.first; row >= 0 && row < static_cast<int>(lines.size()); row += direction) {
+    const auto &line = lines[row];
+    for (int col = row == brace.first ? brace.second : direction > 0 ? 0 : static_cast<int>(line.size()) - 1;
+         col >= 0 && col < static_cast<int>(line.size()); col += direction) {
+      if (ignored(row, col)) continue;
+      if (line[col] == symbol) ++depth;
+      else if (line[col] == (symbol == '{' ? '}' : '{') && --depth == 0)
+        return Position{row, col};
+    }
+  }
+  return std::nullopt;
 }
 
 void TextEditor::backspace() {
@@ -1005,10 +1064,31 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     }
 
     SDL_RenderSetClipRect(app.ren, &editArea);
+    std::optional<Position> brace;
+    std::optional<Position> mate;
+    if (highlightC && focused && !hasTextPrompt()) {
+      const auto &line = lines[cursorRow];
+      int column = cursorCol;
+      if (column >= static_cast<int>(line.size()) ||
+          (line[column] != '{' && line[column] != '}')) --column;
+      if (column >= 0 && column < static_cast<int>(line.size()) &&
+          (line[column] == '{' || line[column] == '}')) {
+        brace = Position{cursorRow, column};
+        mate = matchingBrace(*brace);
+      }
+    }
     for (int index = 0; index < viewRows && topRow + index < static_cast<int>(lines.size()); ++index) {
       const int row = topRow + index;
       const auto &source = lines[row];
       const int y = editArea.y + index * lineH;
+      for (const auto &position : {brace, mate}) {
+        if (position && position->first == row) {
+          const int cell = cells(std::string_view(source).substr(0, position->second));
+          if (cell >= leftCol && cell < leftCol + viewCols)
+            paint({editArea.x + (cell - leftCol) * charW, y, charW, lineH},
+                  SDL_Color{248, 248, 248, 255});
+        }
+      }
       if (hasSelection() && row >= start.first && row <= end.first) {
         const int first = row == start.first ? cells(std::string_view(source).substr(0, start.second)) : 0;
         const int last = row == end.first ? cells(std::string_view(source).substr(0, end.second))
@@ -1020,6 +1100,16 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
       const int first = byteAtCell(source, leftCol);
       const int last = byteAtCell(source, leftCol + viewCols + 1);
       renderSourceLine(app, row, first, last, editArea.x, y);
+      for (const auto &position : {brace, mate}) {
+        if (position && position->first == row) {
+          const int cell = cells(std::string_view(source).substr(0, position->second));
+          if (cell >= leftCol && cell < leftCol + viewCols) {
+            renderText(app, source.substr(position->second, 1),
+                       editArea.x + (cell - leftCol) * charW, y,
+                       SDL_Color{20, 55, 155, 255});
+          }
+        }
+      }
     }
     const int column = cells(std::string_view(lines[cursorRow]).substr(0, cursorCol));
     if (!logView && focused && !hasTextPrompt() && cursorRow >= topRow && cursorRow < topRow + viewRows &&
@@ -1098,7 +1188,9 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   std::string titleText =
       " MX Editor   File: " + tname + (isModified() ? "  [Modified]" : "") +
       (highlightC ? "  [C syntax]" : "");
-  renderLine(app, titleText, area.x + margin, area.y + 2);
+  renderLine(app, titleText, area.x + margin + charW * 25, area.y + 2);
+  // Keep the classic edit.exe keyboard menu visible in the terminal editor.
+  renderLine(app, "File   Edit   Search   Help", area.x + margin, area.y + 2);
 
   // Help bar at bottom: nano-style hints.
   SDL_Rect help = {area.x, area.y + area.h - helpH, area.w, helpH};
@@ -1113,6 +1205,9 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   fillRect(app, status, 20, 20, 20, 255);
   if (SDL_GetTicks() < statusUntil && !statusMsg.empty()) {
     renderLine(app, "[ " + statusMsg + " ]", area.x + margin, status.y + 2);
+  } else if (searchAction) {
+    const std::string label = *searchAction == TextSearchAction::goToLine ? "Go to line: " : "Find: ";
+    renderLine(app, label + promptInput, area.x + margin, status.y + 2);
   } else if (prompt != PromptMode::None) {
     std::string label;
     switch (prompt) {
@@ -1188,6 +1283,23 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
     if ((t / 500) % 2 == 0) {
       SDL_SetRenderDrawColor(app.ren, color.r, color.g, color.b, 255);
       SDL_RenderDrawLine(app.ren, cx, cy, cx, cy + lineH);
+    }
+  }
+
+  if (fileMenuOpen) {
+    static constexpr const char *items[][4] = {
+        {"Save", "Save As", "Exit", "Cancel"},
+        {"Undo", "Redo", "Cut Line", "Cancel"},
+        {"Find", "Find Next", "Go to Line", "Cancel"},
+        {"Alt+F File", "Alt+E Edit", "Alt+S Search", "Cancel"}};
+    static constexpr int offsets[] = {0, 7, 14, 23};
+    const SDL_Rect menu{area.x + margin + offsets[menuIndex] * charW,
+                        area.y + titleH, charW * 18, lineH * 4 + 6};
+    fillRect(app, menu, 35, 35, 45, 255);
+    for (int i = 0; i < 4; ++i) {
+      if (i == fileMenuItem)
+        fillRect(app, {menu.x, menu.y + 2 + i * lineH, menu.w, lineH}, 70, 90, 130, 255);
+      renderLine(app, items[menuIndex][i], menu.x + margin, menu.y + 3 + i * lineH);
     }
   }
 }
@@ -1380,6 +1492,113 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
   if (!active)
     return false;
 
+  if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+    const int x = static_cast<int>(e.button.x);
+    const int y = static_cast<int>(e.button.y);
+    if (y >= editArea.y - lineH - 4 && y < editArea.y) {
+      const int column = (x - editArea.x) / std::max(1, charW);
+      const int starts[] = {0, 7, 14, 23};
+      const int ends[] = {4, 11, 20, 27};
+      for (int i = 0; i < 4; ++i) {
+        if (column >= starts[i] && column < ends[i]) {
+          menuIndex = i;
+          fileMenuItem = 0;
+          fileMenuOpen = true;
+          return true;
+        }
+      }
+    }
+    if (fileMenuOpen) {
+      const int starts[] = {0, 7, 14, 23};
+      const int menuX = editArea.x + starts[menuIndex] * charW;
+      if (x >= menuX && x < menuX + 18 * charW && y >= editArea.y &&
+          y < editArea.y + lineH * 4 + 6) {
+        fileMenuItem = std::clamp((y - editArea.y - 2) / std::max(1, lineH), 0, 3);
+        SDL_Event select{};
+        select.type = SDL_KEYDOWN;
+        select.key.key = SDLK_RETURN;
+        return event(app, select);
+      }
+      fileMenuOpen = false;
+    }
+  }
+
+  if (e.type == SDL_KEYDOWN) {
+    const auto key = mx::eventKey(e);
+    const auto modifiers = mx::eventKeyModifiers(e);
+    const bool fileMenuKey =
+#ifdef MASTERX_SDL3
+        key == SDLK_F;
+#else
+        key == SDLK_f;
+#endif
+    if ((modifiers & KMOD_ALT) && (fileMenuKey || key == SDLK_e ||
+                                   key == SDLK_s || key == 'h')) {
+      const int selected = fileMenuKey ? 0 : key == SDLK_e ? 1 : key == SDLK_s ? 2 : 3;
+      fileMenuOpen = !fileMenuOpen || menuIndex != selected;
+      menuIndex = selected;
+      fileMenuItem = 0;
+      return true;
+    }
+    if (fileMenuOpen) {
+      if (key == SDLK_ESCAPE) {
+        fileMenuOpen = false;
+        return true;
+      }
+      if (key == SDLK_UP || key == SDLK_DOWN) {
+        fileMenuItem = (fileMenuItem + (key == SDLK_DOWN ? 1 : 3)) % 4;
+        return true;
+      }
+      if (key == SDLK_LEFT || key == SDLK_RIGHT) {
+        menuIndex = (menuIndex + (key == SDLK_RIGHT ? 1 : 3)) % 4;
+        fileMenuItem = 0;
+        return true;
+      }
+      if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+        const int item = fileMenuItem;
+        fileMenuOpen = false;
+        if (menuIndex == 1) {
+          if (item == 0) edit(TextEditAction::undo);
+          else if (item == 1) edit(TextEditAction::redo);
+          else if (item == 2) {
+            clampCursor();
+            markEdited(cursorRow);
+            if (lines.size() == 1) lines[0].clear();
+            else lines.erase(lines.begin() + cursorRow);
+            clampCursor();
+            cursorCol = 0;
+          }
+        } else if (menuIndex == 2) {
+          if (item == 0) search(TextSearchAction::find);
+          else if (item == 1) search(TextSearchAction::next);
+          else if (item == 2) search(TextSearchAction::goToLine);
+        } else if (menuIndex == 0 && item == 0) {
+          if (filename.empty()) {
+            prompt = PromptMode::SaveFilename;
+            promptInput.clear();
+            promptCursor = 0;
+          } else {
+            save();
+          }
+        } else if (menuIndex == 0 && item == 1) {
+          prompt = PromptMode::SaveFilename;
+          promptInput = filename;
+          promptCursor = static_cast<int>(promptInput.size());
+        } else if (menuIndex == 0 && item == 2) {
+          if (isModified())
+            prompt = PromptMode::ExitConfirm;
+          else
+            active = false;
+        }
+        return true;
+      }
+      return true;
+    }
+  }
+
+  if (hasTextPrompt() && searchEvent(e))
+    return true;
+
   // ---- Prompt handling: takes precedence over normal editing. ----
   if (prompt != PromptMode::None) {
     if (e.type == SDL_TEXTINPUT) {
@@ -1476,8 +1695,12 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
   }
 
   // ---- Normal editing. ----
+  const bool mouseInput = e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
+                          e.type == SDL_MOUSEMOTION;
   if (mouseEvent(e))
     return true;
+  if (mouseInput)
+    return false;
   if (e.type == SDL_TEXTINPUT) {
     insertString(e.text.text);
     return true;

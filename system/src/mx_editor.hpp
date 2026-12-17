@@ -140,6 +140,9 @@ private:
   std::string promptInput;
   int promptCursor = 0;
   bool exitAfterSave = false;
+  bool fileMenuOpen = false;
+  int menuIndex = 0;
+  int fileMenuItem = 0;
   std::optional<TextSearchAction> searchAction;
   std::string searchQuery;
   bool enteringReplacement = false;
@@ -189,6 +192,7 @@ private:
   void toggleComment();
   void goToLine();
   bool findNext();
+  std::optional<Position> matchingBrace(Position brace);
   void replaceMatches(bool all);
   size_t replaceAllMatches();
   bool searchEvent(SDL_Event &event);

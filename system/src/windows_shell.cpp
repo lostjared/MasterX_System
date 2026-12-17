@@ -1,6 +1,7 @@
 #include "windows_shell.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cwctype>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -325,6 +326,41 @@ void addBundledBinToPath(const std::filesystem::path &executableDirectory) {
   _wputenv_s(L"PATH", path.c_str());
 }
 
+static void addWingetNanoToPath() {
+  wchar_t *localAppData = nullptr;
+  size_t size = 0;
+  if (_wdupenv_s(&localAppData, &size, L"LOCALAPPDATA") != 0 || !localAppData)
+    return;
+  const std::unique_ptr<wchar_t, decltype(&std::free)> local(localAppData, std::free);
+  const auto packages = std::filesystem::path(local.get()) / L"Microsoft" / L"WinGet" / L"Packages";
+  std::error_code error;
+  if (!std::filesystem::is_directory(packages, error))
+    return;
+  for (const auto &entry : std::filesystem::directory_iterator(packages, error)) {
+    if (error || !entry.is_directory(error))
+      continue;
+    auto name = entry.path().filename().wstring();
+    std::transform(name.begin(), name.end(), name.begin(), towlower);
+    if (name.find(L"nano") == std::wstring::npos)
+      continue;
+    const auto bin = entry.path() / L"bin";
+    if (!std::filesystem::is_directory(bin, error))
+      continue;
+    wchar_t *existingPath = nullptr;
+    size_t existingSize = 0;
+    if (_wdupenv_s(&existingPath, &existingSize, L"PATH") != 0)
+      return;
+    const std::unique_ptr<wchar_t, decltype(&std::free)> previous(existingPath, std::free);
+    auto path = bin.native();
+    if (existingSize > 1) {
+      path += L';';
+      path += previous.get();
+    }
+    _wputenv_s(L"PATH", path.c_str());
+    return;
+  }
+}
+
 bool isWindowsTerminalEditor(std::string_view command) {
   const auto first = command.find_first_not_of(" \t");
   if (first == std::string_view::npos)
@@ -495,6 +531,7 @@ int runWindowsTerminalEditor(const std::string &command,
                              const std::atomic<bool> &interrupted,
                              ShellTerminal &terminal,
                              const std::function<void(std::string_view)> &output) {
+  addWingetNanoToPath();
   const auto wide = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
   return runConsoleCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wide), directory, interrupted,
                            terminal, true, output);

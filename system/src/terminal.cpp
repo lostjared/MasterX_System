@@ -412,6 +412,8 @@ std::string Terminal::keyToPtyBytes(SDL_Keycode sym, Uint16 mod) {
     char c = static_cast<char>((sym - SDLK_a + 1) & 0x1f);
     return withAlt(std::string(1, c));
   }
+  if (alt && sym >= SDLK_a && sym <= SDLK_z)
+    return withAlt(std::string(1, static_cast<char>('a' + sym - SDLK_a)));
   if (ctrl) {
     switch (sym) {
     case SDLK_SPACE:
@@ -2881,7 +2883,8 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       if (Window::event(app, e))
         return true;
     }
-    editor->event(app, e);
+    if (!editor->event(app, e))
+      return Window::event(app, e);
     if (!editor->isActive()) {
       print("\n[ editor closed ]\n");
       editor.reset();
@@ -3454,11 +3457,11 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     const auto commandWords = splitText(command);
     std::string editorName;
     size_t fileWord = 0;
-    if (!commandWords.empty() && (commandWords[0] == "nano" || commandWords[0] == "edit")) {
+    if (!commandWords.empty() && commandWords[0] == "edit") {
       editorName = commandWords[0];
       fileWord = 1;
     } else if (commandWords.size() >= 2 && commandWords[0] == "sh" &&
-               (commandWords[1] == "nano" || commandWords[1] == "edit")) {
+               commandWords[1] == "edit") {
       editorName = commandWords[1];
       fileWord = 2;
     }
@@ -3473,6 +3476,12 @@ void Terminal::processCommand(mxApp &app, std::string command) {
       launchEditor(fname);
       return;
     }
+#ifdef _WIN32
+    if (!commandWords.empty() && commandWords[0] == "edit.exe") {
+      submitLsCLine("sh " + command);
+      return;
+    }
+#endif
 #endif
     submitLsCLine(command);
     return;
