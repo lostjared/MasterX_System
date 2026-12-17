@@ -82,6 +82,7 @@ bool mxApp::init(const std::string &name, int w, int h,
                  bool use_config_resolution) {
 
   config.loadFile(getPath("mx.cfg"));
+  fontScalePercent = std::stoi(config.valueOr("desktop", "font_scale", "100"));
   wallpaperShadersEnabled = config.valueOr("desktop", "wallpaper_shaders", "on") == "on";
   randomWallpapersEnabled = config.valueOr("desktop", "random_wallpapers", "on") == "on";
   if (use_config_resolution) {
@@ -165,13 +166,7 @@ bool mxApp::init(const std::string &name, int w, int h,
   width = w;
   height = h;
 
-  font = TTF_OpenFont(getPath(system_font).c_str(), 14);
-  if (!font) {
-    mx::system_err << "MasterX System: font: " << getPath(system_font)
-                   << " Could not be loaded.\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  font = loadFont(system_font, 14);
   icon = loadTexture(*this, "images/xicon.bmp");
   SDL_Surface *ico = SDL_LoadBMP(getPath("images/xicon.bmp").c_str());
   SDL_SetWindowIcon(win, ico);
@@ -326,8 +321,13 @@ void mxApp::printText_Solid(int x, int y, const std::string &text,
   font_printText_Solid(font, x, y, text, col);
 }
 
-TTF_Font *mxApp::loadFont(const std::string &font, const int size) {
-  TTF_Font *fnt = mx::openFont(getPath(font).c_str(), size);
+TTF_Font *mxApp::tryLoadFont(const std::string &font, int size) const {
+  const int points = (size * fontScalePercent + 50) / 100;
+  return mx::openFont(getPath(font).c_str(), points);
+}
+
+TTF_Font *mxApp::loadFont(const std::string &font, int size) {
+  TTF_Font *fnt = tryLoadFont(font, size);
   if (!fnt) {
     mx::system_err << "MasterX System: Error loading font..: " << getPath(font)
                    << "\n";

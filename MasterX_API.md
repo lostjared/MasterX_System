@@ -514,6 +514,22 @@ accumulated vertical wheel steps. It returns positive steps for scroll up,
 negative steps for scroll down, or 0 when no whole step is pending or the window
 has closed. Scroll events count only over the view in the focused window.
 
+```c
+int mx_shaderview_next_pointer(int window, int view, int *x, int *y);
+int mx_shaderview_save_png(int window, int view, const char *filename, int width, int height);
+```
+
+`mx_shaderview_next_pointer` enables pointer input and returns the oldest queued
+event, or 0 when the queue is empty. The event is `MX_SHADER_LEFT`,
+`MX_SHADER_RIGHT`, or `MX_SHADER_DRAG` for a left-button drag. Coordinates are
+normalized from 0 to 10000 across the view and may go outside that range while
+dragging. The Y coordinate increases downwards.
+
+`mx_shaderview_save_png` draws the current shader settings to an offscreen
+image and writes an RGBA PNG without window borders or controls. Supply a width
+and height from 1 to 4096. Relative filenames use the script's working directory.
+Returns 1 on success or 0 if rendering or saving fails.
+
 ## Keyboard input and timing
 
 ```c
@@ -585,6 +601,7 @@ directory that contains `examples`.
 | `graphics-window.c` | Imports `graphics` from inside the script and draws a window with the module. |
 | `shader-view.c` | Draws a PNG with custom vertex and fragment shaders. A slider sets the effect strength while `uTime` drives the animation. |
 | `fractal-viewer.c` | Generates the Mandelbrot set in a ShaderView fragment shader. Sliders control the X and Y center, zoom, the iteration limit, and the color palette. |
+| `fractal-studio.c` | Ports Fractal Studio to ls-C with four fractal types, six palettes, presets, mouse navigation, animation, and PNG export. |
 
 From the directory containing `assets` and `examples`, run
 `run("examples/masterx/shader-view.c");` in mXTerm to open the ShaderView example.

@@ -12,12 +12,7 @@ PacWindow::PacWindow(mxApp &app) : Window(app), playerX(5), playerY(5) {
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-  game_over_font = TTF_OpenFont(getPath("fonts/Nunito-ExtraBold.ttf").c_str(), 44);
-  if (!game_over_font) {
-    mx::system_err << "MasterX System: Error loading PacAttack font.\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  game_over_font = app.loadFont("fonts/Nunito-ExtraBold.ttf", 44);
   game_score_font = app.loadFont("fonts/Nunito-ExtraBold.ttf", 24);
   game_over_tex = loadTexture(app, "images/pacgameover.png");
   lives = 3;

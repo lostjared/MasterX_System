@@ -240,6 +240,19 @@ Native builds use SDL3 by default. The existing WebAssembly and Flatpak
 recipes use SDL2 for compatibility with their toolchains. Desktop builds can
 select that backend with `-DMASTERX_USE_SDL2=ON`.
 
+Open **Fractal Studio** from the Dashboard or run
+`run("examples/masterx/fractal-studio.c");` in mXTerm. Use the Fractal,
+Palette, and Presets menus to build a scene. Scroll to zoom, click to zoom at a
+point, or enable **Drag to pan**. **Parameters** accepts exact coordinates,
+Julia constants, and custom PNG dimensions. **File > Save PNG** exports the
+shader output at the selected size. Animation starts at 3x speed when enabled,
+and the speed slider reaches 8x.
+
+In the Dashboard, **Settings > Font Size** offers 100%, 115%, and 130%.
+MasterX saves the choice as `[desktop] font_scale` in `assets/mx.cfg` and uses it
+on restart for menus, window titles, controls, Terminal, and editor text. The top
+menu bar grows with the selected font size.
+
 ## Terminal and scripting
 
 Enter `:help` for REPL commands, `1 + 2` to evaluate an expression, or

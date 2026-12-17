@@ -42,6 +42,7 @@ private:
   struct Layout {
     SDL_Rect frame, content, track, thumb;
     int page = 0;
+    int rowHeight = 0;
     int maxFirst = 0;
   };
 

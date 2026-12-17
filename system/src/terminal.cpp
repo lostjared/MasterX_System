@@ -472,7 +472,7 @@ bool Terminal::handleRawKeyEvent(mxApp &app, SDL_Event &e) {
   return false;
 }
 
-Terminal::Terminal(mxApp &app) : Window(app)
+Terminal::Terminal(mxApp &app) : Window(app), fontApp_(app)
 #ifdef MASTERX_LSC
     , lsCDesktop(app.scriptDesktop)
 #endif
@@ -487,7 +487,7 @@ Terminal::Terminal(mxApp &app) : Window(app)
 
   font_name_ = app.term_font;
   font_size_ = 18;
-  font = mx::openFont(getPath(font_name_).c_str(), font_size_);
+  font = app.tryLoadFont(font_name_, font_size_);
   if (!font) {
     mx::system_err << "MasterX System Error: could not load system font.\n";
     mx::system_err.flush();
@@ -710,7 +710,7 @@ bool Terminal::setFontSize(int size) {
   if (size == font_size_)
     return false;
 
-  TTF_Font *newFont = mx::openFont(getPath(font_name_).c_str(), size);
+  TTF_Font *newFont = fontApp_.tryLoadFont(font_name_, size);
   if (!newFont) {
     mx::system_err << "MasterX System Error: could not resize terminal font to "
                    << size << "\n";

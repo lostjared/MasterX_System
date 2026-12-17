@@ -29,10 +29,10 @@ public:
   void linkMode(bool m);
 
 private:
-  TTF_Font *font_ = 0;
-  std::string name_;
+  mxApp &app_;
+  TTF_Font *font_ = nullptr;
   std::string text_;
-  int x = 0, y = 0, size_ = 0;
+  int x = 0, y = 0;
   SDL_Color color_ = {0};
   int wx = 0, wy = 0;
   int w = 0, h = 0;

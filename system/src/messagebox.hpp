@@ -2,44 +2,44 @@
 #define _MSGBOX_H__
 
 #include "mx_window.hpp"
-#include "window.hpp"
 #include <memory>
 
 namespace mx {
-
-class DimensionContainer;
 
 using EventCallbackMsg =
     std::function<bool(mxApp &app, Window *window, int button)>;
 
 class MX_MessageBox : public Window {
 public:
-  MX_MessageBox(mxApp &app);
-  virtual ~MX_MessageBox();
-  virtual void draw(mxApp &app) override;
-  virtual bool event(mxApp &app, SDL_Event &e) override;
+  explicit MX_MessageBox(mxApp &app);
+  void draw(mxApp &app) override;
+  bool event(mxApp &app, SDL_Event &event) override;
+  void screenResize(int width, int height) override;
 
-  void drawBox(mxApp &app);
-  bool eventBox(mxApp &app, SDL_Event &e);
-
-  void createControls(mxApp &app);
-  void createControlsOkCancel(mxApp &app);
-  void resizeControls();
   static void OkMX_MessageBox(mxApp &app, DimensionContainer *dim,
-                              const std::string &title,
-                              const std::string &text);
+                              const std::string &title, const std::string &text);
   static void OkCancelMX_MessageBox(mxApp &app, DimensionContainer *dim,
-                                    const std::string &title,
-                                    const std::string &text,
-                                    EventCallbackMsg event_cb);
+                                    const std::string &title, const std::string &text,
+                                    EventCallbackMsg callback);
 
-protected:
-  std::string text;
-  Button *ok = 0, *cancel = 0;
-  EventCallbackMsg event_ = 0;
-  static std::vector<MX_MessageBox *> boxes;
-  static MX_MessageBox *box;
+private:
+  static void open(mxApp &app, DimensionContainer &workspace, const std::string &title,
+                   const std::string &text, EventCallbackMsg callback, bool hasCancel);
+  void layout(int width, int height);
+  SDL_Rect textArea();
+  int maxScroll();
+  void dismiss(int button);
+
+  mxApp &app_;
+  std::string text_;
+  EventCallbackMsg callback_;
+  Button *ok_ = nullptr;
+  Button *cancel_ = nullptr;
+  int buttonHeight_ = 0;
+  int scroll_ = 0;
+  std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> textTexture_{nullptr, SDL_DestroyTexture};
 };
+
 } // namespace mx
 
 #endif

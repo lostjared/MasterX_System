@@ -71,7 +71,8 @@ SDL_Cursor *getResizeCursor(ResizeCursorKind k) {
 } // namespace
 
 Window::Window(mxApp &app)
-    : dim(nullptr), minimized(false), dragging(false), x(0), y(0), w(0), h(0),
+    : dim(nullptr), minimized(false), dragging(false), menuBarHeight_(menuBarHeight(app)),
+      x(0), y(0), w(0), h(0),
       dim_w(0), dim_h(0), shown(false), remove_on(false), maximized(false),
       dragOffsetX(0), dragOffsetY(0), oldX(0), oldY(0), oldW(0), oldH(0),
       is_visible(true), reload_window(false), can_resize(false),
@@ -102,7 +103,7 @@ void Window::create(DimensionContainer *dim, const std::string &n, const int xx,
                     const int yy, const int ww, const int hh) {
   title = n;
   x = xx;
-  y = yy + 25;
+  y = std::max(menuBarHeight_, yy + 25);
   w = ww;
   h = hh;
   orig_x = x;
@@ -361,11 +362,8 @@ void Window::drawMenubar(mxApp &app) {
   if (available > 0) {
     if (auto *surface = mx::blendedText(app.font, title.c_str(), {255, 255, 255, 255})) {
       if (auto *texture = SDL_CreateTextureFromSurface(app.ren, surface)) {
-        const int textW = std::min(surface->w, available);
-        const int textH = std::min(surface->h, btnH);
-        const SDL_Rect source{0, 0, textW, textH};
-        const SDL_Rect textRect{textX, btnY + (btnH - textH) / 2, textW, textH};
-        SDL_RenderCopy(app.ren, texture, &source, &textRect);
+        const auto textRect = fitText(*texture, {textX, btnY, available, btnH});
+        SDL_RenderCopy(app.ren, texture, nullptr, &textRect);
         SDL_DestroyTexture(texture);
       }
       SDL_FreeSurface(surface);
@@ -560,12 +558,12 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         nh = minHeight;
       }
       // Clamp to screen so the user can't drag the window offscreen.
-      // Top edge stays below the menu bar (y >= kTitleBarHeight+1); bottom
+      // Top edge stays below the menu bar; bottom
       // stays above the system bar (handled via dim_h - 50, mirroring
       // maximize()).
       const int screenW = dim_w > 0 ? dim_w : nw;
       const int screenH = dim_h > 0 ? dim_h : nh;
-      const int topLimit = kMenuBarHeight;
+      const int topLimit = menuBarHeight_;
       const int bottomLimit = screenH - kTaskbarHeight;
       if (resizeEdges_ & 1) {
         if (nx < 0) {
@@ -612,7 +610,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         x = static_cast<int>(e.motion.x - dragOffsetX);
         y = static_cast<int>(e.motion.y - dragOffsetY);
         // Clamp so the title bar never slides under the menu bar.
-        const int topLimit = kMenuBarHeight;
+        const int topLimit = menuBarHeight_;
         if (y < topLimit)
           y = topLimit;
         return true;
@@ -818,7 +816,7 @@ void Window::screenResize(int width, int height) {
   dim_w = width;
   dim_h = height;
   if (maximized) {
-    setRect({0, kMenuBarHeight, width, std::max(1, height - kMenuBarHeight - kTaskbarHeight)});
+    setRect({0, menuBarHeight_, width, std::max(1, height - menuBarHeight_ - kTaskbarHeight)});
     for (auto &child : children) {
       child->setWindowPos(x, y);
       child->resizeWindow(w, h);
@@ -837,9 +835,9 @@ void Window::maximize(bool m) {
     oldW = w;
     oldH = h;
     x = 0;
-    y = kMenuBarHeight;
+    y = menuBarHeight_;
     w = (dim_w > 0) ? dim_w : w;
-    h = (dim_h > 0) ? std::max(1, dim_h - kMenuBarHeight - kTaskbarHeight) : h;
+    h = (dim_h > 0) ? std::max(1, dim_h - menuBarHeight_ - kTaskbarHeight) : h;
     dragging = false;
     changed = true;
   } else if (!m && maximized) {

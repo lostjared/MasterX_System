@@ -16,6 +16,7 @@
 #include "linux_shell.hpp"
 #endif
 #include <MXParser/interpreter.hpp>
+#include <png.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -237,6 +238,12 @@ private:
   int windowX = 0, windowY = 0;
 };
 
+struct ShaderPointerEvent {
+  int kind = 0;
+  int x = 0;
+  int y = 0;
+};
+
 class ShaderView final : public Control {
 public:
   ShaderView(mxApp &app, Window &window, SDL_Rect bounds, SDL_Surface &image,
@@ -285,7 +292,42 @@ public:
     return steps;
   }
 
+  ShaderPointerEvent takePointerEvent() {
+    pointerEnabled = true;
+    if (pointerEvents.empty())
+      return {};
+    const auto event = pointerEvents.front();
+    pointerEvents.pop_front();
+    return event;
+  }
+
+  bool savePng(mxApp &app, const std::filesystem::path &path, int width, int height) {
+    std::vector<Uint8> pixels(static_cast<size_t>(width) * height * 4);
+    const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - started;
+    if (!app.ren->captureEffect(texture.get(), program, elapsed.count(), width, height, pixels))
+      return false;
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = width;
+    image.height = height;
+    image.format = PNG_FORMAT_RGBA;
+#ifdef _WIN32
+    std::FILE *file = nullptr;
+    if (_wfopen_s(&file, path.c_str(), L"wb") != 0)
+      return false;
+#else
+    auto *file = std::fopen(path.c_str(), "wb");
+#endif
+    if (!file)
+      return false;
+    const bool written = png_image_write_to_stdio(&image, file, 0, pixels.data(), 0, nullptr) != 0;
+    png_image_free(&image);
+    return std::fclose(file) == 0 && written;
+  }
+
   bool event(mxApp &, SDL_Event &event) override {
+    if (show && pointerEnabled && handlePointer(event))
+      return true;
     if (!show || !wheelEnabled || event.type != SDL_MOUSEWHEEL)
       return false;
     const double delta = event.wheel.y;
@@ -316,6 +358,55 @@ public:
   }
 
 private:
+  bool handlePointer(const SDL_Event &event) {
+    if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+      trackingPointer = false;
+      return false;
+    }
+    if (mx::mouseLeftWindow(event)) {
+      trackingPointer = false;
+      return false;
+    }
+    const auto rect = destination();
+    if (rect.w <= 0 || rect.h <= 0)
+      return false;
+    SDL_Point point{};
+    int kind = 0;
+    if (event.type == SDL_MOUSEBUTTONDOWN &&
+        (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)) {
+      point = {static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+      SDL_Rect client{};
+      parent->getDrawRect(client);
+      if (!SDL_PointInRect(&point, &client) || !SDL_PointInRect(&point, &rect))
+        return false;
+      trackingPointer = event.button.button == SDL_BUTTON_LEFT;
+      kind = trackingPointer ? 1 : 2;
+    } else if (event.type == SDL_MOUSEMOTION && trackingPointer) {
+      if (!(event.motion.state & SDL_BUTTON_LMASK)) {
+        trackingPointer = false;
+        return false;
+      }
+      point = {static_cast<int>(event.motion.x), static_cast<int>(event.motion.y)};
+      kind = 3;
+    } else {
+      return false;
+    }
+    const auto normalize = [](int position, int start, int length) {
+      return static_cast<int>(std::clamp((position - start) / static_cast<double>(length),
+                                        -1.0, 2.0) * 10000);
+    };
+    const ShaderPointerEvent input{kind, normalize(point.x, rect.x, rect.w),
+                                        normalize(point.y, rect.y, rect.h)};
+    if (kind == 3 && !pointerEvents.empty() && pointerEvents.back().kind == 3) {
+      pointerEvents.back() = input;
+    } else {
+      if (pointerEvents.size() >= 64)
+        pointerEvents.pop_front();
+      pointerEvents.push_back(input);
+    }
+    return true;
+  }
+
   SDL_Rect destination() const {
     SDL_Rect frame{};
     parent->getRect(frame);
@@ -328,6 +419,9 @@ private:
   const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
   bool wheelEnabled = false;
   double wheelSteps = 0.0;
+  bool pointerEnabled = false;
+  bool trackingPointer = false;
+  std::deque<ShaderPointerEvent> pointerEvents;
 };
 
 constexpr SDL_Color labelColor{25, 25, 25, 255};
@@ -776,7 +870,7 @@ int LsCDesktop::createScriptWindow(mxApp &app, Dimension &desktop, int id,
   auto window = std::make_unique<ScriptWindow>(app, nextWindowId++);
   auto *created = window.get();
   created->create(&dimension, title, x, y, width, height);
-  created->setRect({x, y, width, height});
+  created->setRect({x, std::max(y, menuBarHeight(app)), width, height});
   created->setSystemBar(desktop.system_bar);
   created->removeAtClose(true);
   dimension.objects.push_back(std::move(window));
@@ -1006,10 +1100,11 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         checkSize(width, height, 160, 80);
         constexpr int margin = 12;
         const int bottom = app.height - kTaskbarHeight - margin;
+        const int top = menuBarHeight(app);
         width = std::min(width, std::max(160, app.width - 2 * margin));
-        height = std::min(height, std::max(80, bottom - kMenuBarHeight));
+        height = std::min(height, std::max(80, bottom - top));
         return api.createScriptWindow(app, desktop, id, title, std::max(0, (app.width - width) / 2),
-                                      std::max(kMenuBarHeight, bottom - height), width, height);
+                                      std::max(top, bottom - height), width, height);
       });
   bindCommand("mx_window_is_open", "int window",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
@@ -1674,6 +1769,49 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
             }), currentRun()));
       }));
   interpreter.submit("int mx_shaderview_set_image(int window, int view, const char *filename);");
+  interpreter.register_function("mx_shaderview_save_png", NativeCallback(
+      [this, currentRun, &workingDirectory](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const int id = args.at(0).as<int>();
+        const int control = args.at(1).as<int>();
+        const auto filename = args.at(2).string();
+        const int width = args.at(3).as<int>();
+        const int height = args.at(4).as<int>();
+        if (filename.empty() || width < 1 || width > 4096 || height < 1 || height > 4096)
+          return int64_t{0};
+        const auto path = scriptPath(workingDirectory, filename);
+        return static_cast<int64_t>(submit(Command(
+            [id, control, path, width, height](mxApp &app, Dimension &desktop) {
+              auto *window = findWindow(desktop, id);
+              if (!window)
+                return 0;
+              auto *view = dynamic_cast<ShaderView *>(&getControl(*window, control));
+              if (!view)
+                throw std::runtime_error("MasterX control is not a ShaderView");
+              return view->savePng(app, path, width, height) ? 1 : 0;
+            }), currentRun()));
+      }));
+  interpreter.submit("int mx_shaderview_save_png(int window, int view, const char *filename, int width, int height);");
+  interpreter.register_function("mx_shaderview_next_pointer", NativeCallback(
+      [this, currentRun](const std::vector<NativeObject> &args) -> ExecutionValue {
+        const int id = args.at(0).as<int>();
+        const int control = args.at(1).as<int>();
+        const auto pointer = std::make_shared<ShaderPointerEvent>();
+        const int result = submit(Command([id, control, pointer](mxApp &, Dimension &desktop) {
+          auto *window = findWindow(desktop, id);
+          if (!window)
+            return 0;
+          auto *view = dynamic_cast<ShaderView *>(&getControl(*window, control));
+          if (!view)
+            throw std::runtime_error("MasterX control is not a ShaderView");
+          *pointer = view->takePointerEvent();
+          return pointer->kind;
+        }), currentRun());
+        args.at(2).dereference().set(static_cast<int64_t>(pointer->x));
+        args.at(3).dereference().set(static_cast<int64_t>(pointer->y));
+        return static_cast<int64_t>(result);
+      }));
+  interpreter.submit("enum { MX_SHADER_LEFT = 1, MX_SHADER_RIGHT = 2, MX_SHADER_DRAG = 3 };"
+                     "int mx_shaderview_next_pointer(int window, int view, int *x, int *y);");
   bindCommand("mx_shaderview_take_wheel", "int window, int view",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control) {
         auto *window = findWindow(desktop, id);

@@ -914,8 +914,13 @@ unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *
 }
 
 void GLContext::deleteEffectShader(unsigned int program) {
-  if (program)
-    glDeleteProgram(program);
+  if (!program)
+    return;
+  GLint current = 0;
+  glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+  if (static_cast<GLuint>(current) == program)
+    glUseProgram(0);
+  glDeleteProgram(program);
 }
 
 bool GLContext::setEffectUniform(unsigned int program, const std::string &name,
@@ -955,6 +960,35 @@ bool GLContext::setEffectUniform(unsigned int program, const std::string &name,
     return true;
   }
   return false;
+}
+
+bool GLContext::captureEffect(Texture *t, unsigned int prog, float time, int width, int height,
+                              std::span<Uint8> rgba) {
+  if (!prog || width <= 0 || height <= 0 ||
+      rgba.size() != static_cast<size_t>(width) * height * 4)
+    return false;
+  auto *previousTarget = target_;
+  const auto previousClip = clipRect();
+  const auto previousBlend = blend_;
+  const auto previousColor = drawCol_;
+  auto *image = createTarget(width, height);
+  setRenderTarget(image);
+  setClipRect(nullptr);
+  bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  if (ok) {
+    setBlendMode(SDL_BLENDMODE_NONE);
+    setDrawColor(0, 0, 0, 0);
+    clear();
+    applyEffect(t, prog, time);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    ok = glGetError() == GL_NO_ERROR;
+  }
+  setRenderTarget(previousTarget);
+  setClipRect(previousClip ? &*previousClip : nullptr);
+  setBlendMode(previousBlend);
+  setDrawColor(previousColor.r, previousColor.g, previousColor.b, previousColor.a);
+  destroyTexture(image);
+  return ok;
 }
 
 void GLContext::applyEffect(Texture *t, unsigned int prog, float time) {

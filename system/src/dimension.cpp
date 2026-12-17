@@ -5,6 +5,7 @@
 #include "matrix.hpp"
 #include "messagebox.hpp"
 #include "mx_abstract_control.hpp"
+#include "mx_chrome.hpp"
 #include "mx_controls.hpp"
 #include "mx_system_bar.hpp"
 #include "mx_window.hpp"
@@ -335,6 +336,24 @@ Dimension::Dimension(mxApp &app)
   addWallpaperToggle("Disable Random Wallpapers", true, false);
   addWallpaperToggle("Enable Random Wallpapers", true, true);
   dashboardMenu.addItem(settings, -1, wallpaperMenu);
+
+  auto fontSizeMenu = create_menu_item("Font Size", nullptr);
+  for (const int percent : {100, 115, 130}) {
+    const auto value = std::to_string(percent);
+    Menu::addItem(fontSizeMenu.children, -1, create_menu_item(value + "%",
+        [this, value](mxApp &app, Window *, SDL_Event &) {
+          auto *workspace = static_cast<DimensionContainer *>(getDimension(getCurrentDimension()));
+          try {
+            app.config.saveDesktopSetting("font_scale", value);
+            const auto message = "Saved " + value + "% text size. Restart MasterX to apply it.";
+            MX_MessageBox::OkMX_MessageBox(app, workspace, "Font Size", message);
+          } catch (const std::exception &error) {
+            MX_MessageBox::OkMX_MessageBox(app, workspace, "Font Size", error.what());
+          }
+          return true;
+        }));
+  }
+  dashboardMenu.addItem(settings, -1, fontSizeMenu);
   dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Fullscreen",
       [](mxApp &app, Window *, SDL_Event &) {
         app.set_fullscreen(app.win, !app.full);
@@ -1113,8 +1132,8 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
 
 void Dimension::drawIconWithText(bool underline, SDL_Renderer *renderer,
                                  TTF_Font *font, const std::string &name,
-                                 SDL_Texture *icon, int x, int y) {
-  SDL_Rect iconRect = {x, y, 64, 64};
+                                 SDL_Texture *icon, const SDL_Rect &cell) {
+  SDL_Rect iconRect = {cell.x + (cell.w - 64) / 2, cell.y, 64, 64};
   SDL_RenderCopy(renderer, icon, nullptr, &iconRect);
   const SDL_Color white{255, 255, 255, 255};
   if (underline == true) {
@@ -1124,10 +1143,10 @@ void Dimension::drawIconWithText(bool underline, SDL_Renderer *renderer,
 
   if (auto *textSurface = mx::blendedText(font, name.c_str(), white)) {
     if (auto *textTexture = SDL_CreateTextureFromSurface(renderer, textSurface)) {
-      const int width = std::min(textSurface->w, 104);
-      const SDL_Rect source{0, 0, width, textSurface->h};
-      const SDL_Rect destination{x + (64 - width) / 2, y + 64, width, textSurface->h};
-      SDL_RenderCopy(renderer, textTexture, &source, &destination);
+      const auto destination = fitText(*textTexture, {cell.x + 4, cell.y + 64, cell.w - 8,
+                                                      cell.h - 64}, true);
+      if (destination.w > 0)
+        SDL_RenderCopy(renderer, textTexture, nullptr, &destination);
       SDL_DestroyTexture(textTexture);
     }
     SDL_FreeSurface(textSurface);
@@ -1137,7 +1156,10 @@ void Dimension::drawIconWithText(bool underline, SDL_Renderer *renderer,
 
 void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
                           SDL_Texture *dicon, int windowW, int windowH) {
-  constexpr int left = 12, top = 52, cellW = 112, cellH = 94;
+  constexpr int left = 12, top = 52;
+  const int fontHeight = mx::fontHeight(font);
+  const int cellW = std::min(std::max(112, 6 * fontHeight + 10), std::max(72, windowW - left));
+  const int cellH = std::max(94, 64 + fontHeight + 12);
   const auto rows = static_cast<size_t>(std::max(1, (windowH - top - 50) / cellH));
   const auto columns = static_cast<size_t>(std::max(1, (windowW - left) / cellW));
 #ifdef MASTERX_DESKTOP_LAUNCHERS
@@ -1170,7 +1192,7 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
       continue;
     drawIconWithText(application.hovered, renderer, font, application.name,
                      application.icon ? application.icon.get() : dicon,
-                     application.hit.x + (cellW - 64) / 2, application.hit.y);
+                     application.hit);
   }
 #endif
   size_t index = appCount;
@@ -1182,7 +1204,7 @@ void Dimension::drawIcons(SDL_Renderer *renderer, TTF_Font *font,
     if (con->icon_rect.w)
       drawIconWithText(con->underline, renderer, font, con->name,
                        con->icon ? con->icon : dicon,
-                       con->icon_rect.x + (cellW - 64) / 2, con->icon_rect.y);
+                       con->icon_rect);
   }
 }
 

@@ -75,7 +75,7 @@ bool ScriptTextView::adjustFontSize(mxApp &app, int delta) {
   if (size == fontSize)
     return false;
 
-  auto *resizedFont = mx::openFont(getPath(app.term_font).c_str(), size);
+  auto *resizedFont = app.tryLoadFont(app.term_font, size);
   if (!resizedFont)
     return false;
 

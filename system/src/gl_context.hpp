@@ -84,6 +84,8 @@ public:
   // Uniforms supplied automatically: uProj (vec4), uTex (sampler2D, slot 0),
   // uTime (float), uResolution (vec2).
   void applyEffect(Texture *t, unsigned int prog, float time);
+  bool captureEffect(Texture *t, unsigned int prog, float time, int width, int height,
+                     std::span<Uint8> rgba);
   // Draw the effect in a target-relative rectangle. Projection and resolution
   // are local to the rectangle, and the current render clip still applies.
   void applyEffect(Texture *t, unsigned int prog, float time, const SDL_Rect &destination);

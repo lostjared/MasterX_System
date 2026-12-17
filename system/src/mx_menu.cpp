@@ -34,11 +34,8 @@ void drawMenuText(mxApp &app, const char *label, SDL_Color ink, const SDL_Rect &
       texture(SDL_CreateTextureFromSurface(app.ren, surface.get()), SDL_DestroyTexture);
   if (!texture)
     return;
-  const int width = std::min(surface->w, area.w);
-  const int height = std::min(surface->h, area.h);
-  const SDL_Rect source{0, 0, width, height};
-  const SDL_Rect destination{area.x, area.y + (area.h - height) / 2, width, height};
-  SDL_RenderCopy(app.ren, texture.get(), &source, &destination);
+  const auto destination = fitText(*texture, area);
+  SDL_RenderCopy(app.ren, texture.get(), nullptr, &destination);
 }
 
 void drawChevron(mxApp &app, int x, int y, int dx, int dy, SDL_Color ink) {
@@ -136,13 +133,14 @@ std::vector<Menu::Panel> Menu::layoutPanels(mxApp &app) {
     return entry.visible && entry.enabled && !entry.is_messagebox;
   });
   const int bottom = app.height - kTaskbarHeight;
-  const int available = bottom - kMenuBarHeight;
+  const int barHeight = menuBarHeight(app);
+  const int available = bottom - barHeight;
   if (header == menu.end() || app.width <= 2 || available <= 2)
     return panels;
 
   const auto style = TTF_GetFontStyle(app.font);
   TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
-  const int rowHeight = std::max(30, mx::fontHeight(app.font) + 8);
+  const int rowHeight = barHeight;
   auto *items = &header->items;
   SDL_Rect anchor = header->text_rect;
   bool opensLeft = false;
@@ -174,7 +172,7 @@ std::vector<Menu::Panel> Menu::layoutPanels(mxApp &app) {
     level.firstItem = std::clamp(level.firstItem, 0, count - rows);
     const int first = level.firstItem;
     int x = anchor.x - 5;
-    int y = kMenuBarHeight;
+    int y = barHeight;
     if (!panels.empty()) {
       const auto &parent = panels.back().bounds;
       const int right = parent.x + parent.w;
@@ -182,7 +180,7 @@ std::vector<Menu::Panel> Menu::layoutPanels(mxApp &app) {
       const bool fitsRight = app.width - right >= width;
       opensLeft = fitsLeft ? opensLeft || !fitsRight : !fitsRight && parent.x > app.width - right;
       x = opensLeft ? parent.x - width : right;
-      y = std::clamp(anchor.y - 1, kMenuBarHeight, bottom - height);
+      y = std::clamp(anchor.y - 1, barHeight, bottom - height);
     }
     const SDL_Rect bounds{std::clamp(x, 0, app.width - width), y, width, height};
     const SDL_Rect up{bounds.x + 1, y + 1, width - 2, scrollHeight};
@@ -248,11 +246,15 @@ void Menu::draw(mxApp &app) {
   const auto style = TTF_GetFontStyle(app.font);
   TTF_SetFontStyle(app.font, TTF_STYLE_BOLD);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-  fill(app, {0, 0, app.width, kMenuBarHeight}, {200, 200, 200, 200});
+  const int barHeight = menuBarHeight(app);
+  fill(app, {0, 0, app.width, barHeight}, {200, 200, 200, 200});
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
-  const SDL_Rect icon{10, 5, 20, 20};
+  const int inset = (10 * app.fontScalePercent + 50) / 100;
+  const int headerPadding = inset / 2;
+  const int side = 2 * inset;
+  const SDL_Rect icon{inset, (barHeight - side) / 2, side, side};
   SDL_RenderCopy(app.ren, win && win->icon ? win->icon : app.icon, nullptr, &icon);
-  int x = 40;
+  int x = 4 * inset;
   for (auto &header : menu) {
     if (header.is_messagebox) {
       header.header_rect = header.text_rect = {};
@@ -261,13 +263,14 @@ void Menu::draw(mxApp &app) {
     const char *label = header.window_menu && win ? win->title.c_str() : header.text.c_str();
     int width = 0;
     mx::textSize(app.font, label, &width, nullptr);
-    header.text_rect = {x, 0, std::clamp(app.width - x, 0, width), kMenuBarHeight};
-    header.header_rect = {x - 5, 0, std::clamp(app.width - (x - 5), 0, width + 10), kMenuBarHeight};
+    const int left = x - headerPadding;
+    header.text_rect = {x, 0, std::clamp(app.width - x, 0, width), barHeight};
+    header.header_rect = {left, 0, std::clamp(app.width - left, 0, width + 2 * headerPadding), barHeight};
     const bool hovered = header.enabled && (header.underline || header.visible);
     if (hovered)
       fill(app, header.header_rect, hoverBackground);
     drawMenuText(app, label, menuInk(header.enabled, hovered), header.text_rect);
-    x += width + 25;
+    x += width + 2 * inset + headerPadding;
   }
 
   if (menu_active)

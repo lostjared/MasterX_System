@@ -10,7 +10,7 @@
 namespace mx {
 namespace {
 
-constexpr int rowHeight = 24;
+constexpr int minimumRowHeight = 24;
 constexpr int scrollWidth = 14;
 constexpr int indentWidth = 16;
 constexpr SDL_Color white{255, 255, 255, 255};
@@ -142,7 +142,8 @@ ItemView::Layout ItemView::layout(const mxApp &app) {
   Layout result{};
   result.frame = {x, y, std::max(0, right - x), std::max(0, bottom - y)};
   result.content = {x + 1, y + 1, std::max(0, result.frame.w - 2), std::max(0, result.frame.h - 2)};
-  result.page = result.content.h / rowHeight;
+  result.rowHeight = std::max(minimumRowHeight, mx::fontHeight(app.font) + 6);
+  result.page = result.content.h / result.rowHeight;
   if (result.page == 0)
     return result;
   result.maxFirst = std::max(0, static_cast<int>(rows_.size()) - result.page);
@@ -216,8 +217,8 @@ void ItemView::draw(mxApp &app) {
   drawBevel(app.ren, view.frame, border, white);
   const int count = std::min(view.page, static_cast<int>(rows_.size()) - first_);
   for (int i = 0; i < count; ++i)
-    drawRow(app, rows_[first_ + i], {view.content.x, view.content.y + i * rowHeight,
-                                    view.content.w, rowHeight});
+    drawRow(app, rows_[first_ + i], {view.content.x, view.content.y + i * view.rowHeight,
+                                    view.content.w, view.rowHeight});
   if (view.track.w > 0) {
     fill(app.ren, view.track, {218, 218, 218, 255});
     fill(app.ren, view.thumb, {184, 184, 184, 255});
@@ -329,7 +330,7 @@ bool ItemView::event(mxApp &app, SDL_Event &event) {
 #endif
   SDL_Rect client{};
   parent->getDrawRect(client);
-  const bool inside = point.x >= 0 && point.y >= kMenuBarHeight &&
+  const bool inside = point.x >= 0 && point.y >= menuBarHeight(app) &&
                       SDL_PointInRect(&point, &client) && SDL_PointInRect(&point, &view.frame);
   if (click)
     keyboardFocused_ = inside;
@@ -351,7 +352,7 @@ bool ItemView::event(mxApp &app, SDL_Event &event) {
     return true;
   }
   if (SDL_PointInRect(&point, &view.content)) {
-    const int rowIndex = (point.y - view.content.y) / rowHeight;
+    const int rowIndex = (point.y - view.content.y) / view.rowHeight;
     if (rowIndex < view.page && rowIndex < static_cast<int>(rows_.size()) - first_) {
       const int item = rows_[first_ + rowIndex];
       const auto &entry = items_[item];

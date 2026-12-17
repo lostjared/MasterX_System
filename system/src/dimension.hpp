@@ -118,8 +118,7 @@ public:
   Screen *getDimension();
   Screen *getDimension(int index);
   void drawIconWithText(bool underline, SDL_Renderer *renderer, TTF_Font *font,
-                        const std::string &name, SDL_Texture *ico, int x,
-                        int y);
+                        const std::string &name, SDL_Texture *ico, const SDL_Rect &cell);
   void drawIcons(SDL_Renderer *renderer, TTF_Font *font, SDL_Texture *dicon,
                  int windowW, int windowH);
   void resizeEvent(int w, int h);

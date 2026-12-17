@@ -175,6 +175,12 @@ void ConfigFile::loadFile(const std::string &f) {
   const auto valid = [&](const std::string &section, const std::string &key, const std::string &value) {
     if (value.empty())
       return false;
+    if (section == "desktop" && key == "font_scale") {
+      int percent = 0;
+      const auto end = value.data() + value.size();
+      const auto parsed = std::from_chars(value.data(), end, percent);
+      return parsed.ec == std::errc{} && parsed.ptr == end && percent >= 100 && percent <= 130;
+    }
     if (section == "desktop" && (key == "rotate" || key == "wallpaper_shaders" ||
                                  key == "random_wallpapers"))
       return value == "on" || value == "off";

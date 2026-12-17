@@ -9,8 +9,7 @@
 namespace mx {
 
 Label::Label(mxApp &app)
-    : font_(nullptr), name_(""), text_(""), x(0), y(0), size_(0), wx(0), wy(0),
-      w(0), h(0) {
+    : app_(app) {
   parent = nullptr;
 }
 
@@ -43,20 +42,22 @@ void Label::draw(mxApp &app) {
       mx::system_err.flush();
       return;
     }
-    int sw = surf->w;
-    int sh = surf->h;
-    w = sw;
-    h = sh;
     SDL_Texture *t = SDL_CreateTextureFromSurface(app.ren, surf);
+    SDL_FreeSurface(surf);
     if (t == nullptr) {
       mx::system_err << "MasterX System: Error creating texture.\n";
       mx::system_err.flush();
       return;
     }
-    SDL_FreeSurface(surf);
     SDL_SetRenderTarget(app.ren, app.tex);
-    SDL_Rect point = {x + wx, y + wy + kTitleBarHeight, sw, sh};
-    SDL_RenderCopy(app.ren, t, nullptr, &point);
+    SDL_Rect client{};
+    parent->getDrawRect(client);
+    const int left = x + wx;
+    const auto point = fitText(*t, {left, y + wy + kTitleBarHeight, client.x + client.w - left, t->h});
+    w = point.w;
+    h = point.h;
+    if (point.w > 0)
+      SDL_RenderCopy(app.ren, t, nullptr, &point);
     SDL_DestroyTexture(t);
 
   } else if (font_ != nullptr && multi_text.size() > 0 && multi_lined == true) {
@@ -141,14 +142,10 @@ void Label::setMultiLine(std::vector<std::string> &v) {
 }
 
 void Label::loadFont(const std::string &name, int sizex) {
-  name_ = name;
-  size_ = sizex;
-  font_ = mx::openFont(getPath(name).c_str(), size_);
-  if (font_ == nullptr) {
-    mx::system_err << "Error opening font: " << getPath(name) << "\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  auto *replacement = app_.loadFont(name, sizex);
+  if (font_)
+    TTF_CloseFont(font_);
+  font_ = replacement;
 }
 
 void Label::setText(const std::string &text, SDL_Color col) {
@@ -211,13 +208,10 @@ void Button::draw(mxApp &app) {
       return;
     SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, surface);
 
-    const int textWidth = std::max(0, std::min(surface->w, rect.w - 4));
-    const int textHeight = std::max(0, std::min(surface->h, rect.h - 2));
-    if (texture && textWidth && textHeight) {
-      const SDL_Rect source{0, 0, textWidth, textHeight};
-      const SDL_Rect destination{rect.x + (rect.w - textWidth) / 2,
-                                 rect.y + (rect.h - textHeight) / 2, textWidth, textHeight};
-      SDL_RenderCopy(renderer, texture, &source, &destination);
+    if (texture) {
+      const auto destination = fitText(*texture, {rect.x + 4, rect.y + 2, rect.w - 8, rect.h - 4}, true);
+      if (destination.w > 0)
+        SDL_RenderCopy(renderer, texture, nullptr, &destination);
     }
 
     SDL_FreeSurface(surface);
@@ -242,8 +236,11 @@ bool Button::event(mxApp &app, SDL_Event &e) {
     const SDL_Point pointer{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
     const bool clicked = show && pressed && SDL_PointInRect(&pointer, &rect);
     pressed = false;
-    if (clicked)
-      return callback && parent ? callback(app, parent, e) : true;
+    if (clicked) {
+      // The callback can close the window and destroy this button.
+      auto onClick = callback;
+      return onClick && parent ? onClick(app, parent, e) : true;
+    }
   } else if (mx::mouseLeftWindow(e)) {
     hover = false;
     pressed = false;
@@ -317,8 +314,8 @@ bool ValueControl::hit(const mxApp &app, SDL_Point point) const {
   SDL_Rect client{};
   parent->getDrawRect(client);
   const auto area = bounds();
-  const SDL_Rect workspace{0, kMenuBarHeight, app.width,
-                           std::max(0, app.height - kMenuBarHeight - kTaskbarHeight)};
+  const int top = menuBarHeight(app);
+  const SDL_Rect workspace{0, top, app.width, std::max(0, app.height - top - kTaskbarHeight)};
   return show && SDL_PointInRect(&point, &area) && SDL_PointInRect(&point, &client) &&
          SDL_PointInRect(&point, &workspace);
 }
@@ -354,7 +351,8 @@ void CheckBox::draw(mxApp &app) {
   if (!show)
     return;
   const auto rect = bounds();
-  const int side = std::min({16, rect.w, rect.h});
+  const int glyphHeight = app.font ? mx::fontHeight(app.font) : 16;
+  const int side = std::min({std::max(16, glyphHeight - 2), rect.w, rect.h});
   const SDL_Rect box{rect.x, rect.y + (rect.h - side) / 2, side, side};
   fillControl(app.ren, box, pressed_ ? controlFace : controlLight);
   drawBevel(app.ren, box, controlDark, controlLight);
@@ -374,9 +372,9 @@ void CheckBox::draw(mxApp &app) {
       label_.reset(SDL_CreateTextureFromSurface(app.ren, surface.get()));
   }
   if (label_) {
-    const SDL_Rect source{0, 0, std::min(textWidth, label_->w), std::min(rect.h, label_->h)};
-    const SDL_Rect destination{box.x + side + 6, rect.y + (rect.h - source.h) / 2, source.w, source.h};
-    SDL_RenderCopy(app.ren, label_.get(), &source, &destination);
+    const auto destination = fitText(*label_, {box.x + side + 6, rect.y, textWidth, rect.h});
+    if (destination.w > 0)
+      SDL_RenderCopy(app.ren, label_.get(), nullptr, &destination);
   }
 }
 

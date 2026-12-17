@@ -8,7 +8,7 @@
 namespace mx {
 
 namespace {
-constexpr int buttonWidth = 150;
+constexpr int minimumButtonWidth = 150;
 constexpr int buttonHeight = 36;
 constexpr int buttonGap = 10;
 constexpr int closeSize = 20;
@@ -19,7 +19,9 @@ constexpr int arrowHeight = 30;
 constexpr int menuPadding = 10;
 constexpr int menuStripe = 20;
 constexpr int menuItemGap = 5;
-constexpr int menuRowHeight = 35;
+int menuRowHeight(TTF_Font *font) {
+  return std::max(35, mx::fontHeight(font) + 2 * menuItemGap + 4);
+}
 
 SDL_Rect launchBounds(const SDL_Rect &bar) {
   const int width = std::min(launchWidth, bar.w);
@@ -64,16 +66,12 @@ void drawText(SDL_Renderer *renderer, TTF_Font *font, const char *text,
   auto *surface = mx::blendedText(font, text, color);
   if (!surface)
     return;
-  const int w = std::min(surface->w, area.w);
-  const int h = std::min(surface->h, area.h);
   auto *texture = SDL_CreateTextureFromSurface(renderer, surface);
   SDL_FreeSurface(surface);
   if (!texture)
     return;
-  const SDL_Rect source{0, 0, w, h};
-  const SDL_Rect position{area.x + (centered ? (area.w - w) / 2 : 0),
-                          area.y + (area.h - h) / 2, w, h};
-  SDL_RenderCopy(renderer, texture, &source, &position);
+  const auto position = fitText(*texture, area, centered);
+  SDL_RenderCopy(renderer, texture, nullptr, &position);
   SDL_DestroyTexture(texture);
 }
 
@@ -102,13 +100,7 @@ SystemBar::SystemBar(mxApp &app) : menu{std::make_unique<MenuBar>(app)} {
     system_out << "MasterX System: Shutdown signal sent...\n";
     target.shutdown();
   }});
-  font = TTF_OpenFont(getPath(app.system_font).c_str(), 14);
-  if (!font) {
-    mx::system_err << "Error opening font: " << getPath(app.system_font)
-                   << "\n";
-    mx::system_err.flush();
-    exit(EXIT_FAILURE);
-  }
+  font = app.loadFont(app.system_font, 14);
 }
 
 SystemBar::~SystemBar() {
@@ -240,6 +232,7 @@ SystemBar::Layout SystemBar::layoutFor(const mxApp &app) {
   if (!animationComplete || !dimensions)
     return layout;
 
+  const int buttonWidth = minimumButtonWidth * app.fontScalePercent / 100;
   const int buttonY = layout.bar.y + (layout.bar.h - buttonHeight) / 2;
   const int dashboardWidth = std::clamp(layout.launch.x - 2 * buttonGap, 0, buttonWidth);
   if (dashboardWidth > 0 && !dimensions->empty() && dimensions->front())
@@ -544,11 +537,7 @@ void SystemBar::addLaunchItem(std::string label, std::function<void(mxApp &)> la
 }
 
 MenuBar::MenuBar(mxApp &app) {
-  font = TTF_OpenFont(getPath(app.system_font).c_str(), 14);
-  if (!font) {
-    system_err << "Error opening font: " << getPath(app.system_font) << '\n';
-    exit(EXIT_FAILURE);
-  }
+  font = app.loadFont(app.system_font, 14);
 }
 
 MenuBar::~MenuBar() { TTF_CloseFont(font); }
@@ -563,7 +552,7 @@ SDL_Rect MenuBar::bounds(const mxApp &app) const {
     }
   }
   const int width = std::min(app.width, std::max(kMinimumMenuWidth, labelWidth + 4 * menuPadding + menuStripe));
-  const int preferredHeight = 2 * menuPadding + static_cast<int>(entries.size()) * menuRowHeight - menuItemGap;
+  const int preferredHeight = 2 * menuPadding + static_cast<int>(entries.size()) * menuRowHeight(font) - menuItemGap;
   const int barY = std::max(0, app.height - kTaskbarHeight);
   const int height = std::min(preferredHeight, barY);
   return {app.width - width, barY - height, width, height};
@@ -571,7 +560,7 @@ SDL_Rect MenuBar::bounds(const mxApp &app) const {
 
 int MenuBar::visibleRows(const SDL_Rect &panel) const {
   return std::min(static_cast<int>(entries.size()),
-                  std::max(1, (panel.h - 2 * menuPadding + menuItemGap) / menuRowHeight));
+                  std::max(1, (panel.h - 2 * menuPadding + menuItemGap) / menuRowHeight(font)));
 }
 
 int MenuBar::firstVisible(const SDL_Rect &panel) const {

@@ -56,7 +56,9 @@ struct mxApp {
   void printText_Solid(int x, int y, const std::string &text,
                        const SDL_Color col);
   void resize(int w, int h);
-  TTF_Font *loadFont(const std::string &font, const int size);
+  TTF_Font *loadFont(const std::string &font, int size);
+  TTF_Font *tryLoadFont(const std::string &font, int size) const;
+  int fontScalePercent = 100;
   ConfigFile config;
   std::string version;
   std::string system_font;

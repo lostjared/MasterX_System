@@ -179,7 +179,7 @@ void TerminalTabs::screenResize(int w, int h) {
   Window::screenResize(w, h);
   SDL_Rect rc;
   Window::getRect(rc);
-  const int topLimit = kMenuBarHeight;
+  const int topLimit = menuBarHeight(*appPtr_);
   const int bottomLimit = h - kTaskbarHeight;
   const int maxH = std::max(1, bottomLimit - topLimit);
   if (isMaximized()) {
@@ -237,7 +237,8 @@ SDL_Rect TerminalTabs::tabBarRect() const {
   // flush against its bottom edge. Inset by 1px left/right so the
   // window frame borders (drawn by drawMenubar) remain visible.
   return {rc.x + 1, rc.y + kTitleBarHeight + 1, std::max(0, rc.w - 2),
-          std::clamp(rc.h - kTitleBarHeight - 2, 0, kTabBarH)};
+          std::clamp(rc.h - kTitleBarHeight - 2, 0,
+                     std::max(kTabBarH, mx::fontHeight(appPtr_->font) + 8))};
 }
 
 SDL_Rect TerminalTabs::terminalRect() const {
@@ -282,7 +283,7 @@ void TerminalTabs::drawTabBar(mxApp &app) {
 
   // Fixed tab width — we scroll horizontally instead of shrinking
   // tabs once they no longer fit.
-  const int tabW = kTabMinW;
+  const int tabW = std::max(kTabMinW, mx::fontHeight(app.font) * 4);
 
   // Reserve space on the right for "+" new-tab button.
   int reservedRight = kNewTabBtnW + kTabPad * 2;
@@ -343,11 +344,14 @@ void TerminalTabs::drawTabBar(mxApp &app) {
       if (textMax < 10)
         textMax = 10;
       std::string shown = label;
-      while (tw > textMax && shown.size() > 1) {
-        shown.pop_back();
+      while (tw > textMax && !shown.empty()) {
+        size_t end = shown.size() - 1;
+        while (end > 0 && (static_cast<unsigned char>(shown[end]) & 0xc0) == 0x80)
+          --end;
+        shown.resize(end);
         mx::textSize(fnt, (shown + "…").c_str(), &tw, &th);
       }
-      if (shown != label)
+      if (shown != label && tw <= textMax)
         shown += "…";
       app.font_printText(fnt, tab.x + kTabPad, tab.y + (tab.h - th) / 2, shown,
                          col);
