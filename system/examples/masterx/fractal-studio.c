@@ -224,6 +224,7 @@ int main(void) {
         return 1;
     }
     update_controls(window, status, zoom, detail, &s);
+    mx_window_set_maximized(window, 1);
     mx_window_focus(window);
     int drag_x = 0, drag_y = 0;
     unsigned long long last_time = mx_ui_ticks();
@@ -281,7 +282,7 @@ int main(void) {
                 mx_dialog_message("Fractal Studio",
                     "Scroll to zoom. Click to zoom in at a point, or right-click to zoom out. "
                     "Enable Drag to pan or use the arrow keys. Choose File > Save PNG to export. "
-                    "Use the title-bar maximize button to expand the preview.", 0);
+                    "Use the title-bar restore button to return to a smaller window.", 0);
             }
         }
 

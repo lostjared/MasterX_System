@@ -69,6 +69,7 @@ int mx_window_create_bottom(int dimension, const char *title, int width, int hei
 int mx_window_is_open(int window);
 int mx_window_close(int window);
 int mx_window_focus(int window);
+int mx_window_set_maximized(int window, int maximized);
 int mx_window_set_title(int window, const char *title);
 int mx_window_set_min_size(int window, int width, int height);
 ```
@@ -83,6 +84,7 @@ int mx_window_set_min_size(int window, int width, int height);
 | `mx_window_create_bottom` | Creates a movable, resizable window centered just above the taskbar. The initial size shrinks to fit the workspace, down to the normal minimum window size. |
 | `mx_window_is_open` | Returns 1 for an existing window, including a minimized one, and 0 for a closed or missing window. |
 | `mx_window_close` | Closes the window and returns 1. Returns 0 if it was already closed or the handle does not exist. |
+| `mx_window_set_maximized` | Fills the workspace with a resizable window when passed 1, or restores its previous size and position when passed 0. Works before `mx_window_focus` to open a hidden window maximized. Returns 0 if the window is missing, fixed-size, or minimized. |
 
 A Dashboard launcher runs the script independently of mXTerm and releases
 its dimensions when the script exits. For a script running in mXTerm,

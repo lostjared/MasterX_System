@@ -1157,6 +1157,15 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
         return findWindow(desktop, id) ? 1 : 0;
       });
+  bindCommand("mx_window_set_maximized", "int window, int maximized",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, int maximized) {
+        auto *window = findWindow(desktop, id);
+        if (!window || !window->canResize() || window->minimized)
+          return 0;
+        window->screenResize(app.width, app.height);
+        window->maximize(maximized != 0);
+        return 1;
+      });
   bindCommand("mx_window_set_min_size", "int window, int width, int height",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int width, int height) {
         auto *window = findWindow(desktop, id);
