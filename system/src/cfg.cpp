@@ -212,7 +212,8 @@ void ConfigFile::loadFile(const std::string &f) {
     }
     const bool appearance = section != "fonts" && section != "app";
     if (appearance && key == "shader")
-      return value == "off" || value == "default" || !configuredShaderPaths(path.parent_path(), value).empty();
+      return value == "off" || value == "default" || value == "auto" ||
+             !configuredShaderPaths(path.parent_path(), value).empty();
     if (appearance && key == "wallpaper" && value == "default")
       return true;
     if ((appearance && key == "wallpaper") || (section == "desktop" && key == "backgrounds")) {

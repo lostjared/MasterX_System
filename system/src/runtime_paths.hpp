@@ -35,7 +35,7 @@ inline std::vector<std::filesystem::path> configuredShaderPaths(
   if (selection == "off")
     return {};
   auto paths = systemShaderPaths(assets);
-  if (selection != "default") {
+  if (selection != "default" && selection != "auto") {
     auto relative = utf8Path(selection).lexically_normal();
     if (!relative.empty() && *relative.begin() == "system_shaders")
       relative = relative.lexically_relative("system_shaders");

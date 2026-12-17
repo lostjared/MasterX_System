@@ -176,6 +176,7 @@ private:
 #endif
   size_t desktopPage = 0;
   size_t desktopPageCount = 1;
+  std::mt19937 shaderRandom{std::random_device{}()};
   void createWelcomeWindows(mxApp &app);
   void createAboutWindows(mxApp &app);
   void createTerminalWindow(mxApp &app);

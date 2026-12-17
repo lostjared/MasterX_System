@@ -339,6 +339,25 @@ Dimension::Dimension(mxApp &app)
   addWallpaperToggle("Enable Shaders", false, true);
   addWallpaperToggle("Disable Random Wallpapers", true, false);
   addWallpaperToggle("Enable Random Wallpapers", true, true);
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Enable Auto",
+      [this](mxApp &app, Window *, SDL_Event &) {
+        try {
+          app.config.saveDesktopSetting("shader", "auto");
+          app.config.saveDesktopSetting("wallpaper", "default");
+        } catch (const std::exception &error) {
+          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Enable Auto", error.what());
+        }
+        return true;
+      }));
+  Menu::addItem(wallpaperMenu.children, -1, create_menu_item("Disable Auto",
+      [this](mxApp &app, Window *, SDL_Event &) {
+        try {
+          app.config.saveDesktopSetting("shader", "default");
+        } catch (const std::exception &error) {
+          MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Disable Auto", error.what());
+        }
+        return true;
+      }));
   dashboardMenu.addItem(settings, -1, wallpaperMenu);
 
   auto fontSizeMenu = create_menu_item("Font Size", nullptr);
@@ -1245,6 +1264,13 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
   auto &visible = static_cast<DimensionContainer &>(*dimensions[visibleDimension]);
   const auto now = SDL_GetTicks();
   if (visibleDimension != drawnDimension && workspace) {
+    if (app.config.valueOr("desktop", "shader", "default") == "auto") {
+      visible.replaceWallpaper(loadTexture(app, "default"));
+      visible.setWallpaperShader(buildRandomWallpaperShader(
+          *app.ren, utf8Path(getPath(".")), shaderRandom, "default"));
+      if (&visible == term)
+        termtabs->setWallpaper(visible.wallpaper);
+    }
     workspace.swap(outgoingWorkspace);
     rotateLeft = system_bar->rotationLeftOverride().value_or(
         visible.hasBeenPresented && visibleDimension > drawnDimension);
