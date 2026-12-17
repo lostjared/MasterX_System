@@ -632,8 +632,9 @@ void Dimension::createTerminalWindow(mxApp &app) {
   termtabs->setIcon(loadTexture(app, "images/term.png"));
   Menu_ID term_file = termtabs->menu.addHeader(create_header("File"));
   Menu_ID term_edit = termtabs->menu.addHeader(create_header("Edit"));
+  const auto terminalIcon = termtabs->menu.addIcon(loadTexture(app, "images/term.png"));
   termtabs->menu.addItem(
-      term_file, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
+      term_file, terminalIcon,
       create_menu_item("New Tab",
                        [](mxApp &app, Window *win, SDL_Event &e) -> bool {
                          if (auto *tt = dynamic_cast<TerminalTabs *>(win))
@@ -641,7 +642,7 @@ void Dimension::createTerminalWindow(mxApp &app) {
                          return true;
                        }));
   termtabs->menu.addItem(
-      term_file, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
+      term_file, terminalIcon,
       create_menu_item("Close Tab",
                        [](mxApp &app, Window *win, SDL_Event &e) -> bool {
                          if (auto *tt = dynamic_cast<TerminalTabs *>(win))
@@ -652,11 +653,16 @@ void Dimension::createTerminalWindow(mxApp &app) {
       term_file,
       termtabs->menu.addIcon(loadTexture(app, "images/matrix.icon.png")),
       create_menu_item("Matrix Mode",
-                       [](mxApp &app, Window *win, SDL_Event &e) -> bool {
-                         win->dim->setMatrix(app, win->dim->matrix_tex,
-                                             !win->dim->getMatrix());
+                       [](mxApp &app, Window *win, SDL_Event &) -> bool {
+                         static_cast<TerminalTabs *>(win)->toggleMatrix(app);
                          return true;
                        }));
+  termtabs->menu.addItem(term_file, terminalIcon, create_menu_item("Classic",
+      [](mxApp &app, Window *win, SDL_Event &) {
+        auto &tabs = *static_cast<TerminalTabs *>(win);
+        tabs.setClassic(app, !tabs.isClassic());
+        return true;
+      }));
   termtabs->menu.addItem(
       term_edit,
       termtabs->menu.addIcon(loadTexture(app, "images/clipboard.png")),

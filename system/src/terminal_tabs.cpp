@@ -18,6 +18,43 @@ TerminalTabs::TerminalTabs(mxApp &app) : Window(app) {
 
 TerminalTabs::~TerminalTabs() {
   GLContext::deleteEffectShader(customEffect_);
+  GLContext::deleteEffectShader(classicOverlay_);
+}
+
+void TerminalTabs::setClassic(mxApp &app, bool enabled) {
+  classic_ = enabled;
+  if (!classic_)
+    return;
+
+  if (dim && dim->getMatrix())
+    dim->setMatrix(app, dim->matrix_tex, false);
+
+  if (!classicOverlay_) {
+    constexpr auto fragment = R"glsl(
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec2 vUV;
+uniform vec2 uResolution;
+
+void main() {
+    float scanline = step(2.0, mod(floor(vUV.y * uResolution.y), 3.0));
+    vec2 fromCenter = vUV * 2.0 - 1.0;
+    float edge = smoothstep(0.5, 1.7, dot(fromCenter, fromCenter));
+    gl_FragColor = vec4(0.0, 0.02, 0.0, scanline * 0.18 + edge * 0.16);
+}
+)glsl";
+    classicOverlay_ = app.ren->buildEffectShader(fragment);
+  }
+}
+
+void TerminalTabs::toggleMatrix(mxApp &app) {
+  if (!dim)
+    return;
+  const bool enabled = !dim->getMatrix();
+  if (enabled)
+    setClassic(app, false);
+  dim->setMatrix(app, dim->matrix_tex, enabled);
 }
 
 Terminal *TerminalTabs::activeTab() {

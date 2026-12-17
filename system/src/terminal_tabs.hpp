@@ -33,6 +33,9 @@ public:
   void setEffect(Terminal::TermEffect e, mxApp &app);
   void setShader(mxApp &app, const std::string &source);
   void setBackground(mxApp &app, const std::string &path);
+  void setClassic(mxApp &app, bool enabled);
+  bool isClassic() const { return classic_; }
+  void toggleMatrix(mxApp &app);
 
   Terminal *activeTab();
   const Terminal *activeTab() const;
@@ -53,6 +56,7 @@ public:
   int getFontSize() const { return fontSize_; }
 
 private:
+  friend class Terminal;
   static constexpr int kTabBarH = 26;
   static constexpr int kTabMinW = 110;
   static constexpr int kTabMaxW = 200;
@@ -68,6 +72,8 @@ private:
   SDL_Texture *wallpaper_ = nullptr;
   Terminal::TermEffect effect_ = Terminal::TermEffect::None;
   unsigned int customEffect_ = 0;
+  bool classic_ = false;
+  unsigned int classicOverlay_ = 0;
   mxApp *appPtr_ = nullptr;
 
   // Cached hit rectangles for the tab bar (recomputed each draw()).

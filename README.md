@@ -269,6 +269,9 @@ OpenGL 3.3 or `#version 300 es` on OpenGL ES 3.0. For modern shaders, declare
 The renderer supplies `vUV` (top-left origin) and the optional uniforms
 `uTime` (seconds), `uResolution` (pixels), and `uTex` (wallpaper sampler).
 Use the Effects menu to select a built-in effect or turn the shader off.
+In the Terminal window, choose **File > Classic** to toggle green phosphor
+text, a block cursor, and scanlines over the current wallpaper or shader.
+Selecting Classic switches Matrix Mode off.
 
 In `assets/mx.cfg`, `[desktop]` accepts `wallpaper=default` to choose randomly
 from `backgrounds`, or an assets-relative path such as `wallpaper=images/bg2.png`

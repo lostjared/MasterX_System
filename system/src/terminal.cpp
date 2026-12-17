@@ -1038,7 +1038,9 @@ void Terminal::drawSelection(mxApp &app, const SDL_Rect &viewport,
   int baseRow = altScreen ? 0 : scrollOffset;
   int inputBaseRow = visibleOutputRowCapacity(lineHeight, maxWidth);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-  SDL_SetRenderDrawColor(app.ren, 100, 100, 200, 110);
+  const SDL_Color selection = isClassic() ? SDL_Color{40, 135, 67, 110}
+                                          : SDL_Color{100, 100, 200, 110};
+  SDL_SetRenderDrawColor(app.ren, selection.r, selection.g, selection.b, selection.a);
   for (int r = r0; r <= r1 && r < total; ++r) {
     int y = 0;
     if (r < outputCount) {
@@ -2265,6 +2267,8 @@ void Terminal::draw(mxApp &app) {
   SDL_RenderSetClipRect(app.ren, &pane);
   SDL_SetRenderDrawColor(app.ren, 0, 0, 0, 128);
   SDL_RenderFillRect(app.ren, &pane);
+  if (isClassic())
+    app.ren->applyEffect(nullptr, ownerTabs_->classicOverlay_, 0.0f, pane);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
 
   const SDL_Rect viewport = textViewportRect();
@@ -2446,27 +2450,41 @@ void Terminal::draw(mxApp &app) {
   SDL_RenderSetClipRect(app.ren, nullptr);
 }
 
-void Terminal::renderText(mxApp &app, const std::string &text, int x, int y) {
-  if (!text.empty()) {
-    SDL_Surface *surface =
-        mx::blendedText(font, text.c_str(), text_color);
-    if (surface == nullptr) {
-      mx::system_err << "MasterX System Error: Render Text failed.\n";
-      mx::system_err.flush();
-      return;
-    }
-    SDL_Texture *texture = SDL_CreateTextureFromSurface(app.ren, surface);
-    if (texture == nullptr) {
-      mx::system_err << "MasterX System Error: Create Texture failed.\n";
-      mx::system_err.flush();
-      return;
-    }
-    SDL_Rect dstRect = {x, y, surface->w, surface->h};
-    SDL_RenderCopy(app.ren, texture, nullptr, &dstRect);
+namespace {
 
-    SDL_FreeSurface(surface);
-    SDL_DestroyTexture(texture);
+constexpr SDL_Color phosphor{105, 255, 135, 255};
+
+int terminalLuminance(SDL_Color color) {
+  return (54 * color.r + 183 * color.g + 19 * color.b) / 256;
+}
+
+} // namespace
+
+bool Terminal::isClassic() const {
+  return ownerTabs_ && ownerTabs_->isClassic();
+}
+
+void Terminal::drawGlyphs(mxApp &app, SDL_Texture *texture, const SDL_Rect &rect) const {
+  if (isClassic()) {
+    const SDL_Rect glow{rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2};
+    SDL_SetTextureAlphaMod(texture, 76);
+    SDL_RenderCopy(app.ren, texture, nullptr, &glow);
+    SDL_SetTextureAlphaMod(texture, 255);
   }
+  SDL_RenderCopy(app.ren, texture, nullptr, &rect);
+}
+
+void Terminal::renderText(mxApp &app, const std::string &text, int x, int y) {
+  if (text.empty())
+    return;
+  auto *texture = getCachedRunTexture(app, text, isClassic() ? phosphor : text_color,
+                                      TTF_STYLE_NORMAL);
+  if (!texture) {
+    mx::system_err << "MasterX System Error: Could not render terminal text.\n";
+    return;
+  }
+  const SDL_Rect rect{x, y, texture->w, texture->h};
+  drawGlyphs(app, texture, rect);
 }
 
 void Terminal::renderOutputLine(mxApp &app, int lineIndex, int x, int y) {
@@ -2529,7 +2547,18 @@ void Terminal::renderOutputLine(mxApp &app, int lineIndex, int x, int y) {
       if (run.underline && !altScreen)
         ttfStyle |= TTF_STYLE_UNDERLINE;
 
-      SDL_Texture *texture = getCachedRunTexture(app, text, run.fg, ttfStyle);
+      auto foreground = run.fg;
+      auto background = run.bg;
+      if (isClassic()) {
+        const int intensity = 115 + terminalLuminance(foreground) * 140 / 255;
+        foreground = {static_cast<Uint8>(intensity * phosphor.r / 255),
+                      static_cast<Uint8>(intensity),
+                      static_cast<Uint8>(intensity * phosphor.b / 255), foreground.a};
+        background = {0, static_cast<Uint8>(terminalLuminance(background) / 3),
+                      0, background.a};
+      }
+
+      SDL_Texture *texture = getCachedRunTexture(app, text, foreground, ttfStyle);
       int gw = 0, gh = lineH;
       if (texture) {
         SDL_QueryTexture(texture, nullptr, nullptr, &gw, &gh);
@@ -2544,16 +2573,16 @@ void Terminal::renderOutputLine(mxApp &app, int lineIndex, int x, int y) {
         runW = utf8_cell_count(text) * cellW;
       }
 
-      if (run.bg.a != 0) {
+      if (background.a != 0) {
         SDL_Rect bgRect = {drawX, y, runW, lineH};
         SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(app.ren, run.bg.r, run.bg.g, run.bg.b, run.bg.a);
+        SDL_SetRenderDrawColor(app.ren, background.r, background.g, background.b, background.a);
         SDL_RenderFillRect(app.ren, &bgRect);
       }
 
       if (texture) {
         SDL_Rect dstRect = {drawX, y, gw, gh};
-        SDL_RenderCopy(app.ren, texture, nullptr, &dstRect);
+        drawGlyphs(app, texture, dstRect);
         if (overstrikeBold) {
           SDL_Rect dstRect2 = {drawX + 1, y, gw, gh};
           SDL_RenderCopy(app.ren, texture, nullptr, &dstRect2);
@@ -2584,6 +2613,16 @@ void Terminal::drawCursor(mxApp &app, int x, int y, bool showCursor) {
   if (showCursor) {
 #endif
     int textHeight = mx::fontHeight(font);
+    if (isClassic()) {
+      int cellWidth = 0;
+      mx::textSize(font, "M", &cellWidth, nullptr);
+      const SDL_Rect block{x, y + 1, std::max(2, cellWidth), std::max(2, textHeight - 2)};
+      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
+      SDL_SetRenderDrawColor(app.ren, phosphor.r, phosphor.g, phosphor.b, 165);
+      SDL_RenderFillRect(app.ren, &block);
+      SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
+      return;
+    }
     SDL_SetRenderDrawColor(app.ren, text_color.r, text_color.g, text_color.b,
                            255);
     SDL_RenderDrawLine(app.ren, x, y, x, y + textHeight - 1);
@@ -3436,7 +3475,10 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     return;
   }
   if (command == prefix + "matrix") {
-    dim->setMatrix(app, dim->matrix_tex, !dim->getMatrix());
+    if (ownerTabs_)
+      ownerTabs_->toggleMatrix(app);
+    else if (dim)
+      dim->setMatrix(app, dim->matrix_tex, !dim->getMatrix());
     print(command + "\nNeo..\n");
     command.clear();
   } else if (words.size() == 2 && words[0] == prefix + "setfull" &&

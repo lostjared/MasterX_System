@@ -149,6 +149,8 @@ private:
   std::vector<std::string> outputLines;
   std::vector<std::vector<CharStyle>> outputLineColors;
   void renderText(mxApp &app, const std::string &text, int x, int y);
+  bool isClassic() const;
+  void drawGlyphs(mxApp &app, SDL_Texture *texture, const SDL_Rect &rect) const;
   void renderOutputLine(mxApp &app, int lineIndex, int x, int y);
   // Per-Terminal cache of rasterised style runs (text +
   // color + style bits) so repeated draws don't re-render
