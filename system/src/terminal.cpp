@@ -3447,6 +3447,33 @@ void Terminal::processCommand(mxApp &app, std::string command) {
     applyAnsiData("\r\n");
   applyAnsiData(prompt + command + "\r\n");
   if (command.front() != ':') {
+#ifdef MASTERX_LSC
+    // Keep the common nano/edit commands available even on Windows, where a
+    // native editor executable is not normally installed.  They use the same
+    // in-process editor as :edit and therefore retain the current dimension.
+    const auto commandWords = splitText(command);
+    std::string editorName;
+    size_t fileWord = 0;
+    if (!commandWords.empty() && (commandWords[0] == "nano" || commandWords[0] == "edit")) {
+      editorName = commandWords[0];
+      fileWord = 1;
+    } else if (commandWords.size() >= 2 && commandWords[0] == "sh" &&
+               (commandWords[1] == "nano" || commandWords[1] == "edit")) {
+      editorName = commandWords[1];
+      fileWord = 2;
+    }
+    if (!editorName.empty()) {
+      std::string fname;
+      if (commandWords.size() > fileWord)
+        fname = commandWords[fileWord];
+      if (!fname.empty()) {
+        const auto path = (lsCWorkingDirectory / utf8Path(fname)).u8string();
+        fname.assign(path.begin(), path.end());
+      }
+      launchEditor(fname);
+      return;
+    }
+#endif
     submitLsCLine(command);
     return;
   }

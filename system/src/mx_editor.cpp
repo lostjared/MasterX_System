@@ -1137,6 +1137,9 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   // Editing area.
   SDL_Rect edit = {area.x, area.y + titleH, area.w,
                    area.h - titleH - statusH - helpH};
+  // Keep the terminal editor's editing bounds available to the event path so
+  // a click can place the caret in the same way as an embedded TextView.
+  editArea = {edit.x + margin, edit.y, std::max(1, edit.w - margin * 2), edit.h};
   viewRows = std::max(1, edit.h / lineH);
   viewCols = std::max(1, (edit.w - margin * 2) / charW);
 
@@ -1258,31 +1261,8 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
     }
     return true;
   }
-  const bool mouseDown = event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT;
-  const bool mouseUp = event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT;
-  if (mouseDown || ((draggedScrollbar || selecting) && (event.type == SDL_MOUSEMOTION || mouseUp))) {
-    const bool moving = event.type == SDL_MOUSEMOTION;
-    const SDL_Point point{static_cast<int>(moving ? event.motion.x : event.button.x),
-                          static_cast<int>(moving ? event.motion.y : event.button.y)};
-    if ((mouseDown || draggedScrollbar) && scrollbarEvent(event, point, mouseDown, mouseUp)) {
-      selecting = false;
-      return true;
-    }
-    if (mouseDown && !SDL_PointInRect(&point, &editArea))
-      return false;
-    if (mouseDown)
-      searchAction.reset();
-    if (mouseDown && (SDL_GetModState() & KMOD_SHIFT) && !selectionAnchor)
-      selectionAnchor = Position{cursorRow, cursorCol};
-    cursorRow = std::clamp(topRow + (point.y - editArea.y) / lineH,
-                           0, static_cast<int>(lines.size()) - 1);
-    const int column = std::max(0, leftCol + (point.x - editArea.x + charW / 2) / charW);
-    cursorCol = byteAtCell(lines[cursorRow], column);
-    if (mouseDown && !(SDL_GetModState() & KMOD_SHIFT))
-      selectionAnchor = Position{cursorRow, cursorCol};
-    selecting = !mouseUp;
+  if (mouseEvent(event))
     return true;
-  }
   if (event.type == SDL_TEXTINPUT) {
     if (logView)
       return true;
@@ -1360,6 +1340,36 @@ bool TextEditor::embeddedEvent(SDL_Event &event) {
   }
   clampCursor();
   ensureVisible();
+  return true;
+}
+
+bool TextEditor::mouseEvent(SDL_Event &event) {
+  const bool mouseDown = event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT;
+  const bool mouseUp = event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT;
+  if (!mouseDown && !((draggedScrollbar || selecting) &&
+                      (event.type == SDL_MOUSEMOTION || mouseUp)))
+    return false;
+  const bool moving = event.type == SDL_MOUSEMOTION;
+  const SDL_Point point{static_cast<int>(moving ? event.motion.x : event.button.x),
+                        static_cast<int>(moving ? event.motion.y : event.button.y)};
+  if ((mouseDown || draggedScrollbar) && scrollbarEvent(event, point, mouseDown, mouseUp)) {
+    selecting = false;
+    return true;
+  }
+  if (mouseDown && !SDL_PointInRect(&point, &editArea))
+    return false;
+  if (mouseDown)
+    searchAction.reset();
+  if (mouseDown && (SDL_GetModState() & KMOD_SHIFT) && !selectionAnchor)
+    selectionAnchor = Position{cursorRow, cursorCol};
+  cursorRow = std::clamp(topRow + (point.y - editArea.y) / std::max(1, lineH),
+                         0, static_cast<int>(lines.size()) - 1);
+  const int column = std::max(0, leftCol + (point.x - editArea.x + charW / 2) /
+                                      std::max(1, charW));
+  cursorCol = byteAtCell(lines[cursorRow], column);
+  if (mouseDown && !(SDL_GetModState() & KMOD_SHIFT))
+    selectionAnchor = Position{cursorRow, cursorCol};
+  selecting = !mouseUp;
   return true;
 }
 
@@ -1466,6 +1476,8 @@ bool TextEditor::event(mxApp &app, SDL_Event &e) {
   }
 
   // ---- Normal editing. ----
+  if (mouseEvent(e))
+    return true;
   if (e.type == SDL_TEXTINPUT) {
     insertString(e.text.text);
     return true;

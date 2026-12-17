@@ -355,7 +355,7 @@ bool isWindowsTerminalEditor(std::string_view command) {
   const auto separator = command.find_last_of("/\\");
   if (separator != std::string_view::npos)
     command.remove_prefix(separator + 1);
-  for (const auto name : {"vim", "vim.exe", "edit", "edit.exe"}) {
+  for (const auto name : {"vim", "vim.exe", "nano", "nano.exe", "edit", "edit.exe"}) {
     if (command.size() == std::strlen(name) &&
         _strnicmp(command.data(), name, command.size()) == 0)
       return true;

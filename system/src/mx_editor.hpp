@@ -192,6 +192,7 @@ private:
   void replaceMatches(bool all);
   size_t replaceAllMatches();
   bool searchEvent(SDL_Event &event);
+  bool mouseEvent(SDL_Event &event);
   bool embeddedEvent(SDL_Event &event);
   void layoutScrollbars();
   bool scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp);
