@@ -75,7 +75,8 @@ public:
   // Build an effect with a custom fragment shader and an optional custom vertex shader.
   // Returns 0 on failure. Release the returned program with deleteEffectShader.
   unsigned int buildEffectShader(const char *fragmentSrc, std::string *diagnostic = nullptr,
-                                 const char *vertexSrc = nullptr);
+                                 const char *vertexSrc = nullptr,
+                                 bool reportErrors = true);
   static void deleteEffectShader(unsigned int program);
   bool setEffectUniform(unsigned int program, const std::string &name,
                         std::span<const float> values);

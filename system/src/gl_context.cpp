@@ -170,7 +170,8 @@ std::string_view versionDirective(std::string_view source) {
 }
 
 unsigned int compile(unsigned int type, const char *src, std::string *diagnostic = nullptr,
-                     const char *version = kDefaultVersion) {
+                     const char *version = kDefaultVersion,
+                     bool reportErrors = true) {
   unsigned int sh = glCreateShader(type);
   const char *sources[] = {version, src};
   glShaderSource(sh, 2, sources, nullptr);
@@ -183,14 +184,16 @@ unsigned int compile(unsigned int type, const char *src, std::string *diagnostic
     glGetShaderInfoLog(sh, sizeof(log) - 1, &n, log);
     if (diagnostic)
       diagnostic->assign(log, n);
-    mx::system_err << "GLContext: shader compile error: " << log << "\n";
+    if (reportErrors)
+      mx::system_err << "GLContext: shader compile error: " << log << "\n";
     glDeleteShader(sh);
     return 0;
   }
   return sh;
 }
 
-unsigned int link(unsigned int vs, unsigned int fs, std::string *diagnostic = nullptr) {
+unsigned int link(unsigned int vs, unsigned int fs, std::string *diagnostic = nullptr,
+                  bool reportErrors = true) {
   unsigned int p = glCreateProgram();
   glAttachShader(p, vs);
   glAttachShader(p, fs);
@@ -205,7 +208,8 @@ unsigned int link(unsigned int vs, unsigned int fs, std::string *diagnostic = nu
     glGetProgramInfoLog(p, sizeof(log) - 1, &n, log);
     if (diagnostic)
       diagnostic->assign(log, n);
-    mx::system_err << "GLContext: program link error: " << log << "\n";
+    if (reportErrors)
+      mx::system_err << "GLContext: program link error: " << log << "\n";
     glDeleteProgram(p);
     return 0;
   }
@@ -871,7 +875,8 @@ int SetTextureColorMod(Texture *t, Uint8 R, Uint8 G, Uint8 B) {
 // Effect shader helpers
 // -----------------------------------------------------------------------
 unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *diagnostic,
-                                          const char *vertexSrc) {
+                                          const char *vertexSrc,
+                                          bool reportErrors) {
   const auto directive = versionDirective(fragmentSrc);
   std::string version = kDefaultVersion;
   int level = 0;
@@ -894,21 +899,22 @@ unsigned int GLContext::buildEffectShader(const char *fragmentSrc, std::string *
   const bool modern = level >= 130;
   const auto *vertexSource = vertexSrc ? vertexSrc : (modern ? kModernVS : kVS).c_str();
   const auto *vertexVersion = vertexSrc && !versionDirective(vertexSrc).empty() ? "" : version.c_str();
-  unsigned int vs = compile(GL_VERTEX_SHADER, vertexSource, diagnostic, vertexVersion);
+  unsigned int vs = compile(GL_VERTEX_SHADER, vertexSource, diagnostic, vertexVersion,
+                            reportErrors);
   if (!vs) {
     if (diagnostic)
       diagnostic->insert(0, "Vertex shader: ");
     return 0;
   }
   unsigned int fs = compile(GL_FRAGMENT_SHADER, fragmentSrc, diagnostic,
-                            directive.empty() ? kDefaultVersion : "");
+                            directive.empty() ? kDefaultVersion : "", reportErrors);
   if (!fs) {
     if (diagnostic)
       diagnostic->insert(0, "Fragment shader: ");
     glDeleteShader(vs);
     return 0;
   }
-  unsigned int prog = link(vs, fs, diagnostic);
+  unsigned int prog = link(vs, fs, diagnostic, reportErrors);
   glDeleteShader(vs);
   glDeleteShader(fs);
   return prog; // 0 on failure; caller owns

@@ -33,7 +33,10 @@ inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
   for (const auto &path : paths) {
     const auto source = loadGLSLSource(path);
     if (!source.empty()) {
-      if (const auto program = renderer.buildEffectShader(source.c_str()))
+      // Random mode probes several shaders until one compiles. Failed probes
+      // are expected for third-party GLSL variants, so keep their diagnostics
+      // out of the persistent application error log.
+      if (const auto program = renderer.buildEffectShader(source.c_str(), nullptr, nullptr, false))
         return program;
     }
   }

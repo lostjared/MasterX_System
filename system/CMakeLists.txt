@@ -79,6 +79,11 @@ if(WIN32)
   )
   add_dependencies(MasterX MasterXModules)
   install(FILES ${mxparser_modules} DESTINATION modules)
+  # Keep module declarations synchronized with the example sources.  Newer
+  # examples can use APIs added after an older MXParser install was produced.
+  if(EXISTS "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h")
+    install(FILES "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h" DESTINATION modules)
+  endif()
 
   # MXVK looks for its default shaders and font beside the host executable.
   install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/data" DESTINATION . OPTIONAL)
@@ -106,6 +111,11 @@ if(WIN32)
       PATTERN "CMakeLists.txt" EXCLUDE
       PATTERN "module.ls-h" EXCLUDE
     )
+    add_custom_command(TARGET MasterX POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h"
+        "$<TARGET_FILE_DIR:MasterX>/modules/mxvk.ls-h"
+      VERBATIM)
     install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/darkside"
       DESTINATION examples/mxvk OPTIONAL)
   else()
