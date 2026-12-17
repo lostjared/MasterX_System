@@ -1013,6 +1013,7 @@ void TextEditor::layoutScrollbars() {
 
 void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   if (embedded) {
+    viewArea = area;
     struct Palette {
       SDL_Color background, gutter, status, selection, track, thumb, muted;
     };
@@ -1127,8 +1128,10 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
         paint(bar->thumb, palette.thumb);
       }
     }
-    if (!drawStatus)
+    if (!drawStatus) {
+      drawContextMenu(app);
       return;
+    }
     paint(status, palette.status);
     if (hasTextPrompt()) {
       std::string label = "Find: ";
@@ -1163,6 +1166,7 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
                       (highlightC ? "   C syntax" : ""),
                  status.x + margin, status.y + 2);
     }
+    drawContextMenu(app);
     return;
   }
 
@@ -1304,6 +1308,63 @@ void TextEditor::draw(mxApp &app, const SDL_Rect &area, bool focused) {
   }
 }
 
+void TextEditor::drawContextMenu(mxApp &app) {
+  if (!contextMenuOpen)
+    return;
+  static constexpr const char *labels[] = {"Cut", "Copy", "Paste", "Select All"};
+  fillRect(app, contextMenuArea, 42, 47, 60, 255);
+  const SDL_Point pointer = [] {
+    int x = 0, y = 0;
+    mx::getMousePosition(&x, &y);
+    return SDL_Point{x, y};
+  }();
+  for (int row = 0; row < 4; ++row) {
+    const SDL_Rect item{contextMenuArea.x + 2, contextMenuArea.y + 2 + row * lineH,
+                        contextMenuArea.w - 4, lineH};
+    if (SDL_PointInRect(&pointer, &item))
+      fillRect(app, item, 72, 104, 151, 255);
+    renderText(app, labels[row], item.x + 6, item.y, SDL_Color{255, 255, 255, 255});
+  }
+}
+
+bool TextEditor::contextMenuEvent(SDL_Event &event) {
+  if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) {
+    const SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+    if (!SDL_PointInRect(&point, &viewArea))
+      return false;
+    const int width = std::min(viewArea.w, std::max(120, charW * 14));
+    const int height = std::min(viewArea.h, 4 * lineH + 4);
+    contextMenuArea = {std::clamp(point.x, viewArea.x, viewArea.x + viewArea.w - width),
+                       std::clamp(point.y, viewArea.y, viewArea.y + viewArea.h - height),
+                       width, height};
+    contextMenuOpen = true;
+    return true;
+  }
+  if (!contextMenuOpen)
+    return false;
+  if (event.type == SDL_KEYDOWN && mx::eventKey(event) == SDLK_ESCAPE) {
+    contextMenuOpen = false;
+    return true;
+  }
+  if (event.type == SDL_MOUSEBUTTONDOWN) {
+    contextMenuOpen = false;
+    if (event.button.button == SDL_BUTTON_LEFT) {
+      const SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+      if (SDL_PointInRect(&point, &contextMenuArea)) {
+        const int row = (point.y - contextMenuArea.y - 2) / std::max(1, lineH);
+        if (row >= 0 && row < 4) {
+          static constexpr TextEditAction actions[] = {
+              TextEditAction::cut, TextEditAction::copy,
+              TextEditAction::paste, TextEditAction::selectAll};
+          edit(actions[row]);
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 bool TextEditor::scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp) {
   if (mouseUp && draggedScrollbar) {
     draggedScrollbar.reset();
@@ -1346,6 +1407,8 @@ bool TextEditor::scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDow
 }
 
 bool TextEditor::embeddedEvent(SDL_Event &event) {
+  if (contextMenuEvent(event))
+    return true;
   if (hasTextPrompt() && searchEvent(event))
     return true;
   if (event.type == SDL_MOUSEWHEEL) {

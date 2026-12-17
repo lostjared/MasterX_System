@@ -119,6 +119,9 @@ private:
   size_t historyPosition = 0;
   size_t historyBytes = 0;
   SDL_Rect editArea{};
+  SDL_Rect viewArea{};
+  SDL_Rect contextMenuArea{};
+  bool contextMenuOpen = false;
   SDL_Rect lineNumberArea{};
   bool selecting = false;
   struct Scrollbar {
@@ -197,6 +200,8 @@ private:
   size_t replaceAllMatches();
   bool searchEvent(SDL_Event &event);
   bool mouseEvent(SDL_Event &event);
+  bool contextMenuEvent(SDL_Event &event);
+  void drawContextMenu(mxApp &app);
   bool embeddedEvent(SDL_Event &event);
   void layoutScrollbars();
   bool scrollbarEvent(SDL_Event &event, SDL_Point point, bool mouseDown, bool mouseUp);
