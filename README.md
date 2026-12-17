@@ -87,13 +87,17 @@ Notepad, File Browser, and Columns launchers work from the Dashboard with ls-C e
 ## Build on macOS
 
 The macOS desktop uses SDL3, SDL3_ttf, Apple’s system OpenGL framework, and
-libpng. Install Xcode Command Line Tools and the native dependencies with
+libpng. MasterX requires C++23 `std::generator`, which is not available in
+Apple Clang, so macOS builds must use GCC 16 from Homebrew. Install Xcode
+Command Line Tools and the native dependencies with
 [Homebrew](https://brew.sh/), then run the helper from the `MasterX_System`
 directory:
 
 ```bash
 xcode-select --install
-brew install cmake ninja sdl3 sdl3_ttf libpng
+brew install cmake ninja gcc@16 sdl3 sdl3_ttf libpng
+export CC="$(brew --prefix gcc@16)/bin/gcc-16"
+export CXX="$(brew --prefix gcc@16)/bin/g++-16"
 bash build-macos.sh
 ./build/macos/MasterX --terminal
 ```
