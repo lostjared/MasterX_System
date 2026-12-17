@@ -135,9 +135,10 @@ bool TextEditor::appendLog(std::string_view text) {
   if (!logView || text.empty())
     return false;
   auto added = splitLines(text);
-  if (lines.size() == 1 && lines.front().empty())
-    lines.clear();
-  lines.insert(lines.end(), std::make_move_iterator(added.begin()),
+  // The last line holds the text after the previous newline. Continue it
+  // with the first line of this chunk, including when it is empty.
+  lines.back() += added.front();
+  lines.insert(lines.end(), std::make_move_iterator(added.begin() + 1),
                std::make_move_iterator(added.end()));
   constexpr size_t maxLines = 500;
   if (lines.size() > maxLines)

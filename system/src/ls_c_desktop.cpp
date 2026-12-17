@@ -1296,6 +1296,13 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id) {
         return createTextView(app, getWindow(desktop, id), TextEditor::Mode::log);
       });
+  bindCommand("mx_textview_create_log_at", "int window, int x, int y, int width, int height",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, int x, int y, int width, int height) {
+        checkPosition(x, y);
+        checkSize(width, height, 32, 48);
+        return createTextView(app, getWindow(desktop, id), TextEditor::Mode::log,
+                              SDL_Rect{x, y, width, height});
+      });
   bindCommand("mx_textview_append_log", "int window, int view, const char *text",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control, std::string text) {
         auto *window = findWindow(desktop, id);
@@ -1716,6 +1723,21 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         return static_cast<int64_t>(text->size());
       }));
   interpreter.submit("int mx_config_read(char *buffer, int capacity);");
+  interpreter.register_function("mx_log_read", NativeCallback(
+      [](const std::vector<NativeObject> &arguments) -> ExecutionValue {
+        const int kind = arguments.at(0).as<int>();
+        const auto offset = arguments.at(1).as<long long>();
+        const int capacity = arguments.at(3).as<int>();
+        if ((kind != 0 && kind != 1) || capacity < 2 || capacity > 65536 || offset < 0)
+          return int64_t{-1};
+        const auto &stream = kind == 0 ? system_err : system_out;
+        if (offset < stream.oldest())
+          return int64_t{-1};
+        const auto text = stream.read(offset, static_cast<size_t>(capacity - 1));
+        writeString(arguments.at(2), capacity, text);
+        return static_cast<int64_t>(text.size());
+      }));
+  interpreter.submit("int mx_log_read(int kind, long long offset, char *buffer, int capacity);");
   bindCommand("mx_config_replace", "const char *original, const char *updated",
       +[](LsCDesktop &, mxApp &, Dimension &, std::string original, std::string updated) {
         const auto path = utf8Path(getPath("mx.cfg"));

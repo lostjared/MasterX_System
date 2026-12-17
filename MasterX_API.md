@@ -252,7 +252,9 @@ int mx_textview_create(int window);
 int mx_textview_create_at(int window, int x, int y, int width, int height);
 int mx_textview_focus(int window, int view);
 int mx_textview_create_log(int window);
+int mx_textview_create_log_at(int window, int x, int y, int width, int height);
 int mx_textview_append_log(int window, int view, const char *text);
+int mx_log_read(int kind, long long offset, char *buffer, int capacity);
 int mx_textview_load(int window, int view, const char *path);
 int mx_textview_save(int window, int view, const char *path);
 int mx_textview_set_text(int window, int view, const char *text);
@@ -273,7 +275,9 @@ int mx_textview_set_dark_mode(int window, int view, int enabled);
 | `mx_textview_create_at` | Creates a TextView in a client-area rectangle, leaving room for other controls. The minimum size is 32 × 48 pixels. |
 | `mx_textview_focus` | Gives the TextView keyboard input within its window. Returns `1`, or `0` if the window has closed. |
 | `mx_textview_create_log` | Creates a read-only TextView for scrollable messages and returns its control handle. The user can select and copy text. |
+| `mx_textview_create_log_at` | Creates the same read-only log view within a client-area rectangle, leaving room for buttons above it. The rectangle resizes when given anchors. |
 | `mx_textview_append_log` | Adds an entry to a log TextView and scrolls to the newest line. Returns 1 when appended or 0 for empty text, a closed window, or a regular TextView. The log retains its latest 500 lines. |
+| `mx_log_read` | Reads complete new lines from this MasterX process's error stream (`kind=0`) or system output stream (`kind=1`). Start at offset 0; add the returned byte count to the offset after each read. Returns 0 when no complete line is available, or -1 for invalid input or an offset older than the retained 4 MiB. Capacity must be 2 to 65536 bytes. |
 | `mx_textview_load` | Replaces the buffer with the contents of a UTF-8 file. Returns 1 on success or 0 on a read or format error. A successful load starts a clean buffer with empty history. |
 | `mx_textview_save` | Writes the buffer to the supplied path. Returns 1 on success or 0 on failure. It clears the modified flag only after the file has been replaced. |
 | `mx_textview_set_text` | Replaces the buffer with a supplied string, clears its history, moves the caret to the beginning, and marks the text as modified. Returns 1. |
