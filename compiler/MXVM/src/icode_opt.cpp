@@ -685,6 +685,19 @@ namespace mxvm {
                     unsigned long long ib = parse_imm(mb[1].str());
                     if (ia <= std::numeric_limits<unsigned long long>::max() - ib) {
                         const auto total = ia + ib;
+
+                        if ((i + 2) < lines.size()) {
+                            std::smatch mc;
+                            const std::string &c = lines[i + 2];
+                            const bool c_is_add = std::regex_match(c, mc, add_rx);
+                            const bool c_is_sub = !c_is_add && std::regex_match(c, mc, sub_rx);
+                            if (((a_is_add && c_is_sub) || (a_is_sub && c_is_add)) &&
+                                parse_imm(mc[1].str()) == total) {
+                                i += 3;
+                                continue;
+                            }
+                        }
+
                         out.push_back("\t" + std::string(a_is_add ? "addq" : "subq") +
                                       " $" + std::to_string(total) + ", %rsp");
                         i += 2;
