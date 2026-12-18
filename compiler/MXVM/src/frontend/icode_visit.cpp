@@ -1143,21 +1143,52 @@ namespace pascal {
         // register or emitting MXVM instructions.  This keeps compile-time
         // arithmetic out of both the interpreter and native backends while
         // avoiding overflow and division-by-zero semantic changes.
-        auto *leftConst = dynamic_cast<NumberNode *>(node.left.get());
-        auto *rightConst = dynamic_cast<NumberNode *>(node.right.get());
-        if (leftConst && rightConst && leftConst->isInteger && rightConst->isInteger) {
-            try {
-                const long long lhs = std::stoll(leftConst->value);
-                const long long rhs = std::stoll(rightConst->value);
-                long long value = 0;
-                if (tryFoldInteger(node.operator_, lhs, rhs, value)) {
-                    pushValue(std::to_string(static_cast<long long>(value)));
-                    return;
+        auto foldIntegerTree = [&](auto &&self, ASTNode *expression,
+                                   long long &result) -> bool {
+            if (auto *constant = dynamic_cast<NumberNode *>(expression)) {
+                if (!constant->isInteger)
+                    return false;
+                try {
+                    result = std::stoll(constant->value);
+                    return true;
+                } catch (const std::exception &) {
+                    return false;
                 }
-            } catch (const std::exception &) {
-                // Leave malformed or out-of-range literals to normal
-                // diagnostic/code-generation paths.
             }
+
+            if (auto *unary = dynamic_cast<UnaryOpNode *>(expression)) {
+                if (!self(self, unary->operand.get(), result))
+                    return false;
+                switch (unary->operator_) {
+                case UnaryOpNode::MINUS:
+                    if (result == std::numeric_limits<long long>::min())
+                        return false;
+                    result = -result;
+                    return true;
+                case UnaryOpNode::PLUS:
+                    return true;
+                case UnaryOpNode::NOT:
+                    result = ~result;
+                    return true;
+                }
+                return false;
+            }
+
+            auto *binary = dynamic_cast<BinaryOpNode *>(expression);
+            if (!binary)
+                return false;
+            long long lhs = 0;
+            long long rhs = 0;
+            if (!self(self, binary->left.get(), lhs) ||
+                !self(self, binary->right.get(), rhs))
+                return false;
+            return tryFoldInteger(binary->operator_, lhs, rhs, result);
+        };
+
+        long long folded = 0;
+        if (foldIntegerTree(foldIntegerTree, &node, folded)) {
+            pushValue(std::to_string(folded));
+            return;
         }
 
         auto isStrLike = [&](VarType v) { return v == VarType::STRING || v == VarType::PTR; };
@@ -1458,6 +1489,45 @@ namespace pascal {
     }
 
     void CodeGenVisitor::visit(UnaryOpNode &node) {
+        auto foldConstant = [&](auto &&self, ASTNode *expression, long long &result) -> bool {
+            if (auto *constant = dynamic_cast<NumberNode *>(expression)) {
+                if (!constant->isInteger)
+                    return false;
+                try {
+                    result = std::stoll(constant->value);
+                    return true;
+                } catch (const std::exception &) {
+                    return false;
+                }
+            }
+
+            auto *nested = dynamic_cast<UnaryOpNode *>(expression);
+            if (!nested || !self(self, nested->operand.get(), result))
+                return false;
+
+            switch (nested->operator_) {
+            case UnaryOpNode::MINUS:
+                if (result == std::numeric_limits<long long>::min())
+                    return false;
+                result = -result;
+                return true;
+            case UnaryOpNode::PLUS:
+                return true;
+            case UnaryOpNode::NOT:
+                result = ~result;
+                return true;
+            }
+            return false;
+        };
+
+        long long folded = 0;
+        if (foldConstant(foldConstant, &node, folded)) {
+            // The helper includes the outer unary node, so this only emits a
+            // value when the complete expression is an integer constant.
+            pushValue(std::to_string(folded));
+            return;
+        }
+
         std::string v = eval(node.operand.get());
         switch (node.operator_) {
         case UnaryOpNode::MINUS: {

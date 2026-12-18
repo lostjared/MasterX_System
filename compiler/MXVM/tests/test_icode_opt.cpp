@@ -43,6 +43,22 @@ namespace {
                check(contains(output, ".live:"), "live target label was removed");
     }
 
+    bool test_conditional_branch_inversion(mxvm::Program &program) {
+        const std::string input =
+            "\tje .taken\n"
+            "\tjmp .other\n"
+            ".taken:\n"
+            "\tret\n"
+            ".other:\n"
+            "\tret\n";
+        const std::string output = program.gen_optimize(input, mxvm::Platform::LINUX);
+        return check(contains(output, "\tjne .other"),
+                     "conditional branch was not inverted") &&
+               check(not_contains(output, "\tjmp .other"),
+                     "redundant unconditional branch was retained") &&
+               check(contains(output, ".taken:"), "conditional target label was removed");
+    }
+
     bool test_redundant_register_move_and_store(mxvm::Program &program) {
         const std::string input =
             "\tmovq value(%rip), %rax\n"
@@ -75,6 +91,7 @@ int main() {
     bool passed = true;
     passed = test_control_flow_cleanup(program) && passed;
     passed = test_unreachable_code_cleanup(program) && passed;
+    passed = test_conditional_branch_inversion(program) && passed;
     passed = test_redundant_register_move_and_store(program) && passed;
     passed = test_windows_stack_adjustment_cleanup(program) && passed;
     if (passed)

@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
+#include <cctype>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -67,6 +68,51 @@ namespace mxvm {
                (opcode[0] == 'j' || opcode[0] == 'J') &&
                (opcode[1] == 'm' || opcode[1] == 'M') &&
                (opcode[2] == 'p' || opcode[2] == 'P');
+    }
+
+    static std::string invert_conditional_jump(const std::string &opcode) {
+        std::string lower;
+        lower.reserve(opcode.size());
+        for (const char c : opcode)
+            lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+
+        if (lower == "je" || lower == "jz")
+            return "jne";
+        if (lower == "jne" || lower == "jnz")
+            return "je";
+        if (lower == "jg")
+            return "jle";
+        if (lower == "jle")
+            return "jg";
+        if (lower == "jge")
+            return "jl";
+        if (lower == "jl")
+            return "jge";
+        if (lower == "ja")
+            return "jbe";
+        if (lower == "jbe")
+            return "ja";
+        if (lower == "jae")
+            return "jb";
+        if (lower == "jb")
+            return "jae";
+        if (lower == "jo")
+            return "jno";
+        if (lower == "jno")
+            return "jo";
+        if (lower == "js")
+            return "jns";
+        if (lower == "jns")
+            return "js";
+        if (lower == "jp" || lower == "jpe")
+            return "jnp";
+        if (lower == "jnp" || lower == "jpo")
+            return "jp";
+        if (lower == "jc")
+            return "jnc";
+        if (lower == "jnc")
+            return "jc";
+        return {};
     }
 
     static bool is_ignorable_assembly_line(const std::string &line) {
@@ -175,6 +221,24 @@ namespace mxvm {
 
             const std::string resolved = resolve_jump_target(target);
             const size_t next = next_code_line(i);
+
+            if (next < lines.size() &&
+                invert_conditional_jump(opcode).size() > 0) {
+                std::string fallthrough;
+                if (is_unconditional_jump(lines[next], fallthrough)) {
+                    const size_t landing = next_code_line(next);
+                    std::string landingLabel;
+                    if (landing < lines.size() && parse_label(lines[landing], landingLabel) &&
+                        resolved == landingLabel) {
+                        const std::string inverted = invert_conditional_jump(opcode);
+                        simplified.push_back("\t" + inverted + " " +
+                                             resolve_jump_target(std::move(fallthrough)));
+                        i = next;
+                        continue;
+                    }
+                }
+            }
+
             std::string nextLabel;
             const bool targets_next_label =
                 next < lines.size() && parse_label(lines[next], nextLabel) &&
