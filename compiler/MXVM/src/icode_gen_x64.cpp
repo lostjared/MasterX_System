@@ -64,8 +64,15 @@ namespace mxvm {
         }
 
         std::vector<std::pair<std::string, int>> sorted_vars(usage_count.begin(), usage_count.end());
+        // Keep allocation stable when variables have equal frequency.  This
+        // makes generated assembly reproducible and prevents harmless hash
+        // iteration order changes from moving variables between registers.
         std::sort(sorted_vars.begin(), sorted_vars.end(),
-                  [](const auto &a, const auto &b) { return a.second > b.second; });
+                  [](const auto &a, const auto &b) {
+                      if (a.second != b.second)
+                          return a.second > b.second;
+                      return a.first < b.first;
+                  });
 
         size_t n = std::min(available_regs.size(), sorted_vars.size());
         for (size_t i = 0; i < n; ++i) {
@@ -82,13 +89,22 @@ namespace mxvm {
         }
     }
 
-    void Program::x64_emitReloadRegs(std::ostream &out) {
+    void Program::x64_emitReloadRegs(std::ostream &out, bool initial_load) {
         for (const auto &[var, reg] : x64_reg_vars) {
             // Avoid loading a value that the program's first instruction
             // unconditionally replaces (the common `mov i, 0` prologue).
             if (!inc.empty() && inc.front().instruction == MOV &&
                 inc.front().op1.op == var && inc.front().op3.op.empty())
                 continue;
+            if (initial_load) {
+                if (isVariable(var)) {
+                    const auto &initial = getVariable(var);
+                    if (initial.type == VarType::VAR_INTEGER) {
+                        out << "\tmovq $" << initial.var_value.int_value << ", " << reg << "\n";
+                        continue;
+                    }
+                }
+            }
             out << "\tmovq " << getMangledName(var) << "(%rip), " << reg << "\n";
         }
     }
@@ -464,7 +480,7 @@ namespace mxvm {
                 out << "\tcall set_program_args\n";
                 x64_release_call_area(out, total);
             }
-            x64_emitReloadRegs(out);
+            x64_emitReloadRegs(out, true);
         }
 
         bool done_found = false;

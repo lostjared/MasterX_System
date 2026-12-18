@@ -647,8 +647,8 @@ namespace mxvm {
         /** @brief Write all register-allocated variables back to memory */
         void x64_emitFlushRegs(std::ostream &out);
 
-        /** @brief Reload register-allocated variables from memory */
-        void x64_emitReloadRegs(std::ostream &out);
+        /** @brief Reload register-allocated variables from memory or constants */
+        void x64_emitReloadRegs(std::ostream &out, bool initial_load = false);
 
         /** @brief Save callee-saved registers at function prologue */
         void x64_emitSaveRegs(std::ostream &out);
@@ -697,8 +697,8 @@ namespace mxvm {
         /** @brief Write all register-allocated variables back to memory */
         void sysv_emitFlushRegs(std::ostream &out);
 
-        /** @brief Reload register-allocated variables from memory */
-        void sysv_emitReloadRegs(std::ostream &out);
+        /** @brief Reload register-allocated variables from memory or constants */
+        void sysv_emitReloadRegs(std::ostream &out, bool initial_load = false);
 
         /** @brief Save callee-saved registers at function prologue */
         void sysv_emitSaveRegs(std::ostream &out);

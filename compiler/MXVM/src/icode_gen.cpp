@@ -52,8 +52,14 @@ namespace mxvm {
         }
 
         std::vector<std::pair<std::string, int>> sorted_vars(usage_count.begin(), usage_count.end());
+        // Keep allocation stable when variables have equal frequency.  This
+        // makes generated assembly reproducible across compiler invocations.
         std::sort(sorted_vars.begin(), sorted_vars.end(),
-                  [](const auto &a, const auto &b) { return a.second > b.second; });
+                  [](const auto &a, const auto &b) {
+                      if (a.second != b.second)
+                          return a.second > b.second;
+                      return a.first < b.first;
+                  });
 
         size_t n = std::min(available_regs.size(), sorted_vars.size());
         for (size_t i = 0; i < n; ++i) {
@@ -70,7 +76,7 @@ namespace mxvm {
         }
     }
 
-    void Program::sysv_emitReloadRegs(std::ostream &out) {
+    void Program::sysv_emitReloadRegs(std::ostream &out, bool initial_load) {
         for (const auto &[var, reg] : sysv_reg_vars) {
             // The frontend commonly begins a program with an unconditional
             // initialization (for example, `mov i, 0`).  Do not load the
@@ -80,6 +86,15 @@ namespace mxvm {
             if (!inc.empty() && inc.front().instruction == MOV &&
                 inc.front().op1.op == var && inc.front().op3.op.empty())
                 continue;
+            if (initial_load) {
+                if (isVariable(var)) {
+                    const auto &initial = getVariable(var);
+                    if (initial.type == VarType::VAR_INTEGER) {
+                        out << "\tmovq $" << initial.var_value.int_value << ", " << reg << "\n";
+                        continue;
+                    }
+                }
+            }
             out << "\tmovq " << getPlatformSymbolName(getMangledName(var)) << "(%rip), " << reg << "\n";
         }
     }
@@ -281,7 +296,7 @@ namespace mxvm {
                 out << "\tsub $8, %rsp\n";
             }
             sysv_emitSaveRegs(out);
-            sysv_emitReloadRegs(out);
+            sysv_emitReloadRegs(out, true);
         }
 
         bool done_found = false;
