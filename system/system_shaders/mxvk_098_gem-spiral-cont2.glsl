@@ -56,5 +56,5 @@ void main(void) {
     vec3 finalCol = mix(texColor, spiralCol * (diff + 0.5) + spec, 0.7);
     finalCol *= smoothstep(2.0, 0.5, d);
     
-    gl_FragColor= vec4(finalCol * neonGradient(uTime), alpha);
+    gl_FragColor= vec4(finalCol * neonGradient(uTime), 1.0);
 }

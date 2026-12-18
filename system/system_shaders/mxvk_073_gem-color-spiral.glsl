@@ -29,7 +29,7 @@ void main(void) {
     // Discard pixels outside the sphere to keep it a perfect circle
     if (d > sphereRadius) {
         // Optional: render background texture dimmed
-        gl_FragColor= vec4(texture2D(uTex, vUV).rgb * 0.2, alpha);
+        gl_FragColor= vec4(texture2D(uTex, vUV).rgb * 0.2, 1.0);
         return;
     }
     
@@ -77,5 +77,5 @@ void main(void) {
     finalCol = mix(finalCol, texColor, 0.2);
     finalCol *= smoothstep(sphereRadius, sphereRadius - 0.02, d); // Anti-aliased edge
     
-    gl_FragColor= vec4(finalCol, alpha);
+    gl_FragColor= vec4(finalCol, 1.0);
 }
