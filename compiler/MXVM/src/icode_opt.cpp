@@ -133,6 +133,14 @@ namespace mxvm {
             return target;
         };
 
+        std::unordered_set<std::string> referenced_labels;
+        for (const auto &line : lines) {
+            std::string opcode;
+            std::string target;
+            if (parse_branch(line, opcode, target))
+                referenced_labels.insert(resolve_jump_target(std::move(target)));
+        }
+
         std::vector<std::string> simplified;
         simplified.reserve(lines.size());
         bool unreachable = false;
@@ -140,7 +148,9 @@ namespace mxvm {
             std::string label;
             if (parse_label(lines[i], label)) {
                 unreachable = false;
-                if (label_aliases.find(label) != label_aliases.end())
+                if (label_aliases.find(label) != label_aliases.end() ||
+                    (label.size() > 1 && label.front() == '.' &&
+                     referenced_labels.find(label) == referenced_labels.end()))
                     continue;
                 simplified.push_back(lines[i]);
                 continue;
