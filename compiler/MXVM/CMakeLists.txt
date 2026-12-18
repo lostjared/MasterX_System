@@ -112,18 +112,13 @@ add_subdirectory(src/frontend)
 include(GNUInstallDirs)
 
 # Install the language and VM examples with the compiler so an installation is
-# self-contained and can be used as a project/template directory.  Keep Pascal
-# and hand-written MXVM sources in separate trees while preserving their
-# subdirectory layout.
+# self-contained and can be used as a project/template directory.  Copy the
+# complete trees because the examples use companion assets such as fonts and
+# bitmaps in addition to their source files.
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mxvm_src/
-    DESTINATION examples/mxvm
-    FILES_MATCHING PATTERN "*.mxvm")
+    DESTINATION examples/mxvm)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
-    DESTINATION examples/mxvm
-    FILES_MATCHING PATTERN "*.mxvm")
-install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
-    DESTINATION examples/pascal
-    FILES_MATCHING PATTERN "*.pas")
+    DESTINATION examples/pascal)
 
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})

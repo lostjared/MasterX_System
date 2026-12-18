@@ -1,19 +1,14 @@
 cmake_minimum_required(VERSION 3.21...4.3)
 project(MasterX LANGUAGES CXX VERSION 1.7.0)
 
-# Ship compiler examples alongside the desktop installation.  These are source
-# templates intended for editing in MasterX, so only Pascal and MXVM source
-# files are copied; build products and auxiliary files stay out of the install.
+# Ship compiler examples alongside the desktop installation.  The example
+# projects include companion assets such as fonts and bitmaps, so copy each
+# complete tree while preserving its subdirectory layout.
 set(MASTERX_MXVM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../compiler/MXVM")
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/mxvm_src/"
-  DESTINATION examples/mxvm
-  FILES_MATCHING PATTERN "*.mxvm")
+  DESTINATION examples/mxvm)
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
-  DESTINATION examples/mxvm
-  FILES_MATCHING PATTERN "*.mxvm")
-install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
-  DESTINATION examples/pascal
-  FILES_MATCHING PATTERN "*.pas")
+  DESTINATION examples/pascal)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
