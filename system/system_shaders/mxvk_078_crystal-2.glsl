@@ -1,0 +1,37 @@
+/* Adapted for MasterX from MXVK shaders/C/crystal-2.glsl. */
+#ifdef GL_ES
+precision mediump float;
+#endif
+
+varying vec2 vUV;
+
+uniform sampler2D uTex;
+uniform vec2 uResolution;
+uniform float uTime;
+
+float pingPong(float x, float length) {
+    float modVal = mod(x, length * 2.0);
+    return modVal <= length ? modVal : length * 2.0 - modVal;
+}
+
+void main(void) {
+    float time_t = pingPong(uTime, 5.0) + 2.0;
+    float radius =  sin(0.5 * time_t);
+    vec2 center = vec2(uResolution.x / 2.0, uResolution.y / 2.0);
+    vec2 texCoord = vUV * uResolution;
+    vec2 delta = texCoord - center;
+    float dist = length(delta);
+    float maxRadius = min(uResolution.x, uResolution.y) * radius;
+
+    vec2 newTexCoord = texCoord;
+
+    if (dist < maxRadius) {
+        float scaleFactor = 1.0 - sqrt(dist / maxRadius);
+        newTexCoord = center + delta * scaleFactor;
+    }
+
+    newTexCoord = clamp(newTexCoord / uResolution, 0.0, 1.0);
+    vec4 texColor = texture2D(uTex, newTexCoord);
+    
+    gl_FragColor= texColor;
+}
