@@ -645,6 +645,77 @@ namespace pascal {
         return changed;
     }
 
+    /**
+     * Remove caller-register saves whose value is dead after the call.
+     *
+     * The Pascal generator conservatively saves every live-looking register
+     * around a call.  Once the matching restore is reached, a register that
+     * is never referenced before the procedure returns does not need either
+     * stack operation.  Only hardware registers are considered here; local
+     * variables and user-authored stack operations remain untouched.
+     */
+    static void removeDeadRegisterSaves(std::vector<std::string> &code) {
+        for (size_t call = 0; call < code.size(); ++call) {
+            std::string callLine = trim(rtrim_comment(code[call]));
+            std::string called;
+            if (!parse1(callLine, "call", called))
+                continue;
+
+            std::vector<std::pair<size_t, std::string>> saves;
+            for (size_t i = call; i > 0;) {
+                --i;
+                std::string line = trim(rtrim_comment(code[i]));
+                if (line.empty())
+                    continue;
+                std::string reg;
+                if (!parse1(line, "push", reg))
+                    break;
+                saves.push_back({i, reg});
+            }
+            if (saves.empty())
+                continue;
+
+            std::vector<std::pair<size_t, std::string>> restores;
+            for (size_t i = call + 1; i < code.size();) {
+                std::string line = trim(rtrim_comment(code[i]));
+                if (line.empty()) {
+                    ++i;
+                    continue;
+                }
+                std::string reg;
+                if (!parse1(line, "pop", reg))
+                    break;
+                restores.push_back({i, reg});
+                ++i;
+            }
+            if (restores.size() != saves.size())
+                continue;
+
+            for (size_t i = 0; i < saves.size(); ++i) {
+                const auto &[pushIndex, savedReg] = saves[i];
+                const auto &[popIndex, restoredReg] = restores[restores.size() - 1 - i];
+                if (savedReg != restoredReg || !isRegisterName(savedReg))
+                    continue;
+
+                const std::regex regPattern("\\b" + savedReg + "\\b");
+                bool usedLater = false;
+                for (size_t j = popIndex + 1; j < code.size(); ++j) {
+                    std::string line = trim(rtrim_comment(code[j]));
+                    if (line == "ret" || line == "done")
+                        break;
+                    if (!line.empty() && std::regex_search(line, regPattern)) {
+                        usedLater = true;
+                        break;
+                    }
+                }
+                if (!usedLater) {
+                    code[pushIndex].clear();
+                    code[popIndex].clear();
+                }
+            }
+        }
+    }
+
     static void peepholeOpt(std::vector<std::string> &code) {
         copyPropagation(code);
         foldMovArithMov(code);
@@ -652,6 +723,7 @@ namespace pascal {
         foldOrTest(code);
         foldCmpTest(code);
         removeOverwrittenMoves(code);
+        removeDeadRegisterSaves(code);
         copyPropagation(code);
     }
 

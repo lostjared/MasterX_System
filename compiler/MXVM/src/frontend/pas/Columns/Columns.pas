@@ -22,12 +22,13 @@ const
   KEY_UP = 1073741906;
 
 var
-  window_id, renderer_id: integer;
+  window_id, renderer_id, font_id: integer;
   running, game_over: integer;
   board: array[0..77] of integer;
   marked: array[0..77] of integer;
   piece_x, piece_y: integer;
   gem0, gem1, gem2: integer;
+  next_gem0, next_gem1, next_gem2: integer;
   score, last_drop: integer;
 
 function InBounds(cx, cy: integer): integer;
@@ -61,9 +62,12 @@ procedure NewColumn;
 begin
   piece_x := BOARD_W div 2;
   piece_y := 0;
-  gem0 := (rand() mod 5) + 1;
-  gem1 := (rand() mod 5) + 1;
-  gem2 := (rand() mod 5) + 1;
+  gem0 := next_gem0;
+  gem1 := next_gem1;
+  gem2 := next_gem2;
+  next_gem0 := (rand() mod 5) + 1;
+  next_gem1 := (rand() mod 5) + 1;
+  next_gem2 := (rand() mod 5) + 1;
   if (CellAt(piece_x, 0) <> 0) or
      (CellAt(piece_x, 1) <> 0) or
      (CellAt(piece_x, 2) <> 0) then
@@ -237,6 +241,21 @@ begin
   sdl_fill_rect(renderer_id, px + 8, py + 8, 8, 8);
 end;
 
+procedure DrawPreviewGem(px, py, color: integer);
+var
+  r, g, b: integer;
+begin
+  if color = 1 then begin r := 235; g := 70; b := 75; end
+  else if color = 2 then begin r := 75; g := 135; b := 245; end
+  else if color = 3 then begin r := 80; g := 210; b := 115; end
+  else if color = 4 then begin r := 245; g := 205; b := 65; end
+  else begin r := 190; g := 90; b := 225; end;
+  sdl_set_draw_color(renderer_id, r, g, b, 255);
+  sdl_fill_rect(renderer_id, px + 3, py + 3, 30, 30);
+  sdl_set_draw_color(renderer_id, 255, 255, 255, 70);
+  sdl_fill_rect(renderer_id, px + 8, py + 8, 7, 7);
+end;
+
 procedure Render;
 var
   cx, cy, value: integer;
@@ -271,6 +290,22 @@ begin
   sdl_set_draw_color(renderer_id, 80, 85, 125, 255);
   sdl_fill_rect(renderer_id, 325, 120, 150, 4);
   sdl_fill_rect(renderer_id, 325, 124, 4, 240);
+  sdl_draw_text(renderer_id, font_id, 'COLUMNS', 325, 35, 255, 255, 255, 255);
+  sdl_draw_text(renderer_id, font_id, 'Score: ' + inttostr(score), 325, 65, 255, 220, 100, 255);
+  sdl_draw_text(renderer_id, font_id, 'Next:', 325, 100, 220, 220, 220, 255);
+  DrawPreviewGem(385, 135, next_gem0);
+  DrawPreviewGem(385, 168, next_gem1);
+  DrawPreviewGem(385, 201, next_gem2);
+  if game_over <> 0 then
+  begin
+    sdl_draw_text(renderer_id, font_id, 'GAME OVER', 325, 390, 255, 90, 90, 255);
+    sdl_draw_text(renderer_id, font_id, 'Press Up to restart', 325, 420, 220, 220, 220, 255);
+  end
+  else
+  begin
+    sdl_draw_text(renderer_id, font_id, 'Arrows: move/drop', 325, 390, 220, 220, 220, 255);
+    sdl_draw_text(renderer_id, font_id, 'Up: rotate', 325, 420, 220, 220, 220, 255);
+  end;
   sdl_present(renderer_id);
 end;
 
@@ -279,6 +314,9 @@ begin
   ClearBoard;
   score := 0;
   game_over := 0;
+  next_gem0 := (rand() mod 5) + 1;
+  next_gem1 := (rand() mod 5) + 1;
+  next_gem2 := (rand() mod 5) + 1;
   NewColumn;
   last_drop := sdl_get_ticks();
 end;
@@ -333,6 +371,23 @@ begin
     halt(1);
   end;
 
+  if sdl_init_text() <> 1 then
+  begin
+    sdl_destroy_renderer(renderer_id);
+    sdl_destroy_window(window_id);
+    sdl_quit();
+    halt(1);
+  end;
+  font_id := sdl_load_font('font.ttf', 16);
+  if font_id = -1 then
+  begin
+    sdl_quit_text();
+    sdl_destroy_renderer(renderer_id);
+    sdl_destroy_window(window_id);
+    sdl_quit();
+    halt(1);
+  end;
+
   seed_random();
   running := 1;
   ResetGame;
@@ -352,6 +407,7 @@ begin
       sdl_delay(wait_time);
   end;
 
+  sdl_quit_text();
   sdl_destroy_renderer(renderer_id);
   sdl_destroy_window(window_id);
   sdl_quit();
