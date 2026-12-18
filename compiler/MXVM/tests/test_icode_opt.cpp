@@ -1,0 +1,83 @@
+#include "mxvm/icode.hpp"
+
+#include <iostream>
+#include <string>
+
+namespace {
+
+    bool contains(const std::string &text, const std::string &needle) {
+        return text.find(needle) != std::string::npos;
+    }
+
+    bool not_contains(const std::string &text, const std::string &needle) {
+        return !contains(text, needle);
+    }
+
+    bool check(bool condition, const char *message) {
+        if (!condition)
+            std::cerr << "FAIL: " << message << '\n';
+        return condition;
+    }
+
+    bool test_control_flow_cleanup(mxvm::Program &program) {
+        const std::string input =
+            "\tjmp .chain\n"
+            ".chain:\n"
+            "\tjmp .target\n"
+            ".target:\n"
+            "\tret\n";
+        const std::string output = program.gen_optimize(input, mxvm::Platform::LINUX);
+        return check(contains(output, "\tjmp .target"), "jump chain was not threaded") &&
+               check(not_contains(output, ".chain:"), "redundant local label was retained");
+    }
+
+    bool test_unreachable_code_cleanup(mxvm::Program &program) {
+        const std::string input =
+            "\tjmp .live\n"
+            "\tmovq $1, %rax\n"
+            ".live:\n"
+            "\tret\n";
+        const std::string output = program.gen_optimize(input, mxvm::Platform::LINUX);
+        return check(not_contains(output, "movq $1, %rax"),
+                     "instruction after unconditional jump was retained") &&
+               check(contains(output, ".live:"), "live target label was removed");
+    }
+
+    bool test_redundant_register_move_and_store(mxvm::Program &program) {
+        const std::string input =
+            "\tmovq value(%rip), %rax\n"
+            "\tmovq %rax, %rbx\n"
+            "\tmovq %rbx, %rcx\n"
+            "\tmovq %rax, %rcx\n"
+            "\tmovq %rax, result\n"
+            "\tmovq %rax, result\n";
+        const std::string output = program.gen_optimize(input, mxvm::Platform::LINUX);
+        return check(output.find("\tmovq %rax, %rcx") == std::string::npos,
+                     "redundant register move was retained") &&
+               check(output.find("\tmovq %rax, result") == output.rfind("\tmovq %rax, result"),
+                     "duplicate store was retained");
+    }
+
+    bool test_windows_stack_adjustment_cleanup(mxvm::Program &program) {
+        const std::string input =
+            "\tsubq $8, %rsp\n"
+            "\tsubq $16, %rsp\n"
+            "\taddq $24, %rsp\n";
+        const std::string output = program.gen_optimize(input, mxvm::Platform::WINX64);
+        return check(not_contains(output, "%rsp"),
+                     "balanced Windows stack adjustments were not removed");
+    }
+
+}
+
+int main() {
+    mxvm::Program program;
+    bool passed = true;
+    passed = test_control_flow_cleanup(program) && passed;
+    passed = test_unreachable_code_cleanup(program) && passed;
+    passed = test_redundant_register_move_and_store(program) && passed;
+    passed = test_windows_stack_adjustment_cleanup(program) && passed;
+    if (passed)
+        std::cout << "MXVM optimizer regression tests passed\n";
+    return passed ? 0 : 1;
+}
