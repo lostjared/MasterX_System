@@ -1577,11 +1577,12 @@ namespace mxvm {
 
         std::string module_path_so = module_path + "modules/" + src + "/" + module_name + shared_ext;
 #ifdef _WIN32
-        // On Windows, DLLs may not have the "lib" prefix (e.g. mxvm_sdl.dll vs libmxvm_sdl.dll)
-        if (!std::filesystem::exists(module_path_so)) {
-            std::string alt = module_path + "modules/" + src + "/mxvm_" + src + shared_ext;
-            if (std::filesystem::exists(alt))
-                module_path_so = alt;
+        // Prefer the native Windows name when both variants are installed.
+        // Unix-style lib-prefixed DLLs can be stale leftovers from older
+        // MinGW installs and may not match the current MXVM ABI.
+        std::string windows_module = module_path + "modules/" + src + "/mxvm_" + src + shared_ext;
+        if (std::filesystem::exists(windows_module)) {
+            module_path_so = windows_module;
         }
 #endif
         std::string msys2prefix;

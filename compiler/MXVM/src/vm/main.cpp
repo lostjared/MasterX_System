@@ -115,12 +115,23 @@ Args proc_args(int argc, char **argv) {
     const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
     if (length != 0 && length < executable.size()) {
         executable.resize(length);
-        const auto prefix = std::filesystem::path(executable).parent_path().parent_path();
-        const auto modules = prefix / "lib" / "modules";
-        const auto includes = prefix / "include" / "mxvm" / "modules";
-        if (std::filesystem::is_directory(modules) && std::filesystem::is_directory(includes)) {
-            args.module_path = (prefix / "lib").generic_string();
-            args.include_path = includes.generic_string();
+        const auto executable_path = std::filesystem::path(executable);
+        const auto install_prefix = executable_path.parent_path().parent_path();
+        const auto installed_modules = install_prefix / "lib" / "modules";
+        const auto installed_includes = install_prefix / "include" / "mxvm" / "modules";
+        if (std::filesystem::is_directory(installed_modules) &&
+            std::filesystem::is_directory(installed_includes)) {
+            args.module_path = (install_prefix / "lib").generic_string();
+            args.include_path = installed_includes.generic_string();
+        } else {
+            // A build-tree executable lives in <build>/src/vm.  Use the
+            // generated module directories so mxvmc is usable before install.
+            const auto build_root = executable_path.parent_path().parent_path().parent_path();
+            const auto build_modules = build_root / "modules";
+            if (std::filesystem::is_directory(build_modules)) {
+                args.module_path = build_root.generic_string();
+                args.include_path = build_modules.generic_string();
+            }
         }
     }
 #endif
