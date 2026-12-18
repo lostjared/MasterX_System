@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -25,7 +26,6 @@
 #include <MXLex/scanner.hpp>
 #include <MXParser/interpreter.hpp>
 #include <MXParser/parser.hpp>
-#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <regex>
@@ -48,6 +48,38 @@ void terminalPasteText(const char *text) {
 }
 }
 #endif
+
+namespace {
+
+std::filesystem::path defaultTerminalDirectory() {
+#ifdef _WIN32
+  auto environmentValue = [](const char *name) {
+    char *value = nullptr;
+    size_t length = 0;
+    if (_dupenv_s(&value, &length, name) != 0 || !value)
+      return std::string{};
+    std::string result(value, length ? length - 1 : 0);
+    std::free(value);
+    return result;
+  };
+  const std::string userProfile = environmentValue("USERPROFILE");
+  if (!userProfile.empty())
+    return std::filesystem::path(userProfile);
+  const std::string homeDrive = environmentValue("HOMEDRIVE");
+  const std::string homePath = environmentValue("HOMEPATH");
+  if (!homeDrive.empty() && !homePath.empty())
+    return std::filesystem::path(homeDrive + homePath);
+#else
+  if (const char *home = std::getenv("HOME"); home && *home)
+    return std::filesystem::path(home);
+#endif
+
+  std::error_code error;
+  return std::filesystem::current_path(error);
+}
+
+} // namespace
+
 template <typename T> T my_max(const T &a, const T &b) { return a > b ? a : b; }
 
 template <typename T> T my_min(const T &a, const T &b) { return a < b ? a : b; }
@@ -502,7 +534,7 @@ Terminal::Terminal(mxApp &app) : Window(app), fontApp_(app)
   Window::getRect(rc);
   scroll();
 #ifdef MASTERX_LSC
-  lsCWorkingDirectory = std::filesystem::current_path();
+    lsCWorkingDirectory = defaultTerminalDirectory();
   updateLsCPrompt();
   applyAnsiData("ls-c REPL. Enter :help for commands.\r\n");
   resetLsCInterpreter();
@@ -547,6 +579,10 @@ Terminal::Terminal(mxApp &app) : Window(app), fontApp_(app)
     // running an `export PS1=...` line after bash had already drawn
     // its default prompt.
     setenv("PS1", "\\u@\\h:\\W\\$ ", 1);
+    const auto homeDirectory = defaultTerminalDirectory();
+    std::error_code homeError;
+    if (std::filesystem::is_directory(homeDirectory, homeError))
+      chdir(homeDirectory.string().c_str());
     execlp("bash", "bash", NULL);
     perror("Failed to exec bash");
     exit(1);
