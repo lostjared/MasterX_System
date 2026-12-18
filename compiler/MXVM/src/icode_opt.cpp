@@ -7,6 +7,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -96,11 +97,28 @@ namespace mxvm {
             return index;
         };
 
+        std::unordered_map<std::string, std::string> label_aliases;
+        for (const auto &[label, index] : labels) {
+            if (label.size() < 2 || label.front() != '.')
+                continue;
+            const size_t next = next_code_line(index);
+            if (next >= lines.size())
+                continue;
+            std::string nextLabel;
+            if (parse_label(lines[next], nextLabel) && nextLabel != label)
+                label_aliases.emplace(label, std::move(nextLabel));
+        }
+
         auto resolve_jump_target = [&](std::string target) {
             std::unordered_set<std::string> visited;
             for (;;) {
                 if (!visited.insert(target).second)
                     break;
+                const auto alias = label_aliases.find(target);
+                if (alias != label_aliases.end()) {
+                    target = alias->second;
+                    continue;
+                }
                 const auto label = labels.find(target);
                 if (label == labels.end())
                     break;
@@ -122,6 +140,8 @@ namespace mxvm {
             std::string label;
             if (parse_label(lines[i], label)) {
                 unreachable = false;
+                if (label_aliases.find(label) != label_aliases.end())
+                    continue;
                 simplified.push_back(lines[i]);
                 continue;
             }
@@ -259,6 +279,13 @@ namespace mxvm {
                 if (std::regex_match(line, m, re_reg_to_mem)) {
                     const std::string reg = m[1].str();
                     const std::string mem = m[2].str();
+
+                    const auto previous = mem_contents.find(mem);
+                    if (previous != mem_contents.end() && previous->second.valid &&
+                        previous->second.location == reg) {
+                        continue;
+                    }
+
                     mem_contents[mem] = {reg, true};
                     out.push_back(line);
                     continue;
@@ -272,6 +299,15 @@ namespace mxvm {
                     const std::string dst = m[2].str();
                     if (src == dst)
                         continue;
+
+                    const auto src_value = reg_contents.find(src);
+                    const auto dst_value = reg_contents.find(dst);
+                    if (src_value != reg_contents.end() &&
+                        dst_value != reg_contents.end() &&
+                        src_value->second.valid && dst_value->second.valid &&
+                        src_value->second.location == dst_value->second.location) {
+                        continue;
+                    }
 
                     clobber_reg(dst);
 
@@ -406,6 +442,13 @@ namespace mxvm {
                 if (std::regex_match(line, m, re_reg_to_mem)) {
                     const std::string reg = m[1].str();
                     const std::string mem = m[2].str();
+
+                    const auto previous = mem_contents.find(mem);
+                    if (previous != mem_contents.end() && previous->second.valid &&
+                        previous->second.location == reg) {
+                        continue;
+                    }
+
                     mem_contents[mem] = {reg, true};
                     out.push_back(line);
                     continue;
@@ -419,6 +462,15 @@ namespace mxvm {
                     const std::string dst = m[2].str();
                     if (src == dst)
                         continue;
+
+                    const auto src_value = reg_contents.find(src);
+                    const auto dst_value = reg_contents.find(dst);
+                    if (src_value != reg_contents.end() &&
+                        dst_value != reg_contents.end() &&
+                        src_value->second.valid && dst_value->second.valid &&
+                        src_value->second.location == dst_value->second.location) {
+                        continue;
+                    }
 
                     clobber_reg(dst);
 
@@ -613,6 +665,18 @@ namespace mxvm {
                     unsigned long long ia = parse_imm(ma[1].str());
                     unsigned long long ib = parse_imm(mb[1].str());
                     if (ia == ib) {
+                        i += 2;
+                        continue;
+                    }
+                }
+
+                if ((a_is_add && b_is_add) || (a_is_sub && b_is_sub)) {
+                    unsigned long long ia = parse_imm(ma[1].str());
+                    unsigned long long ib = parse_imm(mb[1].str());
+                    if (ia <= std::numeric_limits<unsigned long long>::max() - ib) {
+                        const auto total = ia + ib;
+                        out.push_back("\t" + std::string(a_is_add ? "addq" : "subq") +
+                                      " $" + std::to_string(total) + ", %rsp");
                         i += 2;
                         continue;
                     }
