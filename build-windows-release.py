@@ -45,9 +45,15 @@ def run(*args, **kwargs):
 
 def configure_install(source, build, destination, settings, jobs, env):
     print(f"Building {source.name}", flush=True)
+    # CMake writes several cache values directly into generated install scripts.
+    # Forward slashes keep Windows paths valid there (a path such as C:\\acmx is
+    # otherwise parsed as a CMake escape sequence when it appears in a string).
+    def cmake_value(value):
+        return value.as_posix() if isinstance(value, Path) else str(value)
+
     run("cmake", "-S", source, "-B", build, "-G", "Ninja",
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl",
-        *[f"-D{key}={value}" for key, value in settings.items()], env=env)
+        *[f"-D{key}={cmake_value(value)}" for key, value in settings.items()], env=env)
     run("cmake", "--build", build, "--parallel", str(jobs), env=env)
     run("cmake", "--install", build, "--prefix", destination, env=env)
 
