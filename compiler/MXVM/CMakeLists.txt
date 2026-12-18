@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 project(mxvm LANGUAGES C CXX VERSION 1.1.0)
 
+# CMake 4.3 normalizes runtime-dependency paths before applying the Windows
+# exclusion regexes below.  Set the policy explicitly to keep installs quiet
+# and deterministic while remaining compatible with older CMake releases.
+if(POLICY CMP0207)
+    cmake_policy(SET CMP0207 NEW)
+endif()
+
 if(WIN32)
     cmake_minimum_required(VERSION 3.21)
 endif()
@@ -127,6 +134,13 @@ endif()
 if(MINGW)
     set(mxvm_runtime_install RUNTIME_DEPENDENCY_SET mxvm_runtime)
 endif()
+# The generated install script runs in its own policy scope.  Set CMP0207
+# there as well so CMake 4.3+ does not warn while resolving DLL dependencies.
+install(CODE [[
+    if(POLICY CMP0207)
+        cmake_policy(SET CMP0207 NEW)
+    endif()
+]])
 install(TARGETS mxvm
     EXPORT mxvmTargets
     ${mxvm_runtime_install}

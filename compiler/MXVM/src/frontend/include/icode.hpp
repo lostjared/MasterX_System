@@ -1694,6 +1694,60 @@ namespace pascal {
         }
 
       private:
+        static bool tryFoldInteger(BinaryOpNode::OpType op, long long lhs,
+                                   long long rhs, long long &result) {
+            switch (op) {
+            case BinaryOpNode::PLUS:
+                if ((rhs > 0 && lhs > std::numeric_limits<long long>::max() - rhs) ||
+                    (rhs < 0 && lhs < std::numeric_limits<long long>::min() - rhs))
+                    return false;
+                result = lhs + rhs;
+                return true;
+            case BinaryOpNode::MINUS:
+                if ((rhs > 0 && lhs < std::numeric_limits<long long>::min() + rhs) ||
+                    (rhs < 0 && lhs > std::numeric_limits<long long>::max() + rhs))
+                    return false;
+                result = lhs - rhs;
+                return true;
+            case BinaryOpNode::MULTIPLY:
+                if (lhs == 0 || rhs == 0) {
+                    result = 0;
+                    return true;
+                }
+                if ((lhs == -1 && rhs == std::numeric_limits<long long>::min()) ||
+                    (rhs == -1 && lhs == std::numeric_limits<long long>::min()))
+                    return false;
+                if (lhs > 0 && rhs > 0 && lhs > std::numeric_limits<long long>::max() / rhs)
+                    return false;
+                if (lhs < 0 && rhs < 0 && lhs < std::numeric_limits<long long>::max() / rhs)
+                    return false;
+                if (lhs > 0 && rhs < 0 && rhs < std::numeric_limits<long long>::min() / lhs)
+                    return false;
+                if (lhs < 0 && rhs > 0 && lhs < std::numeric_limits<long long>::min() / rhs)
+                    return false;
+                result = lhs * rhs;
+                return true;
+            case BinaryOpNode::DIV:
+                if (rhs == 0 || (lhs == std::numeric_limits<long long>::min() && rhs == -1))
+                    return false;
+                result = lhs / rhs;
+                return true;
+            case BinaryOpNode::MOD:
+                if (rhs == 0 || (lhs == std::numeric_limits<long long>::min() && rhs == -1))
+                    return false;
+                result = lhs % rhs;
+                return true;
+            case BinaryOpNode::EQUAL: result = lhs == rhs; return true;
+            case BinaryOpNode::NOT_EQUAL: result = lhs != rhs; return true;
+            case BinaryOpNode::LESS: result = lhs < rhs; return true;
+            case BinaryOpNode::LESS_EQUAL: result = lhs <= rhs; return true;
+            case BinaryOpNode::GREATER: result = lhs > rhs; return true;
+            case BinaryOpNode::GREATER_EQUAL: result = lhs >= rhs; return true;
+            default:
+                return false;
+            }
+        }
+
         std::string evaluateConstantExpression(ASTNode *node) {
             if (!node)
                 return "";
@@ -1744,30 +1798,9 @@ namespace pascal {
                     }
                     return std::to_string(result);
                 } else {
-                    long long result;
-                    switch (binOp->operator_) {
-                    case BinaryOpNode::PLUS:
-                        result = toI(L) + toI(R);
-                        break;
-                    case BinaryOpNode::MINUS:
-                        result = toI(L) - toI(R);
-                        break;
-                    case BinaryOpNode::MULTIPLY:
-                        result = toI(L) * toI(R);
-                        break;
-                    case BinaryOpNode::DIV:
-                        if (toI(R) == 0)
-                            throw std::runtime_error("division by zero in constant expression");
-                        result = toI(L) / toI(R);
-                        break;
-                    case BinaryOpNode::MOD:
-                        if (toI(R) == 0)
-                            throw std::runtime_error("mod by zero in constant expression");
-                        result = toI(L) % toI(R);
-                        break;
-                    default:
-                        throw std::runtime_error("Unsupported operator for integers in constant expression.");
-                    }
+                    long long result = 0;
+                    if (!tryFoldInteger(binOp->operator_, toI(L), toI(R), result))
+                        throw std::runtime_error("invalid or overflowing integer constant expression");
                     return std::to_string(result);
                 }
             }

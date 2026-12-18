@@ -1150,47 +1150,7 @@ namespace pascal {
                 const long long lhs = std::stoll(leftConst->value);
                 const long long rhs = std::stoll(rightConst->value);
                 long long value = 0;
-                bool folded = true;
-                switch (node.operator_) {
-                case BinaryOpNode::PLUS:
-                    if ((rhs > 0 && lhs > std::numeric_limits<long long>::max() - rhs) ||
-                        (rhs < 0 && lhs < std::numeric_limits<long long>::min() - rhs))
-                        folded = false;
-                    else value = lhs + rhs;
-                    break;
-                case BinaryOpNode::MINUS:
-                    if ((rhs > 0 && lhs < std::numeric_limits<long long>::min() + rhs) ||
-                        (rhs < 0 && lhs > std::numeric_limits<long long>::max() + rhs))
-                        folded = false;
-                    else value = lhs - rhs;
-                    break;
-                case BinaryOpNode::MULTIPLY:
-                    if (lhs == 0 || rhs == 0) value = 0;
-                    else if (lhs == -1 && rhs == std::numeric_limits<long long>::min()) folded = false;
-                    else if (rhs == -1 && lhs == std::numeric_limits<long long>::min()) folded = false;
-                    else if (lhs > 0 && rhs > 0 && lhs > std::numeric_limits<long long>::max() / rhs) folded = false;
-                    else if (lhs < 0 && rhs < 0 && lhs < std::numeric_limits<long long>::max() / rhs) folded = false;
-                    else if (lhs > 0 && rhs < 0 && rhs < std::numeric_limits<long long>::min() / lhs) folded = false;
-                    else if (lhs < 0 && rhs > 0 && lhs < std::numeric_limits<long long>::min() / rhs) folded = false;
-                    else value = lhs * rhs;
-                    break;
-                case BinaryOpNode::DIV:
-                    if (rhs == 0) folded = false;
-                    else value = lhs / rhs;
-                    break;
-                case BinaryOpNode::MOD:
-                    if (rhs == 0) folded = false;
-                    else value = lhs % rhs;
-                    break;
-                case BinaryOpNode::EQUAL: value = lhs == rhs; break;
-                case BinaryOpNode::NOT_EQUAL: value = lhs != rhs; break;
-                case BinaryOpNode::LESS: value = lhs < rhs; break;
-                case BinaryOpNode::LESS_EQUAL: value = lhs <= rhs; break;
-                case BinaryOpNode::GREATER: value = lhs > rhs; break;
-                case BinaryOpNode::GREATER_EQUAL: value = lhs >= rhs; break;
-                default: folded = false; break;
-                }
-                if (folded) {
+                if (tryFoldInteger(node.operator_, lhs, rhs, value)) {
                     pushValue(std::to_string(static_cast<long long>(value)));
                     return;
                 }
