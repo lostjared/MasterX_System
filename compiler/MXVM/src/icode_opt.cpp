@@ -73,6 +73,11 @@ namespace mxvm {
         return first == std::string::npos || line[first] == '#';
     }
 
+    static bool is_assembly_directive(const std::string &line) {
+        const auto first = line.find_first_not_of(" \t\r");
+        return first != std::string::npos && line[first] == '.';
+    }
+
     // Thread the short jump chains emitted by structured-control-flow lowering
     // and remove branches whose target is already the next label.  This pass is
     // deliberately local: it does not make alias or register-liveness claims.
@@ -112,7 +117,25 @@ namespace mxvm {
 
         std::vector<std::string> simplified;
         simplified.reserve(lines.size());
+        bool unreachable = false;
         for (size_t i = 0; i < lines.size(); ++i) {
+            std::string label;
+            if (parse_label(lines[i], label)) {
+                unreachable = false;
+                simplified.push_back(lines[i]);
+                continue;
+            }
+
+            if (unreachable) {
+                // Keep assembler metadata intact, but discard instructions in
+                // the dead fall-through path until the next basic block.
+                if (is_ignorable_assembly_line(lines[i]) ||
+                    is_assembly_directive(lines[i])) {
+                    simplified.push_back(lines[i]);
+                }
+                continue;
+            }
+
             std::string opcode;
             std::string target;
             if (!parse_branch(lines[i], opcode, target)) {
@@ -137,6 +160,13 @@ namespace mxvm {
                 simplified.push_back("\t" + opcode + " " + resolved + suffix);
             } else {
                 simplified.push_back(lines[i]);
+            }
+
+            if (opcode.size() == 3 &&
+                (opcode[0] == 'j' || opcode[0] == 'J') &&
+                (opcode[1] == 'm' || opcode[1] == 'M') &&
+                (opcode[2] == 'p' || opcode[2] == 'P')) {
+                unreachable = true;
             }
         }
         return simplified;
