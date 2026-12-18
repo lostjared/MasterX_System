@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21...4.3)
-project(MasterX LANGUAGES CXX)
+project(MasterX LANGUAGES CXX VERSION 1.7.0)
 
 # Ship compiler examples alongside the desktop installation.  These are source
 # templates intended for editing in MasterX, so only Pascal and MXVM source
