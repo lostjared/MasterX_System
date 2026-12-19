@@ -6,6 +6,8 @@
 #include "mxvm/icode.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <unordered_map>
 #include <unordered_set>
@@ -1425,8 +1427,15 @@ namespace mxvm {
                 out << "\tleaq " << getMangledName(i.op1) << "(%rip), %rax\n";
                 out << "\tpushq %rax\n";
                 x64_sp_mod16 ^= 8;
+            } else if (v.type == VarType::VAR_FLOAT) {
+                // x86-64 has no PUSH instruction for XMM registers. Store the
+                // double in an eight-byte stack slot so POP can restore it.
+                out << "\tmovsd " << getMangledName(i.op1) << "(%rip), %xmm0\n";
+                out << "\tsubq $8, %rsp\n";
+                out << "\tmovsd %xmm0, (%rsp)\n";
+                x64_sp_mod16 ^= 8;
             } else {
-                throw mx::Exception("PUSH supports int/pointer/string");
+                throw mx::Exception("PUSH supports int/pointer/string/float");
             }
         } else if (i.op1.type == OperandType::OP_CONSTANT) {
             out << "\tmovq $" << i.op1.op << ", %rax\n";
@@ -1445,8 +1454,13 @@ namespace mxvm {
             out << "\tpopq %rax\n";
             x64_sp_mod16 ^= 8;
             x64_emitStoreVar(out, "%rax", i.op1);
+        } else if (v.type == VarType::VAR_FLOAT) {
+            out << "\tmovsd (%rsp), %xmm0\n";
+            out << "\taddq $8, %rsp\n";
+            x64_sp_mod16 ^= 8;
+            out << "\tmovsd %xmm0, " << getMangledName(i.op1) << "(%rip)\n";
         } else {
-            throw mx::Exception("POP supports int/pointer");
+            throw mx::Exception("POP supports int/pointer/float");
         }
     }
 
