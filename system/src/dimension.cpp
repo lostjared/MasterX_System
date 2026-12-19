@@ -185,9 +185,10 @@ void DimensionContainer::draw(mxApp &app) {
 
 void DimensionContainer::setDimension(Dimension *d) { dim = d; }
 
-void DimensionContainer::setWallpaperShader(unsigned int program) {
+void DimensionContainer::setWallpaperShader(unsigned int program, std::string shaderName) {
   GLContext::deleteEffectShader(wallpaperShader);
   wallpaperShader = program;
+  wallpaperShaderName = std::move(shaderName);
   wallpaperShaderStarted = SDL_GetTicks();
 }
 
@@ -453,8 +454,12 @@ Dimension::Dimension(mxApp &app)
   }
   welcome->init(system_bar, "Welcome",
                 loadTexture(app, "images/startup.png"));
-  if (welcome->wallpaper)
-    welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default"), welcome->wallpaper));
+  if (welcome->wallpaper) {
+    std::string shaderName;
+    welcome->setWallpaperShader(buildRandomWallpaperShader(
+        *app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default"),
+        welcome->wallpaper, &shaderName), std::move(shaderName));
+  }
   welcome->setActive(false);
   welcome->setVisible(false);
   welcome->setStartupWindows([this, &app] { createWelcomeWindows(app); });
@@ -468,8 +473,12 @@ Dimension::Dimension(mxApp &app)
   }
   about->init(system_bar, "About",
               loadTexture(app, "images/about.png"));
-  if (about->wallpaper)
-    about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default"), about->wallpaper));
+  if (about->wallpaper) {
+    std::string shaderName;
+    about->setWallpaperShader(buildRandomWallpaperShader(
+        *app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default"),
+        about->wallpaper, &shaderName), std::move(shaderName));
+  }
   about->setActive(false);
   about->setVisible(false);
   about->setStartupWindows([this, &app] { createAboutWindows(app); });
@@ -555,8 +564,12 @@ Dimension::Dimension(mxApp &app)
     else if (!background.empty())
       workspace->replaceWallpaper(loadTexture(app, background));
     const auto shader = app.config.valueOr(section, "shader");
-    if (!shader.empty())
-      workspace->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, shader, workspace->wallpaper));
+    if (!shader.empty()) {
+      std::string shaderName;
+      workspace->setWallpaperShader(buildRandomWallpaperShader(
+          *app.ren, assets, shaderRandom, shader, workspace->wallpaper, &shaderName),
+          std::move(shaderName));
+    }
   }
   termtabs->setWallpaper(term->wallpaper);
 
@@ -1307,10 +1320,19 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
   if (visibleDimension != drawnDimension && workspace) {
     if (app.config.valueOr("desktop", "shader", "default") == "auto") {
       visible.replaceWallpaper(loadTexture(app, "default"));
+      std::string shaderName;
       visible.setWallpaperShader(buildRandomWallpaperShader(
-          *app.ren, utf8Path(getPath(".")), shaderRandom, "default", visible.wallpaper));
+          *app.ren, utf8Path(getPath(".")), shaderRandom, "default", visible.wallpaper,
+          &shaderName), std::move(shaderName));
       if (&visible == term)
         termtabs->setWallpaper(visible.wallpaper);
+    }
+    const auto &shaderName = visible.getWallpaperShaderName();
+    const auto currentShader = shaderName.empty() ? std::string{"(none)"} : shaderName;
+    if (currentShader != lastWallpaperShaderLog) {
+      mx::system_out << "MasterX: wallpaper shader changed to " << currentShader
+                     << " for dimension " << visible.name << "\n";
+      lastWallpaperShaderLog = currentShader;
     }
     workspace.swap(outgoingWorkspace);
     rotateLeft = system_bar->rotationLeftOverride().value_or(

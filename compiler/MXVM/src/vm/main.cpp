@@ -30,7 +30,8 @@ enum class vm_action {
 enum class vm_target {
     x86_64_linux,
     x86_64_macos,
-    x86_64_windows
+    x86_64_windows,
+    arm64_macos
 };
 
 std::ostream &operator<<(std::ostream &out, const vm_action &ae) {
@@ -64,6 +65,9 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
         break;
     case vm_target::x86_64_windows:
         out << "windows";
+        break;
+    case vm_target::arm64_macos:
+        out << "macos-arm";
         break;
     }
     return out;
@@ -173,7 +177,7 @@ Args proc_args(int argc, char **argv) {
         .addOptionSingleValue('a', "action")
         .addOptionDoubleValue(128, "action", "action to take [translate,  interpret]")
         .addOptionSingleValue('t', "target")
-        .addOptionDoubleValue(129, "target", "output target: [linux, macos]")
+        .addOptionDoubleValue(129, "target", "output target: [linux, macos, macos-arm, windows]")
         .addOptionSingle('d', "debug mode")
         .addOptionDouble(130, "debug", "debug mode")
         .addOptionSingle('i', "instruction trace mode")
@@ -258,9 +262,9 @@ Args proc_args(int argc, char **argv) {
                 break;
             case 't':
             case 129:
-                if (arg.arg_value == "macos") {
+                if (arg.arg_value == "macos" || arg.arg_value == "macos-arm") {
                     args.platform = mxvm::Platform::DARWIN;
-                    args.target = vm_target::x86_64_macos;
+                    args.target = arg.arg_value == "macos-arm" ? vm_target::arm64_macos : vm_target::x86_64_macos;
                 } else if (arg.arg_value == "linux") {
                     args.platform = mxvm::Platform::LINUX;
                     args.target = vm_target::x86_64_linux;
@@ -322,6 +326,7 @@ int process_arguments(Args *args) {
     std::unique_ptr<mxvm::Program> program(new mxvm::Program());
     program->setMainBase(program.get());
     program->platform = args->platform;
+    program->arm64_target = args->target == vm_target::arm64_macos;
     if (args->action == vm_action::compile) {
         exitCode = action_translate(args->platform, program, args);
         if (exitCode == 0) {
@@ -418,6 +423,11 @@ int process_arguments(Args *args) {
                     if (cflags_env != nullptr) {
                         cflags = cflags_env;
                     }
+                    if (args->target == vm_target::arm64_macos) {
+                        // Allow clang on macOS or a cross-clang installation
+                        // to assemble/link the AArch64 Darwin output.
+                        cflags += " -target arm64-apple-macos";
+                    }
 
                     for (auto &f : mxvm::Program::base->filenames) {
                         std::string obj_file = f;
@@ -443,6 +453,8 @@ int process_arguments(Args *args) {
                     if (ldf != nullptr) {
                         ldflags = ldf;
                     }
+                    if (args->target == vm_target::arm64_macos)
+                        ldflags += " -target arm64-apple-macos";
 
                     ldflags += " -lm ";
 
@@ -529,7 +541,11 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
                 std::ostringstream code_v;
                 program->generateCode(platform, program->object, code_v);
                 program->assembly_code = code_v.str();
-                std::string opt_code = program->gen_optimize(program->assembly_code, platform);
+                // The existing peephole pass is x86-64 syntax aware.  ARM64
+                // output is already emitted in its final Darwin syntax and
+                // must not pass through x86 register/label rewrites.
+                std::string opt_code = program->arm64_target ? program->assembly_code
+                                                             : program->gen_optimize(program->assembly_code, platform);
                 file << opt_code;
                 if (mxvm::html_mode) {
                     std::ofstream htmlFile(program->name + ".html");

@@ -149,6 +149,11 @@ namespace mxvm {
 
     void Program::generateCode(const Platform &platform, bool obj, std::ostream &out) {
 
+        if (arm64_target) {
+            arm64_generateCode(platform, obj, out);
+            return;
+        }
+
         if (platform == Platform::WINX64) {
             x64_generateCode(platform, obj, out);
             return;

@@ -3,7 +3,8 @@
 **MXVM** is a custom virtual machine and compiler suite written in modern C++20.
 It provides a RISC-style bytecode language with an interpreter, a Pascal-subset
 compiler frontend, and native x86-64 code generators targeting Linux (System V ABI),
-macOS (Darwin), and Windows (Win64).
+macOS (Darwin), and Windows (Win64), plus an experimental Darwin ARM64
+backend selected with `--target macos-arm`.
 
 > **Experimental / educational project -- not intended for production use.**
 
@@ -20,7 +21,7 @@ macOS (Darwin), and Windows (Win64).
 | **Frontend** | Validator | Scope-based semantic analysis and type checking |
 | **Middle** | Code Generator | Emits MXVM bytecode from the AST |
 | **Backend** | Interpreter | Stack-based execution engine for bytecode |
-| **Backend** | x86-64 Codegen | Native assembly output (System V, Win64, Darwin) |
+| **Backend** | Native Codegen | Native assembly output (System V, Win64, Darwin x86-64, Darwin ARM64) |
 | **Backend** | Peephole Optimizer | Post-generation assembly cleanup passes |
 | **Runtime** | Module System | Dynamically loaded C shared libraries (`io`, `std`, `string`, `sdl`) and Pascal unit linking |
 
@@ -45,6 +46,7 @@ Optional: SDL2 + SDL2_ttf (for the SDL module), Emscripten (WebAssembly target).
 |------|---------|
 | **Interpret** | `mxvmc program.mxvm --path /usr/local/lib` |
 | **Compile -> Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate` |
+| **Compile -> macOS ARM64 Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate --target macos-arm` |
 | **Compile -> Executable** | `mxvmc program.mxvm --path /usr/local/lib --action compile` |
 
 ---

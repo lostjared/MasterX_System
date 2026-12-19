@@ -69,7 +69,10 @@ inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
                                                const std::filesystem::path &assets,
                                                std::mt19937 &random,
                                                const std::string &selection = "default",
-                                               Texture *wallpaper = nullptr) {
+                                               Texture *wallpaper = nullptr,
+                                               std::string *selectedPath = nullptr) {
+  if (selectedPath)
+    selectedPath->clear();
   auto paths = configuredShaderPaths(assets, selection);
   std::shuffle(paths.begin(), paths.end(), random);
   for (const auto &path : paths) {
@@ -79,8 +82,13 @@ inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
       // are expected for third-party GLSL variants, so keep their diagnostics
       // out of the persistent application error log.
       if (const auto program = renderer.buildEffectShader(source.c_str(), nullptr, nullptr, false)) {
-        if (changesWallpaper(renderer, wallpaper, program))
+        if (changesWallpaper(renderer, wallpaper, program)) {
+          if (selectedPath) {
+            const auto filename = path.filename().u8string();
+            selectedPath->assign(filename.begin(), filename.end());
+          }
           return program;
+        }
         GLContext::deleteEffectShader(program);
       }
     }

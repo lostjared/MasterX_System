@@ -58,7 +58,8 @@ public:
   void setRandomWallpaper(mxApp &app);
   void randomizeWallpaper(mxApp &app);
   void swapWallpaper() noexcept;
-  void setWallpaperShader(unsigned int program);
+  void setWallpaperShader(unsigned int program, std::string shaderName = {});
+  const std::string &getWallpaperShaderName() const { return wallpaperShaderName; }
   void destroyWindow(Window *win);
   Window *createWindow(mxApp &app);
   void setIcon(SDL_Texture *icon);
@@ -86,6 +87,7 @@ private:
   bool matrixOverWallpaper = false;
   SDL_Texture *alternateWallpaper = nullptr;
   unsigned int wallpaperShader = 0;
+  std::string wallpaperShaderName;
   Uint64 wallpaperShaderStarted = 0;
   int mx = 0, my = 0;
 };
@@ -131,6 +133,7 @@ private:
   std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> workspace{nullptr, SDL_DestroyTexture};
   std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> outgoingWorkspace{nullptr, SDL_DestroyTexture};
   int drawnDimension = -1;
+  std::string lastWallpaperShaderLog;
   TickCount transitionStart = 0;
   bool rotateLeft = true;
   const bool rotateDimensions;
