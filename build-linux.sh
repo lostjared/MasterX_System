@@ -3,18 +3,19 @@ set -euo pipefail
 
 usage() {
   printf '%s\n' \
-    "Usage: ${0##*/} [--install] [--with-mxvk|--without-mxvk]" \
+    "Usage: ${0##*/} [--install|--no-install] [--with-mxvk|--without-mxvk]" \
     "Build MasterX with SDL3 and ls-C using sibling MXLex and MXParser checkouts." \
     "Include MXVK when a sibling MXVK checkout is present; --with-mxvk requires it." \
-    "Pass --install to install MasterX under ${MASTERX_INSTALL_PREFIX:-$HOME/.local}." \
+    "Install MasterX, MXVM, and examples under ${MASTERX_INSTALL_PREFIX:-$HOME/.local} by default." \
     "Set MASTERX_BUILD_JOBS to change the default of 4 parallel build jobs."
 }
 
-install_masterx=false
+install_masterx=true
 mxvk_mode=auto
 for option in "$@"; do
   case "$option" in
     --install) install_masterx=true ;;
+    --no-install) install_masterx=false ;;
     --with-mxvk) mxvk_mode=on ;;
     --without-mxvk) mxvk_mode=off ;;
     -h|--help) usage; exit 0 ;;
@@ -29,6 +30,8 @@ mxvk_source="$project_dir/../MXVK"
 build_root="$project_dir/build"
 sdk_prefix="$build_root/linux-sdk"
 masterx_build="$build_root/linux"
+mxvm_source="$project_dir/compiler/MXVM"
+mxvm_build="$build_root/linux-mxvm"
 install_prefix="${MASTERX_INSTALL_PREFIX:-$HOME/.local}"
 jobs="${MASTERX_BUILD_JOBS:-4}"
 
@@ -59,9 +62,16 @@ cmake -S "$mxparser_source" -B "$build_root/linux-mxparser" -G Ninja \
   -DCMAKE_INSTALL_PREFIX="$sdk_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
   -DMXLex_DIR="$sdk_prefix/lib/cmake/MXLex" \
   -DWITH_NATIVE_MODULES=ON -DWITH_SDL3_DEMO=ON \
+  -DWITH_CUDA=OFF \
   -DWITH_MXVK_DEMO="$with_mxvk" -DMXVK_SOURCE_DIR="$mxvk_source"
 cmake --build "$build_root/linux-mxparser" --parallel "$jobs"
 cmake --install "$build_root/linux-mxparser"
+
+cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
+  -DCMAKE_INSTALL_LIBDIR=lib -DWITH_SDL=ON -DBUILD_TESTING=OFF
+cmake --build "$mxvm_build" --parallel "$jobs"
+cmake --install "$mxvm_build"
 
 cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \

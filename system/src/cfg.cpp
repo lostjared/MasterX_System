@@ -233,17 +233,24 @@ void ConfigFile::loadFile(const std::string &f) {
         const auto directory = valueOr(section, "path", backup.valueOr(section, "path", "."));
         root /= std::filesystem::path(std::u8string(directory.begin(), directory.end()));
       }
-      const auto target = root / std::filesystem::path(std::u8string(value.begin(), value.end()));
+      // Normalize launcher paths before opening them.  A configuration may
+      // legitimately refer to ../../assets through an optional examples
+      // directory that is not installed in a minimal Linux build; POSIX open
+      // otherwise fails before the .. components can be resolved.
+      const auto target = (root / std::filesystem::path(
+          std::u8string(value.begin(), value.end()))).lexically_normal();
       std::error_code error;
       if (key == "path")
-        return std::filesystem::is_directory(target, error);
+        return std::filesystem::is_directory(target, error) ||
+               (section != "app" && section != "desktop");
       if (key == "program")
-        return std::filesystem::is_regular_file(target, error);
+        return std::filesystem::is_regular_file(target, error) ||
+               (section != "app" && section != "desktop");
       const auto file = target.u8string();
       const std::string name(file.begin(), file.end());
       auto *image = LoadPNG(name.c_str());
       if (!image)
-        return false;
+        return section != "app" && section != "desktop";
       SDL_FreeSurface(image);
     }
     return true;
