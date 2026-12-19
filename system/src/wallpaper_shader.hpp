@@ -4,6 +4,9 @@
 #include "runtime_paths.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <random>
 
@@ -24,10 +27,49 @@ inline std::string loadGLSLSource(const std::filesystem::path &path) {
   return source;
 }
 
+inline bool changesWallpaper(GLContext &renderer, Texture *wallpaper,
+                             unsigned int program) {
+  if (!wallpaper)
+    return true;
+
+  // Use the same texture and render size for a pass-through reference. This
+  // catches shaders which compile successfully but leave the wallpaper
+  // unchanged, including shaders whose coordinate math collapses to vUV.
+  constexpr auto passthrough = R"glsl(
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec2 vUV;
+uniform sampler2D uTex;
+void main() { gl_FragColor = texture2D(uTex, vUV); }
+)glsl";
+  const auto referenceProgram = renderer.buildEffectShader(passthrough, nullptr, nullptr, false);
+  if (!referenceProgram)
+    return true;
+
+  constexpr int size = 48;
+  std::array<Uint8, size * size * 4> reference{};
+  std::array<Uint8, size * size * 4> output{};
+  const bool captured = renderer.captureEffect(wallpaper, referenceProgram, 0.73f, size, size,
+                                               reference) &&
+                        renderer.captureEffect(wallpaper, program, 0.73f, size, size, output);
+  GLContext::deleteEffectShader(referenceProgram);
+  if (!captured)
+    return true;
+
+  uint64_t difference = 0;
+  for (size_t i = 0; i < output.size(); i += 4)
+    for (size_t channel = 0; channel < 3; ++channel)
+      difference += static_cast<uint64_t>(std::abs(static_cast<int>(output[i + channel]) -
+                                                   static_cast<int>(reference[i + channel])));
+  return difference >= static_cast<uint64_t>(size * size * 3);
+}
+
 inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
                                                const std::filesystem::path &assets,
                                                std::mt19937 &random,
-                                               const std::string &selection = "default") {
+                                               const std::string &selection = "default",
+                                               Texture *wallpaper = nullptr) {
   auto paths = configuredShaderPaths(assets, selection);
   std::shuffle(paths.begin(), paths.end(), random);
   for (const auto &path : paths) {
@@ -36,8 +78,11 @@ inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
       // Random mode probes several shaders until one compiles. Failed probes
       // are expected for third-party GLSL variants, so keep their diagnostics
       // out of the persistent application error log.
-      if (const auto program = renderer.buildEffectShader(source.c_str(), nullptr, nullptr, false))
-        return program;
+      if (const auto program = renderer.buildEffectShader(source.c_str(), nullptr, nullptr, false)) {
+        if (changesWallpaper(renderer, wallpaper, program))
+          return program;
+        GLContext::deleteEffectShader(program);
+      }
     }
   }
   return 0;

@@ -537,6 +537,24 @@ int runWindowsTerminalEditor(const std::string &command,
                            terminal, true, output);
 }
 
+int runWindowsInteractiveShell(const std::filesystem::path &directory,
+                               const std::atomic<bool> &interrupted,
+                               ShellTerminal &terminal,
+                               const std::function<void(std::string_view)> &output) {
+  const auto executable = powerShellExecutable();
+  std::error_code error;
+  std::filesystem::path shellExecutable = executable;
+  std::wstring commandLine;
+  if (std::filesystem::is_regular_file(executable, error)) {
+    commandLine = quoteWindowsArgument(executable.native()) + L" -NoLogo -NoProfile";
+  } else {
+    shellExecutable = systemExecutable(L"cmd.exe");
+    commandLine = quoteWindowsArgument(shellExecutable.native());
+  }
+  return runConsoleCommand(shellExecutable, commandLine, directory, interrupted, terminal, true,
+                           output);
+}
+
 static int runColorTranscript(const std::filesystem::path &executable, std::wstring commandLine,
                               const std::filesystem::path &directory, const std::atomic<bool> &interrupted,
                               std::pair<int, int> dimensions,

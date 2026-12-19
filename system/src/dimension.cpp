@@ -454,7 +454,7 @@ Dimension::Dimension(mxApp &app)
   welcome->init(system_bar, "Welcome",
                 loadTexture(app, "images/startup.png"));
   if (welcome->wallpaper)
-    welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
+    welcome->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default"), welcome->wallpaper));
   welcome->setActive(false);
   welcome->setVisible(false);
   welcome->setStartupWindows([this, &app] { createWelcomeWindows(app); });
@@ -469,7 +469,7 @@ Dimension::Dimension(mxApp &app)
   about->init(system_bar, "About",
               loadTexture(app, "images/about.png"));
   if (about->wallpaper)
-    about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default")));
+    about->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, app.config.valueOr("desktop", "shader", "default"), about->wallpaper));
   about->setActive(false);
   about->setVisible(false);
   about->setStartupWindows([this, &app] { createAboutWindows(app); });
@@ -556,7 +556,7 @@ Dimension::Dimension(mxApp &app)
       workspace->replaceWallpaper(loadTexture(app, background));
     const auto shader = app.config.valueOr(section, "shader");
     if (!shader.empty())
-      workspace->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, shader));
+      workspace->setWallpaperShader(buildRandomWallpaperShader(*app.ren, assets, shaderRandom, shader, workspace->wallpaper));
   }
   termtabs->setWallpaper(term->wallpaper);
 
@@ -1308,7 +1308,7 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
     if (app.config.valueOr("desktop", "shader", "default") == "auto") {
       visible.replaceWallpaper(loadTexture(app, "default"));
       visible.setWallpaperShader(buildRandomWallpaperShader(
-          *app.ren, utf8Path(getPath(".")), shaderRandom, "default"));
+          *app.ren, utf8Path(getPath(".")), shaderRandom, "default", visible.wallpaper));
       if (&visible == term)
         termtabs->setWallpaper(visible.wallpaper);
     }

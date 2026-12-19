@@ -460,6 +460,10 @@ MasterX uses `pwsh.exe` when it is available on PATH and otherwise uses
 Windows PowerShell. Each command starts a noninteractive session without
 loading a profile. In ls-C, use `cstd_shell("--powershell Get-Date")`.
 
+Type `shell` at the ls-C prompt to open an interactive PowerShell session on
+Windows, or an interactive bash/zsh session on Linux and macOS. Type `exit` in
+that child shell to return to the ls-C prompt.
+
 Use `sh vim` or `sh edit` to open an installed editor inside mXTerm. Pass a
 filename to open or create it in the tab's working directory, for example
 `sh vim notes.txt` or `sh edit "my notes.txt"`. Use the editor's normal keyboard

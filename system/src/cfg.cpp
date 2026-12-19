@@ -248,11 +248,13 @@ void ConfigFile::loadFile(const std::string &f) {
     }
     return true;
   };
+  bool restoredFromBackup = false;
   for (const auto &section : backup.sectionNames)
     for (const auto &[key, item] : backup.values.at(section))
       if (!valid(section, key, valueOr(section, key)) && valid(section, key, item.value)) {
         system_err << "MasterX: restored [" << section << "] " << key << " from mx.cfg.bak\n";
         setItem(section, key, item.value);
+        restoredFromBackup = true;
       }
   for (const auto &section : sectionNames)
     for (const auto &[key, item] : values.at(section))
@@ -260,6 +262,13 @@ void ConfigFile::loadFile(const std::string &f) {
         throw std::runtime_error("Invalid configuration item [" + section + "] " + key +
                                  "; no valid backup value is available");
   filename = f;
+  if (restoredFromBackup) {
+    // Persist migration/recovery so every startup does not restore the same
+    // values from the backup again.  Refresh the backup after writing the
+    // repaired configuration so both files remain consistent.
+    saveFile(f);
+    backupSuccessfulLoad();
+  }
 }
 
 void ConfigFile::saveDesktopSetting(const std::string &key, const std::string &value) {

@@ -4347,6 +4347,7 @@ int Terminal::runLsCShell(const std::string &command) {
   const auto output = [this](std::string_view text) { appendLsCOutput(text); };
   const auto option = std::string_view(command).substr(0, command.find_first_of(" \t"));
   const bool powerShell = option == "--powershell" || option == "--ps";
+  const bool interactiveShell = command == "shell";
 #ifdef _WIN32
   if (option == "--wsl") {
     const auto start = command.find_first_not_of(" \t", 5);
@@ -4374,8 +4375,8 @@ int Terminal::runLsCShell(const std::string &command) {
     return runWindowsColorCommand(command.substr(start), directory, evaluationInterrupted, dimensions,
                                   output);
   }
-  const auto editorCommand = isWindowsTerminalEditor(command);
-  const auto &shellCommand = command;
+  const auto editorCommand = interactiveShell || isWindowsTerminalEditor(command);
+  std::string shellCommand = command;
 #else
   const bool interactive = option == "--interactive";
   const bool color = option == "--color";
@@ -4390,7 +4391,8 @@ int Terminal::runLsCShell(const std::string &command) {
     }
     shellCommand = command.substr(start);
   }
-  const bool editorCommand = interactive || (!explicitMode && isLinuxTerminalEditor(shellCommand));
+  const bool editorCommand = interactiveShell || interactive ||
+                             (!explicitMode && isLinuxTerminalEditor(shellCommand));
   if (!explicitMode && (option == "edit")) {
     const auto editor = std::getenv("EDITOR");
     const std::string program = editor && *editor ? editor : "nano";
@@ -4409,6 +4411,19 @@ int Terminal::runLsCShell(const std::string &command) {
     return runLinuxShell(shellCommand, directory, evaluationInterrupted, output);
 #endif
   if (editorCommand) {
+    if (interactiveShell) {
+#ifdef _WIN32
+      shellCommand.clear();
+#else
+      const char *environmentShell = std::getenv("SHELL");
+      std::string shell = environmentShell && *environmentShell ? environmentShell : "bash";
+      const auto slash = shell.find_last_of("/\\");
+      const auto shellName = slash == std::string::npos ? shell : shell.substr(slash + 1);
+      if (shellName != "bash" && shellName != "zsh")
+        shell = "bash";
+      shellCommand = "exec " + shell + " -i";
+#endif
+    }
     auto terminal = std::make_shared<ShellTerminal>();
     {
       std::lock_guard lock(inputMutex);
@@ -4428,8 +4443,11 @@ int Terminal::runLsCShell(const std::string &command) {
     };
     try {
 #ifdef _WIN32
-      status = runWindowsTerminalEditor(shellCommand, directory, evaluationInterrupted, *terminal,
-                                        terminalOutput);
+      status = interactiveShell
+                   ? runWindowsInteractiveShell(directory, evaluationInterrupted, *terminal,
+                                                terminalOutput)
+                   : runWindowsTerminalEditor(shellCommand, directory, evaluationInterrupted,
+                                              *terminal, terminalOutput);
 #else
       status = runLinuxShell(shellCommand, directory, evaluationInterrupted, terminalOutput,
                              LinuxShellMode::interactive, terminal.get());
@@ -4817,12 +4835,14 @@ void Terminal::submitLsCLine(const std::string &line) {
                   "sh --color CMD  run a command with Windows console colors\r\n"
                   "sh --wsl CMD    run a Bash command in the default WSL distribution\r\n"
                   "sh --powershell CMD or sh --ps CMD  run a PowerShell command with colors\r\n"
+                  "shell            open an interactive PowerShell session\r\n"
 #else
                   "sh --color CMD  run Bash with terminal colors\r\n"
                   "sh --bash CMD   run a Bash command\r\n"
                   "sh --wsl CMD    run a local Bash command for WSL compatibility\r\n"
                   "sh --interactive CMD  run an interactive terminal program\r\n"
                   "sh --powershell CMD or sh --ps CMD  run pwsh when installed\r\n"
+                  "shell            open an interactive bash or zsh session\r\n"
 #endif
                   "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
@@ -4843,7 +4863,11 @@ void Terminal::submitLsCLine(const std::string &line) {
   }
 
   if (pendingSource.empty() &&
-      (command.starts_with("sh ") || command.starts_with("sh\t"))) {
+      (command == "shell" || command.starts_with("sh ") || command.starts_with("sh\t"))) {
+    if (command == "shell") {
+      startLsCEvaluation("shell", LsCEvaluation::Kind::shell);
+      return;
+    }
     const auto shellStart = command.find_first_not_of(" \t", 2);
     if (shellStart != std::string_view::npos)
       startLsCEvaluation(line.substr(first + shellStart), LsCEvaluation::Kind::shell);
