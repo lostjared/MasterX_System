@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21...4.3)
-project(MasterX LANGUAGES CXX VERSION 1.7.0)
+project(MasterX LANGUAGES CXX VERSION 1.8.0)
 
 # Ship compiler examples alongside the desktop installation.  The example
 # projects include companion assets such as fonts and bitmaps, so copy each
