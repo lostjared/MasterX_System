@@ -268,14 +268,22 @@ void draw_line(int64_t renderer_id, int64_t x1, int64_t y1, int64_t x2, int64_t 
 
 void MXVM_SDL_ALIGN draw_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
-        SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
+        SDL_FRect rect;
+        rect.x = (float)x;
+        rect.y = (float)y;
+        rect.w = (float)w;
+        rect.h = (float)h;
         SDL_RenderRect(g_renderers[renderer_id], &rect);
     }
 }
 
 void MXVM_SDL_ALIGN fill_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
-        SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
+        SDL_FRect rect;
+        rect.x = (float)x;
+        rect.y = (float)y;
+        rect.w = (float)w;
+        rect.h = (float)h;
         SDL_RenderFillRect(g_renderers[renderer_id], &rect);
     }
 }
