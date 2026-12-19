@@ -1060,8 +1060,74 @@ void Terminal::copySelectionToClipboard() {
 void Terminal::clearSelection() {
   selecting = false;
   hasSelection = false;
+  contextMenuOpen = false;
   selAnchorRow = selAnchorCol = 0;
   selFocusRow = selFocusCol = 0;
+}
+
+bool Terminal::contextMenuEvent(SDL_Event &event) {
+  const auto viewport = textViewportRect();
+  if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT) {
+    const SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+    if (!SDL_PointInRect(&point, &viewport))
+      return false;
+    const int lineHeight = std::max(1, mx::fontHeight(font));
+    const int width = std::max(120, lineHeight * 8);
+    const int height = lineHeight * 2 + 4;
+    contextMenuArea = {
+        std::clamp(point.x, viewport.x, viewport.x + viewport.w - width),
+        std::clamp(point.y, viewport.y, viewport.y + viewport.h - height), width, height};
+    contextMenuOpen = true;
+    return true;
+  }
+  if (!contextMenuOpen)
+    return false;
+  if (event.type == SDL_KEYDOWN && mx::eventKey(event) == SDLK_ESCAPE) {
+    contextMenuOpen = false;
+    return true;
+  }
+  if (event.type == SDL_MOUSEBUTTONDOWN) {
+    const SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+    const bool inside = SDL_PointInRect(&point, &contextMenuArea);
+    contextMenuOpen = false;
+    if (inside && event.button.button == SDL_BUTTON_LEFT) {
+      const int lineHeight = std::max(1, mx::fontHeight(font));
+      const int row = (point.y - contextMenuArea.y - 2) / lineHeight;
+      if (row == 0) {
+        copyToClipboard();
+        return true;
+      }
+      if (row == 1) {
+        pasteFromClipboard();
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void Terminal::drawContextMenu(mxApp &app) {
+  if (!contextMenuOpen)
+    return;
+  const int lineHeight = std::max(1, mx::fontHeight(font));
+  static constexpr const char *labels[] = {"Copy", "Paste"};
+  SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderDrawColor(app.ren, 42, 47, 60, 255);
+  SDL_RenderFillRect(app.ren, &contextMenuArea);
+  int mouseX = 0;
+  int mouseY = 0;
+  mx::getMousePosition(&mouseX, &mouseY);
+  const SDL_Point pointer{mouseX, mouseY};
+  for (int row = 0; row < 2; ++row) {
+    const SDL_Rect item{contextMenuArea.x + 2, contextMenuArea.y + 2 + row * lineHeight,
+                        contextMenuArea.w - 4, lineHeight};
+    if (SDL_PointInRect(&pointer, &item)) {
+      SDL_SetRenderDrawColor(app.ren, 72, 104, 151, 255);
+      SDL_RenderFillRect(app.ren, &item);
+    }
+    renderText(app, labels[row], item.x + 6, item.y);
+  }
+  SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
 }
 
 void Terminal::drawSelection(mxApp &app, const SDL_Rect &viewport,
@@ -2359,10 +2425,12 @@ void Terminal::draw(mxApp &app) {
     mx::textSize(font, "M", &cellW, nullptr);
     if (cellW <= 0)
       cellW = 8;
+    drawSelection(app, viewport, lineHeight, cellW);
     int cur_y = viewport.y + ansiCursorRow * lineHeight;
     int cur_x = viewport.x + ansiCursorCol * cellW;
     drawCursor(app, cur_x, cur_y, cursorBlinkOn());
     SDL_RenderSetClipRect(app.ren, nullptr);
+    drawContextMenu(app);
     return;
   }
 
@@ -2486,6 +2554,7 @@ void Terminal::draw(mxApp &app) {
     SDL_RenderFillRect(app.ren, &scrollBarRect);
   }
   SDL_RenderSetClipRect(app.ren, nullptr);
+  drawContextMenu(app);
 }
 
 namespace {
@@ -2929,6 +2998,9 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     }
     return true;
   }
+
+  if (contextMenuEvent(e))
+    return true;
 
   // Terminal-style copy / paste shortcuts. Use Ctrl+Shift+C/V so a
   // bare Ctrl+C still reaches the foreground process via the PTY.

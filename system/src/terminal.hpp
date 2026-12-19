@@ -308,6 +308,8 @@ private:
   int selAnchorCol = 0;
   int selFocusRow = 0;
   int selFocusCol = 0;
+  bool contextMenuOpen = false;
+  SDL_Rect contextMenuArea{};
   SDL_Rect contentRect() const;
   SDL_Rect textViewportRect() const;
   bool pointToCell(int px, int py, int &row, int &col) const;
@@ -316,6 +318,8 @@ private:
   void clearSelection();
   void drawSelection(mxApp &app, const SDL_Rect &contentRect, int lineHeight,
                      int cellW);
+  bool contextMenuEvent(SDL_Event &event);
+  void drawContextMenu(mxApp &app);
   bool hasInlineSelectableInput() const;
   std::vector<std::string> buildSelectableInputLines(int maxWidth) const;
   std::string selectableLineText(int row, int maxWidth) const;
