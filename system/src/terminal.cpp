@@ -329,6 +329,7 @@ void Terminal::enterAltScreen() {
   altScreen = true;
   shellScrollbackLines_.clear();
   shellScrollbackColors_.clear();
+  shellScrollbackSoftWrap_.clear();
   ansiLines.assign(termRows, std::string{});
   ansiLineColors.assign(ansiLines.size(), std::vector<CharStyle>{});
   ansiLineIsAscii.assign(ansiLines.size(), 1);
@@ -365,6 +366,7 @@ void Terminal::leaveAltScreen() {
   savedLineSoftWrap.clear();
   shellScrollbackLines_.clear();
   shellScrollbackColors_.clear();
+  shellScrollbackSoftWrap_.clear();
   scrollTop = 0;
   scrollBot = -1;
   decckm = false;
@@ -976,6 +978,24 @@ std::string Terminal::selectableLineText(int row, int maxWidth) const {
   return inputLines[inputRow];
 }
 
+bool Terminal::outputLineIsSoftWrapped(int row) const {
+  if (row < 0)
+    return false;
+  if (altScreen && shellScreenTerminal) {
+    const int scrollbackCount = static_cast<int>(shellScrollbackLines_.size());
+    if (row < scrollbackCount) {
+      return row < static_cast<int>(shellScrollbackSoftWrap_.size()) &&
+             shellScrollbackSoftWrap_[row] != 0;
+    }
+    const int screenRow = row - scrollbackCount;
+    return screenRow >= 0 &&
+           screenRow < static_cast<int>(ansiLineSoftWrap.size()) &&
+           ansiLineSoftWrap[screenRow] != 0;
+  }
+  return row < static_cast<int>(ansiLineSoftWrap.size()) &&
+         ansiLineSoftWrap[row] != 0;
+}
+
 int Terminal::selectableLineCount(int maxWidth) const {
   return static_cast<int>(outputLines.size()) +
          static_cast<int>(buildSelectableInputLines(maxWidth).size());
@@ -1046,7 +1066,9 @@ std::string Terminal::getSelectedText() const {
       endC = len;
     if (startC < endC)
       out.append(line, startC, endC - startC);
-    if (r != r1)
+    // A terminal soft-wrap is a visual row break, not a real newline. Keep
+    // it joined when copying so wrapped text pastes as one logical line.
+    if (r != r1 && !outputLineIsSoftWrapped(r + 1))
       out.push_back('\n');
   }
   return out;
@@ -1692,9 +1714,12 @@ void Terminal::applyAnsiData(const std::string &input) {
         if (altScreen && shellScreenTerminal && top == 0) {
           shellScrollbackLines_.push_back(ansiLines.front());
           shellScrollbackColors_.push_back(ansiLineColors.front());
+          shellScrollbackSoftWrap_.push_back(
+              !ansiLineSoftWrap.empty() && ansiLineSoftWrap.front() != 0);
           if (shellScrollbackLines_.size() > kMaxShellScrollbackLines) {
             shellScrollbackLines_.erase(shellScrollbackLines_.begin());
             shellScrollbackColors_.erase(shellScrollbackColors_.begin());
+            shellScrollbackSoftWrap_.erase(shellScrollbackSoftWrap_.begin());
           }
         }
         ansiLines.erase(ansiLines.begin() + top);
@@ -3119,7 +3144,21 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
       (mx::eventKeyModifiers(e) & KMOD_CTRL)) {
     const auto key = mx::eventKey(e);
     if (key == SDLK_c) {
-      cancelForegroundEvaluation();
+      // A Ctrl+C on the editable ls-c prompt cancels only the current line,
+      // matching the behavior of Windows Terminal's shell prompt. A real
+      // foreground evaluation is still interrupted when no line is being
+      // edited, and interactive shell sessions have already been handed the
+      // control character by handleRawKeyEvent above.
+      if (!shellScreenTerminal && waitingForInput && !inputText.empty()) {
+        const std::string canceledLine = inputText;
+        inputText.clear();
+        cursorPosition = 0;
+        print(canceledLine + "^C\n");
+        resetCursorBlink();
+        scroll();
+      } else {
+        cancelForegroundEvaluation();
+      }
       return true;
     }
     if ((key == SDLK_d || key == SDLK_z) && waitingForInput && inputText.empty()) {
@@ -3195,6 +3234,18 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
           print("- Sent SIGINT to foreground process\n");
         } else {
           mx::system_err << "MasterX: failed to kill process..\n";
+          return true;
+        }
+#endif
+#ifdef MASTERX_LSC
+        if (!shellScreenTerminal) {
+          const std::string canceledLine = prompt + inputText;
+          inputText.clear();
+          cursorPosition = 0;
+          cyclingThroughHistory = false;
+          print(canceledLine + "^C\n");
+          resetCursorBlink();
+          scroll();
           return true;
         }
 #endif

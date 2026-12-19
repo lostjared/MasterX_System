@@ -227,6 +227,7 @@ private:
   // lines that scroll off that screen so the terminal can provide scrollback.
   std::vector<std::string> shellScrollbackLines_;
   std::vector<std::vector<CharStyle>> shellScrollbackColors_;
+  std::vector<unsigned char> shellScrollbackSoftWrap_;
   static constexpr size_t kMaxShellScrollbackLines = 10000;
   int calculateTotalWrappedLines();
   int calculateWrappedLinesForText(const std::string &text, int, int);
@@ -330,6 +331,7 @@ private:
   std::string selectableLineText(int row, int maxWidth) const;
   int selectableLineCount(int maxWidth) const;
   int visibleOutputRowCapacity(int lineHeight, int maxWidth) const;
+  bool outputLineIsSoftWrapped(int row) const;
 
   // Built-in nano-style text editor. When non-null the
   // terminal routes events / drawing to it.

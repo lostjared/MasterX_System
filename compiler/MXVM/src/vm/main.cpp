@@ -121,11 +121,11 @@ Args proc_args(int argc, char **argv) {
         executable.resize(length);
         const auto executable_path = std::filesystem::path(executable);
         const auto install_prefix = executable_path.parent_path().parent_path();
-        const auto installed_modules = install_prefix / "lib" / "modules";
+        const auto installed_modules = install_prefix / MXVM_INSTALL_LIBDIR / "modules";
         const auto installed_includes = install_prefix / "include" / "mxvm" / "modules";
         if (std::filesystem::is_directory(installed_modules) &&
             std::filesystem::is_directory(installed_includes)) {
-            args.module_path = (install_prefix / "lib").generic_string();
+            args.module_path = (install_prefix / MXVM_INSTALL_LIBDIR).generic_string();
             args.include_path = installed_includes.generic_string();
         } else {
             // A build-tree executable lives in <build>/src/vm.  Use the

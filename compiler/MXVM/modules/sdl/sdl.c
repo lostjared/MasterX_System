@@ -554,14 +554,14 @@ int64_t get_relative_mouse_buttons(void) {
 
 int64_t get_keyboard_state(int64_t *numkeys) {
     int nk;
-    const Uint8 *state = SDL_GetKeyboardState(&nk);
+    const bool *state = SDL_GetKeyboardState(&nk);
     *numkeys = nk;
     return (int64_t)state;
 }
 
 int64_t is_key_pressed(int64_t scancode) {
     int numkeys;
-    const Uint8 *state = SDL_GetKeyboardState(&numkeys);
+    const bool *state = SDL_GetKeyboardState(&numkeys);
     if (scancode < 0 || scancode >= numkeys)
         return 0;
     return state[scancode] ? 1 : 0;

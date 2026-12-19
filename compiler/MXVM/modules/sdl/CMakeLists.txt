@@ -48,7 +48,7 @@ target_link_libraries(mxvm_sdl PRIVATE
 )
 
 set_target_properties(mxvm_sdl PROPERTIES
-    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib/modules/sdl"
+    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/modules/sdl"
 )
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdl.mxvm ${CMAKE_CURRENT_BINARY_DIR}/sdl.mxvm COPYONLY)
@@ -63,10 +63,33 @@ if(MSVC)
 endif()
 install(TARGETS mxvm_sdl mxvm_sdl_static
     ${mxvm_sdl_install}
-    LIBRARY DESTINATION lib/modules/sdl
-    ARCHIVE DESTINATION lib/modules/sdl
-    RUNTIME DESTINATION lib/modules/sdl
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/sdl
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/sdl
+    RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/sdl
 )
+if(WIN32)
+    install(FILES
+        "$<TARGET_FILE:SDL3::SDL3>"
+        "$<TARGET_FILE:${mxvm_sdl_ttf}>"
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+    if(TARGET Freetype::Freetype)
+        install(FILES "$<TARGET_FILE:Freetype::Freetype>"
+            DESTINATION ${CMAKE_INSTALL_BINDIR}
+        )
+    else()
+        find_file(mxvm_freetype_runtime freetype.dll
+            PATHS ${CMAKE_PREFIX_PATH}
+            PATH_SUFFIXES bin
+            NO_DEFAULT_PATH
+        )
+        if(mxvm_freetype_runtime)
+            install(FILES "${mxvm_freetype_runtime}"
+                DESTINATION ${CMAKE_INSTALL_BINDIR}
+            )
+        endif()
+    endif()
+endif()
 if(MSVC)
     if(POLICY CMP0207)
         cmake_policy(SET CMP0207 NEW)

@@ -224,6 +224,7 @@ namespace mxvm {
               filename(std::move(other.filename)),
               objects(std::move(other.objects)),
               object(other.object),
+              arm64_target(other.arm64_target),
               pc(other.pc),
               running(other.running),
               exitCode(other.exitCode),
@@ -238,8 +239,7 @@ namespace mxvm {
               stack(std::move(other.stack)),
               result(std::move(other.result)),
               parent(other.parent),
-              platform(other.platform),
-              arm64_target(other.arm64_target) {
+              platform(other.platform) {
             other.pc = 0;
             other.running = false;
             other.exitCode = 0;

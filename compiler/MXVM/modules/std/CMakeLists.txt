@@ -27,7 +27,7 @@ target_link_libraries(mxvm_std_static
 )
 
 set_target_properties(mxvm_std PROPERTIES
-    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib/modules/std"
+    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/modules/std"
 )
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/std.mxvm ${CMAKE_CURRENT_BINARY_DIR}/std.mxvm COPYONLY)
@@ -38,13 +38,13 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/std.mxvm
 )
 
 install(TARGETS mxvm_std mxvm_std_static
-    LIBRARY DESTINATION lib/modules/std
-    ARCHIVE DESTINATION lib/modules/std
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/std
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/std
 )
 
 if(WIN32)
     install(TARGETS mxvm_std
-        RUNTIME DESTINATION lib/modules/std
+        RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/std
     )
 endif()
 

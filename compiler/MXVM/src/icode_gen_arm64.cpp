@@ -165,7 +165,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
     for (size_t pc = 0; pc < inc.size(); ++pc) {
         const Instruction &instruction = inc[pc];
         for (const auto &[label, info] : labels) {
-            if (info.first != static_cast<int>(pc))
+            if (info.first != static_cast<uint64_t>(pc))
                 continue;
             if (info.second)
                 out << "\t.globl " << getPlatformSymbolName(name + "_" + label) << "\n"

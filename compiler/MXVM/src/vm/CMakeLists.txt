@@ -12,8 +12,9 @@ target_include_directories(mxvmc
 target_link_libraries(mxvmc PUBLIC mxvm)
 if(WIN32)
     target_compile_definitions(mxvmc PRIVATE
-        MXVM_MODULE_PATH="${CMAKE_INSTALL_PREFIX}/lib"
+        MXVM_MODULE_PATH="${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
         MXVM_MODULE_INCLUDE_PATH="${CMAKE_INSTALL_PREFIX}/include/mxvm/modules"
+        MXVM_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}"
     )
 endif()
 include(GNUInstallDirs)

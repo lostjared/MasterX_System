@@ -136,32 +136,28 @@ if(MSVC)
     include(InstallRequiredSystemLibraries)
 endif()
 if(MINGW)
-    set(mxvm_runtime_install RUNTIME_DEPENDENCY_SET mxvm_runtime)
+    # CMake cannot reliably scan MinGW PE dependencies when the install is
+    # generated on a non-Windows host.  Install the MinGW runtime DLLs
+    # explicitly so the SDK is self-contained on Windows.
+    get_filename_component(mingw_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set(MXVM_MINGW_RUNTIME_DIR "${mingw_bin_dir}" CACHE PATH
+        "Directory containing the MinGW runtime DLLs")
+    set(mxvm_mingw_runtime_dlls
+        "${MXVM_MINGW_RUNTIME_DIR}/libstdc++-6.dll"
+        "${MXVM_MINGW_RUNTIME_DIR}/libgcc_s_seh-1.dll"
+        "${MXVM_MINGW_RUNTIME_DIR}/libwinpthread-1.dll"
+    )
+    install(FILES ${mxvm_mingw_runtime_dlls}
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
 endif()
-# The generated install script runs in its own policy scope.  Set CMP0207
-# there as well so CMake 4.3+ does not warn while resolving DLL dependencies.
-install(CODE [[
-    if(POLICY CMP0207)
-        cmake_policy(SET CMP0207 NEW)
-    endif()
-]])
 install(TARGETS mxvm
     EXPORT mxvmTargets
-    ${mxvm_runtime_install}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-if(MINGW)
-    get_filename_component(mingw_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    install(RUNTIME_DEPENDENCY_SET mxvm_runtime
-        DIRECTORIES "${mingw_bin_dir}"
-        PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-"
-        POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    )
-endif()
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
