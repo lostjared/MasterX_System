@@ -47,6 +47,8 @@ Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
 | **Interpret** | `mxvmc program.mxvm --path /usr/local/lib` |
 | **Compile -> Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate` |
 | **Compile -> macOS ARM64 Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate --target macos-arm` |
+| **Translate -> portable C** | `mxvmc program.mxvm --action translate --target generic -o program.c` |
+| **Compile -> portable C executable** | `mxvmc program.mxvm --action compile --target generic` |
 | **Compile -> Executable** | `mxvmc program.mxvm --path /usr/local/lib --action compile` |
 
 ---

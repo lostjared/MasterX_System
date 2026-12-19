@@ -320,6 +320,7 @@ namespace mxvm {
             objProgram->object_external = true;
             objProgram->filename = path + src + ".mxvm";
             objProgram->platform = platform;
+            objProgram->generic_target = program->generic_target;
             objProgram->arm64_target = program->arm64_target;
             for (const auto &section : inlineObj->sections) {
                 auto sectionNode = dynamic_cast<SectionNode *>(section.get());
@@ -781,6 +782,7 @@ namespace mxvm {
                 objProgram->object_external = false;
                 objProgram->filename = program->filename;
                 objProgram->platform = platform;
+                objProgram->generic_target = program->generic_target;
                 objProgram->arm64_target = program->arm64_target;
                 object_name = inlineObj->name;
 
@@ -1791,17 +1793,21 @@ namespace mxvm {
     }
 
     void Parser::generateObjectAssemblyFile(std::unique_ptr<Program> &objProgram) {
-        std::string objectFileName = objProgram->name + ".s";
+        std::string objectFileName = objProgram->name + (objProgram->generic_target ? ".c" : ".s");
         std::ofstream objectFile(objectFileName);
         if (!objectFile.is_open()) {
             throw mx::Exception("Could not create object assembly file: " + objectFileName);
         }
 
         std::ostringstream code_v;
-        objProgram->generateCode(platform, objProgram->object, code_v);
+        if (objProgram->generic_target)
+            objProgram->generic_generateCode(objProgram->object, code_v);
+        else
+            objProgram->generateCode(platform, objProgram->object, code_v);
         objProgram->assembly_code = code_v.str();
-        std::string opt_code = objProgram->arm64_target ? objProgram->assembly_code
-                                                      : objProgram->gen_optimize(objProgram->assembly_code, platform);
+        std::string opt_code = objProgram->generic_target ? objProgram->assembly_code :
+            (objProgram->arm64_target ? objProgram->assembly_code
+                                      : objProgram->gen_optimize(objProgram->assembly_code, platform));
         objProgram->assembly_code = opt_code;
         objectFile << opt_code;
         objectFile.close();

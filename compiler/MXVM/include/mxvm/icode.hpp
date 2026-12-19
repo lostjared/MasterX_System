@@ -224,6 +224,7 @@ namespace mxvm {
               filename(std::move(other.filename)),
               objects(std::move(other.objects)),
               object(other.object),
+              generic_target(other.generic_target),
               arm64_target(other.arm64_target),
               pc(other.pc),
               running(other.running),
@@ -255,6 +256,7 @@ namespace mxvm {
                 filename = std::move(other.filename);
                 objects = std::move(other.objects);
                 object = other.object;
+                generic_target = other.generic_target;
                 pc = other.pc;
                 running = other.running;
                 exitCode = other.exitCode;
@@ -320,6 +322,8 @@ namespace mxvm {
          * @param out Output stream for the assembly
          */
         void generateCode(const Platform &platform, bool obj, std::ostream &out);
+        /** @brief Generate portable C for the generic backend. */
+        void generic_generateCode(bool obj, std::ostream &out);
         /** @brief Escape newline characters in a string literal for assembly output
          * @param text Raw string
          * @return Escaped string
@@ -342,6 +346,8 @@ namespace mxvm {
         void setObject(bool obj);
         std::vector<std::unique_ptr<Program>> objects;
         bool object = false;
+        /** @brief Select the portable C backend for this program and child objects. */
+        bool generic_target = false;
          /** @brief Select the Darwin AArch64 backend instead of the x86-64 backend. */
          bool arm64_target = false;
         /** @brief Validate all variable and label names against the Validator

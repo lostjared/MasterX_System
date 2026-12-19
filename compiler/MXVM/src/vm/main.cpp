@@ -30,6 +30,7 @@ enum class vm_action {
     compile
 };
 enum class vm_target {
+    generic,
     x86_64_linux,
     x86_64_macos,
     x86_64_windows,
@@ -61,6 +62,9 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
     switch (t) {
     case vm_target::x86_64_linux:
         out << "linux";
+        break;
+    case vm_target::generic:
+        out << "generic";
         break;
     case vm_target::x86_64_macos:
         out << "macos";
@@ -222,7 +226,7 @@ Args proc_args(int argc, char **argv) {
         .addOptionSingleValue('a', "action")
         .addOptionDoubleValue(128, "action", "action to take [translate,  interpret]")
         .addOptionSingleValue('t', "target")
-        .addOptionDoubleValue(129, "target", "output target: [linux, macos, macos-arm, windows]")
+        .addOptionDoubleValue(129, "target", "output target: [generic, linux, macos, macos-arm, windows]")
         .addOptionSingle('d', "debug mode")
         .addOptionDouble(130, "debug", "debug mode")
         .addOptionSingle('i', "instruction trace mode")
@@ -309,7 +313,12 @@ Args proc_args(int argc, char **argv) {
                 break;
             case 't':
             case 129:
-                if (arg.arg_value == "macos" || arg.arg_value == "macos-arm") {
+                if (arg.arg_value == "generic") {
+                    // Generic C uses the host C ABI and the same Linux-style
+                    // static module archives as the existing compiler path.
+                    args.target = vm_target::generic;
+                    args.platform = mxvm::Platform::LINUX;
+                } else if (arg.arg_value == "macos" || arg.arg_value == "macos-arm") {
                     args.platform = mxvm::Platform::DARWIN;
                     args.target = arg.arg_value == "macos-arm" ? vm_target::arm64_macos : vm_target::x86_64_macos;
                 } else if (arg.arg_value == "linux") {
@@ -403,12 +412,49 @@ int process_arguments(Args *args) {
     std::unique_ptr<mxvm::Program> program(new mxvm::Program());
     program->setMainBase(program.get());
     program->platform = args->platform;
+    program->generic_target = args->target == vm_target::generic;
     program->arm64_target = args->target == vm_target::arm64_macos;
     if (args->action == vm_action::compile) {
         exitCode = action_translate(args->platform, program, args);
         if (exitCode == 0) {
             if (mxvm::Program::base != nullptr && !mxvm::Program::base->root_name.empty()) {
-                if (args->platform == mxvm::Platform::LINUX || args->platform == mxvm::Platform::WINX64) {
+                if (args->target == vm_target::generic) {
+                    std::string compiler = args->toolchain.empty() ? "cc" : args->toolchain + "-gcc";
+#ifdef _MSC_VER
+                    if (args->toolchain.empty())
+                        compiler = "cl";
+#endif
+                    if (const char *cc_env = getenv("CC"); cc_env != nullptr)
+                        compiler = cc_env;
+                    std::ostringstream cc_cmd;
+                    cc_cmd << compiler << " ";
+                    for (const auto &f : mxvm::Program::base->filenames)
+                        cc_cmd << '"' << f << '"' << ' ';
+                    std::set<std::string> arch;
+                    for (const auto &m : mxvm::Program::base->external) {
+                        if (m.module && m.mod != "main" && m.name != "strlen")
+                            arch.insert(m.mod);
+                    }
+                    for (const auto &m : arch)
+                    {
+                        cc_cmd << '"' << args->module_path << "/modules/" << m;
+#ifdef _MSC_VER
+                        cc_cmd << "/mxvm_" << m << "_static.lib\" ";
+#else
+                        cc_cmd << "/libmxvm_" << m << "_static.a\" ";
+#endif
+                    }
+#ifdef _MSC_VER
+                    cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";
+#else
+                    cc_cmd << "-lm -o \"" << mxvm::Program::base->root_name << "\"";
+#endif
+                    std::cout << cc_cmd.str() << "\n";
+                    if (system(cc_cmd.str().c_str()) != 0) {
+                        std::cerr << Col("MXVM: ", mx::Color::RED) << "C compilation/linking failed\n";
+                        return EXIT_FAILURE;
+                    }
+                } else if (args->platform == mxvm::Platform::LINUX || args->platform == mxvm::Platform::WINX64) {
                     std::vector<std::string> object_files;
                     std::string assembler = args->toolchain.empty() ? "as" : args->toolchain + "-as";
                     const char *as_env = getenv("AS");
@@ -626,7 +672,8 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
         if (parser.generateProgramCode(mxvm::Mode::MODE_COMPILE, program)) {
             collectAndRegisterAllExterns(program);
             std::string output_file(output);
-            std::string program_name = output_file.empty() ? program->name + ".s" : output_file;
+            const bool generic = args->target == vm_target::generic;
+            std::string program_name = output_file.empty() ? program->name + (generic ? ".c" : ".s") : output_file;
             std::fstream file;
             if (program->root_name == program->name)
                 program->object = false;
@@ -635,13 +682,16 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
             file.open(program_name, std::ios::out);
             if (file.is_open()) {
                 std::ostringstream code_v;
-                program->generateCode(platform, program->object, code_v);
+                if (generic)
+                    program->generic_generateCode(program->object, code_v);
+                else
+                    program->generateCode(platform, program->object, code_v);
                 program->assembly_code = code_v.str();
                 // The existing peephole pass is x86-64 syntax aware.  ARM64
                 // output is already emitted in its final Darwin syntax and
                 // must not pass through x86 register/label rewrites.
-                std::string opt_code = program->arm64_target ? program->assembly_code
-                                                             : program->gen_optimize(program->assembly_code, platform);
+                std::string opt_code = generic ? program->assembly_code :
+                    (program->arm64_target ? program->assembly_code : program->gen_optimize(program->assembly_code, platform));
                 file << opt_code;
                 if (mxvm::html_mode) {
                     std::ofstream htmlFile(program->name + ".html");
@@ -653,7 +703,7 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
                 }
                 file.close();
                 if (mxvm::Program::base != nullptr) {
-                    mxvm::Program::base->add_filename(program->name + ".s");
+                    mxvm::Program::base->add_filename(generic ? program_name : program->name + ".s");
                 }
             }
         } else {
