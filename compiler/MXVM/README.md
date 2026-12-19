@@ -36,7 +36,7 @@ cmake .. && make -j$(nproc)
 ```
 
 Requires: C++20 compiler, CMake >= 3.10.
-Optional: SDL2 + SDL2_ttf (for the SDL module), Emscripten (WebAssembly target).
+Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
 
 ## Running
 
@@ -201,7 +201,7 @@ External functions are called with `invoke` (bytecode) or normal call syntax (Pa
 | **io** | File I/O, RNG | `fopen`, `fclose`, `fread`, `fwrite`, `fseek`, `fprintf`, `feof`, `fgets`, `fputs`, `rand_number`, `seed_random` |
 | **std** | Math, memory, system | `abs`, `sqrt`, `sin`, `cos`, `pow`, `malloc`, `free`, `memcpy`, `atoi`, `system`, `argc`, `argv` |
 | **string** | String manipulation | `strlen`, `strcmp`, `strncpy`, `strncat`, `snprintf`, `strfind`, `substr` |
-| **sdl** | SDL2/SDL2_ttf graphics | Window, renderer, textures, events, audio, text rendering |
+| **sdl** | SDL3/SDL3_ttf graphics | Window, renderer, textures, events, audio, text rendering |
 
 ---
 

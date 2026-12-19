@@ -63,7 +63,7 @@ cmake .. && make -j$(nproc)
 ```
 
 Requires: C++20 compiler, CMake >= 3.10.\n
-Optional: SDL2 + SDL2_ttf (for the SDL module), Emscripten (WebAssembly target).
+Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
 
 ---
 
@@ -1223,14 +1223,14 @@ String manipulation.
 
 ## Module: sdl {#mod_sdl}
 
-SDL2 / SDL2_ttf bindings for graphics, events, audio, and text rendering.
+SDL3 / SDL3_ttf bindings for graphics, events, audio, and text rendering.
 
 ### Core & Window
 
 | Function | Description |
 |----------|-------------|
-| `init` | Initialise SDL2 subsystems. |
-| `quit` | Shut down SDL2. |
+| `init` | Initialise SDL3 subsystems. |
+| `quit` | Shut down SDL3. |
 | `create_window` | Create a window (title, x, y, w, h, flags). |
 | `destroy_window` | Destroy a window. |
 | `set_window_title` | Set window title text. |
@@ -1304,7 +1304,7 @@ SDL2 / SDL2_ttf bindings for graphics, events, audio, and text rendering.
 | `get_queued_audio_size` | Bytes of queued audio. |
 | `clear_queued_audio` | Flush audio queue. |
 
-### Text Rendering (SDL_ttf)
+### Text Rendering (SDL3_ttf)
 
 | Function | Description |
 |----------|-------------|
@@ -1958,7 +1958,7 @@ end.
 mxx knight.pas knight.mxvm               # compile Pascal -> bytecode
 mxvmc knight.mxvm                         # interpret
 mxvmc knight.mxvm --action translate      # emit x86-64 assembly
-LDFLAGS="-lSDL2 -lSDL2_ttf" mxvmc knight.mxvm --action compile        # compile to native executable
+LDFLAGS="-lSDL3 -lSDL3_ttf" mxvmc knight.mxvm --action compile        # compile to native executable
 ```
 
 [Online Source Code](https://github.com/lostjared/MXVM/tree/main/src/frontend/pas/knights_tour)
@@ -2833,7 +2833,7 @@ mxvmc space.mxvm                      # run in interpreter
 
 Compile to native x86-64 binary:
 ```bash
-LDFLAGS="-lSDL2 -lSDL2_ttf" mxvmc space.mxvm --action compile
+LDFLAGS="-lSDL3 -lSDL3_ttf" mxvmc space.mxvm --action compile
 ./SpaceShooter                        # run native binary
 ```
 [Online Source Code](https://github.com/lostjared/MXVM/tree/main/src/frontend/pas/spaceshooter)
@@ -2859,7 +2859,7 @@ MXVM/
 |   |---- io/                 File I/O, random numbers
 |   |---- std/                Math, memory, conversion, system
 |   |---- string/             String manipulation
-|   `---- sdl/                SDL2 + SDL_ttf bindings
+|   `---- sdl/                SDL3 + SDL3_ttf bindings
 |---- docs/                   HTML reference pages (index, standard, sdl, mxvm-html, examples/)
 |---- mxvm_src/               Example .mxvm programs
 |---- CMakeLists.txt          Top-level build script

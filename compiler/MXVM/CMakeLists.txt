@@ -169,8 +169,8 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
 message(STATUS "CXX_FLAGS: ${CMAKE_CXX_FLAGS}")
 message(STATUS "Set CMAKE_BUILD_TYPE to Debug/Release")
 if(WITH_SDL)
-    message(STATUS "Building with SDL/SDL_ttf Support")
+    message(STATUS "Building with SDL3/SDL3_ttf Support")
 else()
-    message(STATUS "Building without SDL/SDL_ttf Support use -DWITH_SDL=ON")
+    message(STATUS "Building without SDL3/SDL3_ttf Support use -DWITH_SDL=ON")
 endif()
 

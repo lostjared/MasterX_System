@@ -8,19 +8,19 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(WIN32)
-    find_package(SDL2 CONFIG REQUIRED)
-    find_package(SDL2_ttf CONFIG REQUIRED)
-    if(TARGET SDL2_ttf::SDL2_ttf)
-        set(mxvm_sdl_ttf SDL2_ttf::SDL2_ttf)
+    find_package(SDL3 CONFIG REQUIRED)
+    find_package(SDL3_ttf CONFIG REQUIRED)
+    if(TARGET SDL3_ttf::SDL3_ttf)
+        set(mxvm_sdl_ttf SDL3_ttf::SDL3_ttf)
     else()
-        set(mxvm_sdl_ttf SDL2_ttf::SDL2_ttf-static)
+        set(mxvm_sdl_ttf SDL3_ttf::SDL3_ttf-static)
     endif()
-    set(mxvm_sdl_dependencies SDL2::SDL2 ${mxvm_sdl_ttf})
+    set(mxvm_sdl_dependencies SDL3::SDL3 ${mxvm_sdl_ttf})
 else()
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-    pkg_check_modules(SDL2_TTF REQUIRED IMPORTED_TARGET SDL2_ttf)
-    set(mxvm_sdl_dependencies PkgConfig::SDL2 PkgConfig::SDL2_TTF)
+    pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
+    pkg_check_modules(SDL3_TTF REQUIRED IMPORTED_TARGET SDL3_ttf)
+    set(mxvm_sdl_dependencies PkgConfig::SDL3 PkgConfig::SDL3_TTF)
 endif()
 
 add_library(mxvm_sdl_static STATIC sdl.c)
@@ -72,7 +72,7 @@ if(MSVC)
         cmake_policy(SET CMP0207 NEW)
     endif()
     install(RUNTIME_DEPENDENCY_SET mxvm_sdl_runtime
-        DIRECTORIES "$<TARGET_FILE_DIR:mxvm_sdl>" "$<TARGET_FILE_DIR:SDL2::SDL2>"
+        DIRECTORIES "$<TARGET_FILE_DIR:mxvm_sdl>" "$<TARGET_FILE_DIR:SDL3::SDL3>"
         PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^mxvm[.]dll$"
         POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
         RUNTIME DESTINATION bin

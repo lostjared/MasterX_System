@@ -1,10 +1,10 @@
 /**
  * @file mx_sdl.h
- * @brief SDL2 module C API — function declarations for SDL2 bindings exported to MXVM programs
+ * @brief SDL3 module C API — function declarations for SDL3 bindings exported to MXVM programs
  * @author Jared Bruni
  */
-#ifndef __SDL2__H_
-#define __SDL2__H_
+#ifndef MXVM_SDL_H
+#define MXVM_SDL_H
 
 #include <stdint.h>
 
@@ -15,12 +15,12 @@ extern "C" {
 /** @name Core SDL functions */
 /** @{ */
 
-/** @brief Initialize SDL2 subsystems
+/** @brief Initialize SDL3 subsystems
  * @return 0 on success, negative on failure
  */
 int64_t init(void);
 
-/** @brief Shut down SDL2 and release all resources */
+/** @brief Shut down SDL3 and release all resources */
 void quit(void);
 /** @} */
 
@@ -308,13 +308,13 @@ int64_t lock_texture(int64_t texture_id, void **pixels, int64_t *pitch);
 void unlock_texture(int64_t texture_id);
 /** @} */
 
-/** @name Text rendering (SDL_ttf) */
+/** @name Text rendering (SDL3_ttf) */
 /** @{ */
 
-/** @brief Initialize the SDL_ttf text rendering subsystem */
+/** @brief Initialize the SDL3_ttf text rendering subsystem */
 int64_t init_text(void);
 
-/** @brief Shut down the SDL_ttf subsystem */
+/** @brief Shut down the SDL3_ttf subsystem */
 void quit_text(void);
 
 /** @brief Load a TrueType font

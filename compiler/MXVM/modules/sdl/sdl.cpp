@@ -1,6 +1,6 @@
 /**
  * @file sdl.cpp
- * @brief SDL2 module C++ runtime bindings for the MXVM interpreter
+ * @brief SDL3 module C++ runtime bindings for the MXVM interpreter
  * @author Jared Bruni
  */
 #include "mx_sdl.h"

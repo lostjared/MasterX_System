@@ -1,11 +1,11 @@
 /**
  * @file sdl.c
- * @brief SDL2 module C implementation — window, renderer, texture, and event handling
+ * @brief SDL3 module C implementation — window, renderer, texture, and event handling
  * @author Jared Bruni
  */
 #include "mx_sdl.h"
-#include "SDL.h"
-#include "SDL_ttf.h"
+#include <SDL3/SDL.h>
+#include <SDL3_ttf/SDL_ttf.h>
 
 
 static SDL_Event g_event;
@@ -22,9 +22,10 @@ static SDL_Texture **g_render_targets = NULL;
 static int64_t *g_target_widths = NULL;
 static int64_t *g_target_heights = NULL;
 static int64_t g_render_target_count = 0;
+static SDL_AudioDeviceID g_audio_device = 0;
+static SDL_AudioStream *g_audio_stream = NULL;
 
 int64_t init(void) {
-    SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) == 0) {
         return 0;
     }
@@ -84,9 +85,10 @@ void quit(void) {
 }
 
 int64_t create_window(const char *title, int64_t x, int64_t y, int64_t w, int64_t h, int64_t flags) {
-    SDL_Window *window = SDL_CreateWindow(title, (int)x, (int)y, (int)w, (int)h, (Uint32)flags);
+    SDL_Window *window = SDL_CreateWindow(title, (int)w, (int)h, (SDL_WindowFlags)flags);
     if (!window)
         return -1;
+    SDL_SetWindowPosition(window, (int)x, (int)y);
 
     void *tmp = realloc(g_windows, sizeof(SDL_Window *) * (g_window_count + 1));
     if (!tmp) {
@@ -98,7 +100,7 @@ int64_t create_window(const char *title, int64_t x, int64_t y, int64_t w, int64_
     SDL_Surface *surf = SDL_LoadBMP("icon.bmp");
     if (surf != NULL) {
         SDL_SetWindowIcon(window, surf);
-        SDL_FreeSurface(surf);
+        SDL_DestroySurface(surf);
     }
     return g_window_count++;
 }
@@ -115,14 +117,16 @@ void set_window_icon(uint64_t window_id, const char *path) {
     if (!surf)
         return;
     SDL_SetWindowIcon(g_windows[window_id], surf);
-    SDL_FreeSurface(surf);
+    SDL_DestroySurface(surf);
 }
 
 int64_t create_renderer(int64_t window_id, int64_t index, int64_t flags) {
     if (window_id < 0 || window_id >= g_window_count || !g_windows[window_id])
         return -1;
 
-    SDL_Renderer *renderer = SDL_CreateRenderer(g_windows[window_id], (int)index, (Uint32)flags);
+    (void)index;
+    (void)flags;
+    SDL_Renderer *renderer = SDL_CreateRenderer(g_windows[window_id], NULL);
     if (!renderer)
         return -1;
 
@@ -147,7 +151,8 @@ int64_t create_render_target(int64_t renderer_id, int64_t width, int64_t height)
     if (renderer_id < 0 || renderer_id >= g_renderer_count || !g_renderers[renderer_id])
         return -1;
 
-    SDL_RenderSetLogicalSize(g_renderers[renderer_id], (int)width, (int)height);
+    SDL_SetRenderLogicalPresentation(g_renderers[renderer_id], (int)width, (int)height,
+                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
     void *tmp2 = realloc(g_target_widths, sizeof(int64_t) * (g_render_target_count + 1));
     void *tmp3 = realloc(g_target_heights, sizeof(int64_t) * (g_render_target_count + 1));
@@ -188,7 +193,7 @@ int64_t get_event_type(void) {
 }
 
 int64_t get_key_code(void) {
-    return g_event.key.keysym.sym;
+    return g_event.key.key;
 }
 
 int64_t get_mouse_x(void) {
@@ -241,26 +246,26 @@ void present_stretched(int64_t renderer_id, int64_t target_id, int64_t dst_width
 
 void draw_point(int64_t renderer_id, int64_t x, int64_t y) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
-        SDL_RenderDrawPoint(g_renderers[renderer_id], (int)x, (int)y);
+        SDL_RenderPoint(g_renderers[renderer_id], (float)x, (float)y);
     }
 }
 
 void draw_line(int64_t renderer_id, int64_t x1, int64_t y1, int64_t x2, int64_t y2) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
-        SDL_RenderDrawLine(g_renderers[renderer_id], (int)x1, (int)y1, (int)x2, (int)y2);
+        SDL_RenderLine(g_renderers[renderer_id], (float)x1, (float)y1, (float)x2, (float)y2);
     }
 }
 
 void draw_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
-        SDL_Rect rect = {(int)x, (int)y, (int)w, (int)h};
-        SDL_RenderDrawRect(g_renderers[renderer_id], &rect);
+        SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
+        SDL_RenderRect(g_renderers[renderer_id], &rect);
     }
 }
 
 void fill_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
-        SDL_Rect rect = {(int)x, (int)y, (int)w, (int)h};
+        SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
         SDL_RenderFillRect(g_renderers[renderer_id], &rect);
     }
 }
@@ -312,7 +317,7 @@ int64_t load_texture(int64_t renderer_id, const char *file_path) {
         return -2;
 
     SDL_Texture *texture = SDL_CreateTextureFromSurface(g_renderers[renderer_id], surface);
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
     if (!texture)
         return -3;
 
@@ -335,9 +340,10 @@ int64_t load_texture_color_key(int64_t renderer_id, const char *file_path) {
     if (!surface)
         return -2;
 
-    SDL_SetColorKey(surface, SDL_TRUE, SDL_MapRGB(surface->format, 0, 0, 0));
+    const SDL_PixelFormatDetails *details = SDL_GetPixelFormatDetails(surface->format);
+    SDL_SetSurfaceColorKey(surface, true, SDL_MapRGB(details, NULL, 0, 0, 0));
     SDL_Texture *texture = SDL_CreateTextureFromSurface(g_renderers[renderer_id], surface);
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
     if (!texture)
         return -3;
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
@@ -376,9 +382,12 @@ int64_t load_texture_color_key_rgb(int64_t renderer_id, const char *file_path, i
     if (!surface)
         return -2;
 
-    SDL_SetColorKey(surface, SDL_TRUE, SDL_MapRGB(surface->format, (Uint8)r, (Uint8)g, (Uint8)b));
+    const SDL_PixelFormatDetails *details = SDL_GetPixelFormatDetails(surface->format);
+    SDL_SetSurfaceColorKey(surface, true,
+                           SDL_MapRGB(details, NULL,
+                                      (Uint8)r, (Uint8)g, (Uint8)b));
     SDL_Texture *texture = SDL_CreateTextureFromSurface(g_renderers[renderer_id], surface);
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
     if (!texture)
         return -3;
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
@@ -400,33 +409,33 @@ void render_texture(int64_t renderer_id, int64_t texture_id, int64_t src_x, int6
         SDL_Renderer *renderer = g_renderers[renderer_id];
         SDL_Texture *texture = g_textures[texture_id];
 
-        SDL_Rect *psrc = NULL;
-        SDL_Rect src_rect;
+        SDL_FRect *psrc = NULL;
+        SDL_FRect src_rect;
         if (!((src_x == -1 || src_y == -1) && src_w == -1 && src_h == -1)) {
-            src_rect.x = (int)src_x;
-            src_rect.y = (int)src_y;
-            src_rect.w = (int)src_w;
-            src_rect.h = (int)src_h;
+            src_rect.x = (float)src_x;
+            src_rect.y = (float)src_y;
+            src_rect.w = (float)src_w;
+            src_rect.h = (float)src_h;
             psrc = &src_rect;
         }
 
-        SDL_Rect *pdst = NULL;
-        SDL_Rect dst_rect;
+        SDL_FRect *pdst = NULL;
+        SDL_FRect dst_rect;
         if (!(dst_x == -1 && dst_y == -1 && dst_w == -1 && dst_h == -1)) {
-            dst_rect.x = (int)dst_x;
-            dst_rect.y = (int)dst_y;
-            dst_rect.w = (int)dst_w;
-            dst_rect.h = (int)dst_h;
+            dst_rect.x = (float)dst_x;
+            dst_rect.y = (float)dst_y;
+            dst_rect.w = (float)dst_w;
+            dst_rect.h = (float)dst_h;
             pdst = &dst_rect;
         }
 
-        SDL_RenderCopy(renderer, texture, psrc, pdst);
+        SDL_RenderTexture(renderer, texture, psrc, pdst);
     }
 }
 
 int64_t update_texture(int64_t texture_id, const void *pixels, int64_t pitch) {
     if (texture_id >= 0 && texture_id < g_texture_count && g_textures[texture_id]) {
-        return SDL_UpdateTexture(g_textures[texture_id], NULL, pixels, (int)pitch) == 0 ? 1 : 0;
+        return SDL_UpdateTexture(g_textures[texture_id], NULL, pixels, (int)pitch) ? 1 : 0;
     }
     return 0;
 }
@@ -436,7 +445,7 @@ int64_t lock_texture(int64_t texture_id, void **pixels, int64_t *pitch) {
         int p;
         int result = SDL_LockTexture(g_textures[texture_id], NULL, pixels, &p);
         *pitch = p;
-        return result == 0 ? 1 : 0;
+        return result ? 1 : 0;
     }
     return 0;
 }
@@ -448,7 +457,7 @@ void unlock_texture(int64_t texture_id) {
 }
 
 int64_t get_ticks(void) {
-    return SDL_GetTicks();
+    return (int64_t)SDL_GetTicks();
 }
 
 void delay(int64_t ms) {
@@ -457,22 +466,31 @@ void delay(int64_t ms) {
 
 int64_t open_audio(int64_t freq, int64_t format, int64_t channels, int64_t samples) {
     SDL_AudioSpec wanted_spec;
+    SDL_zero(wanted_spec);
     wanted_spec.freq = (int)freq;
     wanted_spec.format = (SDL_AudioFormat)format;
-    wanted_spec.channels = (Uint8)channels;
-    wanted_spec.samples = (Uint16)samples;
-    wanted_spec.callback = NULL;
-    wanted_spec.userdata = NULL;
-
-    return SDL_OpenAudio(&wanted_spec, NULL) == 0 ? 1 : 0;
+    wanted_spec.channels = (int)channels;
+    g_audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                               &wanted_spec, NULL, NULL);
+    if (g_audio_stream)
+        g_audio_device = SDL_GetAudioStreamDevice(g_audio_stream);
+    (void)samples;
+    return g_audio_stream != NULL ? 1 : 0;
 }
 
 void close_audio(void) {
-    SDL_CloseAudio();
+    if (g_audio_stream != NULL) {
+        SDL_DestroyAudioStream(g_audio_stream);
+        g_audio_stream = NULL;
+        g_audio_device = 0;
+    }
 }
 
 void pause_audio(int64_t pause_on) {
-    SDL_PauseAudio(pause_on ? 1 : 0);
+    if (g_audio_device != 0 && pause_on)
+        SDL_PauseAudioDevice(g_audio_device);
+    else if (g_audio_device != 0)
+        SDL_ResumeAudioDevice(g_audio_device);
 }
 
 int64_t load_wav(const char *file_path, int64_t *audio_buf, int64_t *audio_len, int64_t *audio_spec) {
@@ -482,7 +500,7 @@ int64_t load_wav(const char *file_path, int64_t *audio_buf, int64_t *audio_len, 
     Uint8 *buf;
     Uint32 len;
 
-    if (SDL_LoadWAV(file_path, spec, &buf, &len) == NULL) {
+    if (!SDL_LoadWAV(file_path, spec, &buf, &len)) {
         free(spec);
         return 0;
     }
@@ -495,41 +513,42 @@ int64_t load_wav(const char *file_path, int64_t *audio_buf, int64_t *audio_len, 
 
 void free_wav(int64_t audio_buf) {
     if (audio_buf) {
-        SDL_FreeWAV((Uint8 *)audio_buf);
+        SDL_free((Uint8 *)audio_buf);
     }
 }
 
 int64_t queue_audio(const void *data, int64_t len) {
-    return SDL_QueueAudio(1, data, (Uint32)len) == 0 ? 1 : 0;
+    return g_audio_stream != NULL && SDL_PutAudioStreamData(g_audio_stream, data, (int)len) ? 1 : 0;
 }
 
 int64_t get_queued_audio_size(void) {
-    return SDL_GetQueuedAudioSize(1);
+    return g_audio_stream != NULL ? (int64_t)SDL_GetAudioStreamAvailable(g_audio_stream) : 0;
 }
 
 void clear_queued_audio(void) {
-    SDL_ClearQueuedAudio(1);
+    if (g_audio_stream != NULL)
+        SDL_ClearAudioStream(g_audio_stream);
 }
 
 int64_t get_mouse_buttons(void) {
-    int x, y;
+    float x, y;
     return SDL_GetMouseState(&x, &y);
 }
 
 int64_t get_relative_mouse_x(void) {
-    int x, y;
+    float x, y;
     SDL_GetRelativeMouseState(&x, &y);
     return x;
 }
 
 int64_t get_relative_mouse_y(void) {
-    int x, y;
+    float x, y;
     SDL_GetRelativeMouseState(&x, &y);
     return y;
 }
 
 int64_t get_relative_mouse_buttons(void) {
-    int x, y;
+    float x, y;
     return SDL_GetRelativeMouseState(&x, &y);
 }
 
@@ -589,21 +608,24 @@ void get_window_size(int64_t window_id, int64_t *w, int64_t *h) {
 
 void set_window_fullscreen(int64_t window_id, int64_t fullscreen) {
     if (window_id >= 0 && window_id < g_window_count && g_windows[window_id]) {
-        SDL_SetWindowFullscreen(g_windows[window_id], fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+        SDL_SetWindowFullscreen(g_windows[window_id], fullscreen != 0);
     }
 }
 
 void get_renderer_output_size(int64_t renderer_id, int64_t *w, int64_t *h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
         int ww, hh;
-        SDL_GetRendererOutputSize(g_renderers[renderer_id], &ww, &hh);
+        SDL_GetCurrentRenderOutputSize(g_renderers[renderer_id], &ww, &hh);
         *w = ww;
         *h = hh;
     }
 }
 
 void show_cursor(int64_t show) {
-    SDL_ShowCursor(show ? SDL_ENABLE : SDL_DISABLE);
+    if (show)
+        SDL_ShowCursor();
+    else
+        SDL_HideCursor();
 }
 
 int64_t init_text(void) {
@@ -624,7 +646,7 @@ void quit_text(void) {
 }
 
 int64_t load_font(const char *file, int64_t ptsize) {
-    TTF_Font *font = TTF_OpenFont(file, (int)ptsize);
+    TTF_Font *font = TTF_OpenFont(file, (float)ptsize);
     if (!font)
         return -1;
     void *tmp = realloc(g_fonts, sizeof(TTF_Font *) * (g_font_count + 1));
@@ -644,20 +666,20 @@ void draw_text(int64_t renderer_id, int64_t font_id, const char *text, int64_t x
         return;
 
     SDL_Color color = {(Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a};
-    SDL_Surface *surface = TTF_RenderUTF8_Blended(g_fonts[font_id], text, color);
+    SDL_Surface *surface = TTF_RenderText_Blended(g_fonts[font_id], text, 0, color);
     if (!surface)
         return;
 
     SDL_Texture *texture = SDL_CreateTextureFromSurface(g_renderers[renderer_id], surface);
     if (!texture) {
-        SDL_FreeSurface(surface);
+        SDL_DestroySurface(surface);
         return;
     }
 
-    SDL_Rect dst = {(int)x, (int)y, surface->w, surface->h};
-    SDL_RenderCopy(g_renderers[renderer_id], texture, NULL, &dst);
+    SDL_FRect dst = {(float)x, (float)y, (float)surface->w, (float)surface->h};
+    SDL_RenderTexture(g_renderers[renderer_id], texture, NULL, &dst);
     SDL_DestroyTexture(texture);
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
 }
 
 int64_t create_rgb_surface(int64_t width, int64_t height, int64_t depth) {
@@ -665,11 +687,11 @@ int64_t create_rgb_surface(int64_t width, int64_t height, int64_t depth) {
     int w = (int)width, h = (int)height, d = (int)depth;
 
     if (d == 32)
-        s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+        s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
     else if (d == 24)
-        s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_RGB24);
+        s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGB24);
     else if (d == 16)
-        s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 16, SDL_PIXELFORMAT_RGB565);
+        s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGB565);
     else
         return 0;
 
@@ -678,7 +700,7 @@ int64_t create_rgb_surface(int64_t width, int64_t height, int64_t depth) {
 
 void free_surface(int64_t surf_ptr) {
     if (surf_ptr)
-        SDL_FreeSurface((SDL_Surface *)surf_ptr);
+        SDL_DestroySurface((SDL_Surface *)surf_ptr);
 }
 
 int64_t blit_surface(int64_t src_ptr, int64_t dst_ptr, int64_t x, int64_t y) {
@@ -687,12 +709,12 @@ int64_t blit_surface(int64_t src_ptr, int64_t dst_ptr, int64_t x, int64_t y) {
     SDL_Surface *src = (SDL_Surface *)src_ptr;
     SDL_Surface *dst = (SDL_Surface *)dst_ptr;
     SDL_Rect dst_rc = {(int)x, (int)y, 0, 0};
-    return SDL_BlitSurface(src, NULL, dst, &dst_rc) == 0 ? 1 : 0;
+    return SDL_BlitSurface(src, NULL, dst, &dst_rc) ? 1 : 0;
 }
 
 int64_t get_mouse_state(int64_t *x, int64_t *y) {
-    int ix, iy;
-    Uint32 m = SDL_GetMouseState(&ix, &iy);
+    float ix, iy;
+    SDL_MouseButtonFlags m = SDL_GetMouseState(&ix, &iy);
     if (x)
         *x = ix;
     if (y)
@@ -701,8 +723,8 @@ int64_t get_mouse_state(int64_t *x, int64_t *y) {
 }
 
 int64_t get_relative_mouse_state(int64_t *x, int64_t *y) {
-    int ix, iy;
-    Uint32 m = SDL_GetRelativeMouseState(&ix, &iy);
+    float ix, iy;
+    SDL_MouseButtonFlags m = SDL_GetRelativeMouseState(&ix, &iy);
     if (x)
         *x = ix;
     if (y)
