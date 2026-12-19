@@ -49,7 +49,7 @@ set_target_properties(mxvm_string PROPERTIES
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/string.mxvm ${CMAKE_CURRENT_BINARY_DIR}/string.mxvm COPYONLY)
 
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/string.mxvm
-    DESTINATION include/mxvm/modules/string
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/string
     RENAME string.mxvm
 )
 

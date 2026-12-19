@@ -54,7 +54,7 @@ set_target_properties(mxvm_sdl PROPERTIES
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/sdl.mxvm ${CMAKE_CURRENT_BINARY_DIR}/sdl.mxvm COPYONLY)
 
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/sdl.mxvm
-    DESTINATION include/mxvm/modules/sdl
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/sdl
     RENAME sdl.mxvm
 )
 
