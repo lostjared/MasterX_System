@@ -35,6 +35,25 @@ mxvm_build="$build_root/linux-mxvm"
 install_prefix="${MASTERX_INSTALL_PREFIX:-$HOME/.local}"
 jobs="${MASTERX_BUILD_JOBS:-4}"
 
+add_install_bin_to_path() {
+  local bin_dir="$1"
+  local path_line="export PATH=\"${bin_dir}:\$PATH\""
+  local profiles=("$HOME/.profile")
+
+  case "${SHELL##*/}" in
+    bash) profiles+=("$HOME/.bashrc") ;;
+    zsh) profiles+=("$HOME/.zprofile" "$HOME/.zshrc") ;;
+  esac
+
+  for profile in "${profiles[@]}"; do
+    if ! grep -Fqx "$path_line" "$profile" 2>/dev/null; then
+      printf '\n%s\n' "$path_line" >> "$profile"
+    fi
+  done
+  printf 'Added %q to PATH in %s\n' "$bin_dir" "${profiles[*]}"
+  printf 'For this shell, run: export PATH=%q:\$PATH\n' "$bin_dir"
+}
+
 for source_dir in "$mxlex_source" "$mxparser_source"; do
   if [[ ! -f "$source_dir/CMakeLists.txt" ]]; then
     printf 'Missing source checkout at %s\n' "$source_dir" >&2
@@ -82,6 +101,7 @@ cmake --build "$masterx_build" --parallel "$jobs"
 
 if "$install_masterx"; then
   cmake --install "$masterx_build"
+  add_install_bin_to_path "$install_prefix/bin"
   printf 'Launch with %q --terminal\n' "$install_prefix/bin/MasterX"
 else
   printf 'Launch with %q --terminal\n' "$masterx_build/MasterX"
