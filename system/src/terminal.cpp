@@ -3484,8 +3484,12 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     const int mouseY = static_cast<int>(e.button.y);
 
     const SDL_Point pointer{mouseX, mouseY};
-    const SDL_Rect thumb{rc.x + rc.w - scrollBarWidth, scrollBarPosY,
-                         scrollBarWidth, scrollBarHeight};
+    SDL_Rect scrollbarTrack = rc;
+    if (altScreen && shellScreenTerminal)
+      scrollbarTrack = textViewportRect();
+    const SDL_Rect thumb{
+        scrollbarTrack.x + scrollbarTrack.w - scrollBarWidth, scrollBarPosY,
+        scrollBarWidth, scrollBarHeight};
     if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&pointer, &thumb)) {
       isScrolling = true;
       scrollBarDragOffset = mouseY - scrollBarPosY;
@@ -3534,12 +3538,27 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
 
   if (e.type == SDL_MOUSEMOTION && isScrolling) {
     const int mouseY = static_cast<int>(e.motion.y);
+    const bool shellScroll = altScreen && shellScreenTerminal;
+    SDL_Rect scrollbarTrack = shellScroll ? textViewportRect() : rc;
     int newScrollPosY = mouseY - scrollBarDragOffset;
-    int availableHeight = rc.h;
+    int trackTop = scrollbarTrack.y;
+    int availableHeight = scrollbarTrack.h;
     int scrollableRange = availableHeight - scrollBarHeight;
     // Use the same maxScroll the draw and wheel paths use so the
     // bar's drag range matches what the wheel/draw can reach.
     int outputCount = static_cast<int>(outputLines.size());
+    if (shellScroll) {
+      const int visibleRows = std::max(1, scrollbarTrack.h /
+                                           std::max(1, mx::fontHeight(font)));
+      const int maxScroll = std::max(0, outputCount - visibleRows);
+      if (scrollableRange > 0 && maxScroll > 0) {
+        scrollOffset = ((newScrollPosY - trackTop) * maxScroll) /
+                       scrollableRange;
+        scrollOffset = my_max(0, my_min(scrollOffset, maxScroll));
+      }
+      render_text = false;
+      return true;
+    }
 #ifdef MASTERX_LSC
     int reservedInputRows = lsCInputRows();
 #else
@@ -3565,7 +3584,7 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     if (maxScroll < 0)
       maxScroll = 0;
     if (scrollableRange > 0 && maxScroll > 0) {
-      scrollOffset = ((newScrollPosY - rc.y) * maxScroll) / scrollableRange;
+      scrollOffset = ((newScrollPosY - trackTop) * maxScroll) / scrollableRange;
       scrollOffset = my_max(0, my_min(scrollOffset, maxScroll));
     }
     render_text = false;

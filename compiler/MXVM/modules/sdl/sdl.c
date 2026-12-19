@@ -26,10 +26,9 @@ static SDL_AudioDeviceID g_audio_device = 0;
 static SDL_AudioStream *g_audio_stream = NULL;
 
 int64_t init(void) {
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) == 0) {
-        return 0;
-    }
-    return 1;
+    // SDL3 returns true on success; keep the MXVM API's historical 0-success
+    // convention so existing programs do not need to change.
+    return SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) ? 0 : 1;
 }
 
 void quit(void) {
@@ -127,8 +126,9 @@ int64_t create_renderer(int64_t window_id, int64_t index, int64_t flags) {
     (void)index;
     (void)flags;
     SDL_Renderer *renderer = SDL_CreateRenderer(g_windows[window_id], NULL);
-    if (!renderer)
+    if (!renderer) {
         return -1;
+    }
 
     void *tmp = realloc(g_renderers, sizeof(SDL_Renderer *) * (g_renderer_count + 1));
     if (!tmp) {
@@ -629,7 +629,8 @@ void show_cursor(int64_t show) {
 }
 
 int64_t init_text(void) {
-    return TTF_Init() == 0 ? 1 : 0;
+    // SDL3_ttf also returns true on success.
+    return TTF_Init() ? 1 : 0;
 }
 
 void quit_text(void) {

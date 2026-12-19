@@ -189,14 +189,22 @@ namespace mxvm {
     }
 
     size_t Program::x64_reserve_call_area(std::ostream &out, size_t spill_bytes) {
-        (void)out;
-        (void)spill_bytes;
-        return 0;
+        // Win64 requires 32 bytes of caller-owned shadow space for every
+        // call.  Keep the stack 16-byte aligned at the call instruction,
+        // including after MXVM's internal PUSH instructions.
+        size_t area = 32 + spill_bytes;
+        if ((x64_sp_mod16 + area) % 16 != 0)
+            area += 8;
+        out << "\tsub $" << area << ", %rsp\n";
+        x64_sp_mod16 = (x64_sp_mod16 + area) % 16;
+        return area;
     }
 
     void Program::x64_release_call_area(std::ostream &out, size_t total) {
-        (void)out;
-        (void)total;
+        if (total == 0)
+            return;
+        out << "\tadd $" << total << ", %rsp\n";
+        x64_sp_mod16 = (x64_sp_mod16 + (16 - (total % 16))) % 16;
     }
     void Program::x64_emit_iob_func(std::ostream &out, int index, const std::string &dstReg) {
         out << "\tmov $" << index << ", %ecx\n";
@@ -511,7 +519,20 @@ namespace mxvm {
             }
             if (instr.instruction == DONE)
                 done_found = true;
+            // Internal MXVM calls may be preceded by an odd number of PUSH
+            // instructions used to preserve local/register values. Align the
+            // Win64 stack at the call boundary without changing that protocol.
+            const bool align_internal_call =
+                instr.instruction == CALL && x64_sp_mod16 != 0;
+            if (align_internal_call) {
+                out << "\tsub $8, %rsp\n";
+                x64_sp_mod16 ^= 8;
+            }
             x64_generateInstruction(out, instr);
+            if (align_internal_call) {
+                out << "\tadd $8, %rsp\n";
+                x64_sp_mod16 ^= 8;
+            }
         }
 
 #ifndef __EMSCRIPTEN__
