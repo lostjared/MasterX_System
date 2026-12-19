@@ -223,6 +223,11 @@ private:
   std::vector<std::string> wallpaperCycle_;
   size_t wallpaperCycleIndex_ = 0;
   bool wallpaperCycleInit_ = false;
+  // Interactive PowerShell/bash/zsh sessions use the alternate screen. Keep
+  // lines that scroll off that screen so the terminal can provide scrollback.
+  std::vector<std::string> shellScrollbackLines_;
+  std::vector<std::vector<CharStyle>> shellScrollbackColors_;
+  static constexpr size_t kMaxShellScrollbackLines = 10000;
   int calculateTotalWrappedLines();
   int calculateWrappedLinesForText(const std::string &text, int, int);
   std::atomic<bool> active;

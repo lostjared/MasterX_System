@@ -327,6 +327,8 @@ void Terminal::enterAltScreen() {
   savedAltUnderline = ansiUnderline;
 
   altScreen = true;
+  shellScrollbackLines_.clear();
+  shellScrollbackColors_.clear();
   ansiLines.assign(termRows, std::string{});
   ansiLineColors.assign(ansiLines.size(), std::vector<CharStyle>{});
   ansiLineIsAscii.assign(ansiLines.size(), 1);
@@ -361,6 +363,8 @@ void Terminal::leaveAltScreen() {
   savedLineColors.clear();
   savedLineIsAscii.clear();
   savedLineSoftWrap.clear();
+  shellScrollbackLines_.clear();
+  shellScrollbackColors_.clear();
   scrollTop = 0;
   scrollBot = -1;
   decckm = false;
@@ -836,7 +840,8 @@ bool Terminal::pointToCell(int px, int py, int &row, int &col) const {
   }
 #endif
 
-  int absRow = visibleRow + (altScreen ? 0 : scrollOffset);
+  int absRow = visibleRow + ((altScreen && shellScreenTerminal) ? scrollOffset
+                                                                  : (altScreen ? 0 : scrollOffset));
   int total = selectableLineCount(maxWidth);
   if (total == 0)
     return false;
@@ -1147,7 +1152,8 @@ void Terminal::drawSelection(mxApp &app, const SDL_Rect &viewport,
   int maxWidth = viewport.w;
   int total = selectableLineCount(maxWidth);
   int outputCount = static_cast<int>(outputLines.size());
-  int baseRow = altScreen ? 0 : scrollOffset;
+  int baseRow = (altScreen && shellScreenTerminal) ? scrollOffset
+                                                  : (altScreen ? 0 : scrollOffset);
   int inputBaseRow = visibleOutputRowCapacity(lineHeight, maxWidth);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
   const SDL_Color selection = isClassic() ? SDL_Color{40, 135, 67, 110}
@@ -1577,8 +1583,15 @@ void Terminal::reflowPrimaryBufferToCols(int cols) {
 }
 
 void Terminal::syncAnsiToOutput() {
-  outputLines = ansiLines;
-  outputLineColors = ansiLineColors;
+  if (altScreen && shellScreenTerminal) {
+    outputLines = shellScrollbackLines_;
+    outputLines.insert(outputLines.end(), ansiLines.begin(), ansiLines.end());
+    outputLineColors = shellScrollbackColors_;
+    outputLineColors.insert(outputLineColors.end(), ansiLineColors.begin(), ansiLineColors.end());
+  } else {
+    outputLines = ansiLines;
+    outputLineColors = ansiLineColors;
+  }
 
   std::ostringstream oss;
   for (size_t i = 0; i < outputLines.size(); ++i) {
@@ -1676,6 +1689,14 @@ void Terminal::applyAnsiData(const std::string &input) {
       n = span;
     for (int k = 0; k < n; ++k) {
       if (top < static_cast<int>(ansiLines.size())) {
+        if (altScreen && shellScreenTerminal && top == 0) {
+          shellScrollbackLines_.push_back(ansiLines.front());
+          shellScrollbackColors_.push_back(ansiLineColors.front());
+          if (shellScrollbackLines_.size() > kMaxShellScrollbackLines) {
+            shellScrollbackLines_.erase(shellScrollbackLines_.begin());
+            shellScrollbackColors_.erase(shellScrollbackColors_.begin());
+          }
+        }
         ansiLines.erase(ansiLines.begin() + top);
         ansiLineColors.erase(ansiLineColors.begin() + top);
         if (top < static_cast<int>(ansiLineIsAscii.size()))
@@ -2421,26 +2442,46 @@ void Terminal::draw(mxApp &app) {
 #endif
 
   // In alt-screen (vim/nano/...) we draw the program-owned grid only,
-  // with no input echo line, no scrollback offset, and a cursor that
-  // follows the program's reported (row,col) position.
+  // with no input echo line. Interactive shells additionally expose the
+  // lines that have scrolled off the pseudo-terminal through scrollback.
   if (altScreen) {
-    int startRow = 0;
-    int rows = static_cast<int>(outputLines.size());
-    for (int i = startRow; i < rows; ++i) {
+    const int rows = static_cast<int>(outputLines.size());
+    const int maxScroll = std::max(0, rows - maxVisibleLines);
+    scrollOffset = std::clamp(scrollOffset, 0, maxScroll);
+    for (int i = scrollOffset; i < rows; ++i) {
       if (y + lineHeight > viewport.y + viewport.h)
         break;
       renderOutputLine(app, i, viewport.x, y);
       y += lineHeight;
     }
-    // Cursor: place at ansiCursorRow/Col using a fixed cell width.
+    // Cursor: place at the shell screen row, accounting for scrollback.
     int cellW = 0;
     mx::textSize(font, "M", &cellW, nullptr);
     if (cellW <= 0)
       cellW = 8;
-    drawSelection(app, viewport, lineHeight, cellW);
-    int cur_y = viewport.y + ansiCursorRow * lineHeight;
-    int cur_x = viewport.x + ansiCursorCol * cellW;
-    drawCursor(app, cur_x, cur_y, cursorBlinkOn());
+    if (shellScreenTerminal) {
+      drawSelection(app, viewport, lineHeight, cellW);
+      const int cursorRow = static_cast<int>(shellScrollbackLines_.size()) + ansiCursorRow;
+      const int cur_y = viewport.y + (cursorRow - scrollOffset) * lineHeight;
+      const int cur_x = viewport.x + ansiCursorCol * cellW;
+      if (cur_y >= viewport.y && cur_y + lineHeight <= viewport.y + viewport.h)
+        drawCursor(app, cur_x, cur_y, cursorBlinkOn());
+    } else {
+      drawSelection(app, viewport, lineHeight, cellW);
+      const int cur_y = viewport.y + ansiCursorRow * lineHeight;
+      const int cur_x = viewport.x + ansiCursorCol * cellW;
+      drawCursor(app, cur_x, cur_y, cursorBlinkOn());
+    }
+    if (shellScreenTerminal && rows > maxVisibleLines) {
+      scrollBarHeight = std::min(viewport.h,
+                                 std::max(10, (maxVisibleLines * viewport.h) / rows));
+      scrollBarPosY = viewport.y +
+                      (scrollOffset * (viewport.h - scrollBarHeight)) / std::max(1, maxScroll);
+      const SDL_Rect scrollBarRect{viewport.x + viewport.w - scrollBarWidth, scrollBarPosY,
+                                   scrollBarWidth, scrollBarHeight};
+      SDL_SetRenderDrawColor(app.ren, 100, 100, 100, 255);
+      SDL_RenderFillRect(app.ren, &scrollBarRect);
+    }
     SDL_RenderSetClipRect(app.ren, nullptr);
     drawContextMenu(app);
     return;
