@@ -1955,23 +1955,28 @@ namespace mxvm {
     }
 
     void Program::gen_arth(std::ostream &out, std::string arth, const Instruction &i) {
-        const std::string op = (arth == "mul") ? "imul" : arth;
+        // Integer multiplication uses the x86 `imul` mnemonic, while the
+        // scalar floating-point instruction is `mulsd`.  Keep these names
+        // separate: reusing the integer mnemonic for the floating-point path
+        // emitted invalid instructions such as `imulsd` on Linux.
+        const std::string integer_op = (arth == "mul") ? "imul" : arth;
+        const std::string float_op = arth;
         auto emitIntegerOp = [&](const Operand &lhs, const Operand &rhs, const Operand &dest) {
-            if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT && op != "imul" && lhs.op == dest.op && isVariable(lhs.op)) {
+            if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT && integer_op != "imul" && lhs.op == dest.op && isVariable(lhs.op)) {
                 auto ra = sysv_reg_vars.find(lhs.op);
                 if (ra != sysv_reg_vars.end()) {
-                    out << "\t" << op << "q $" << rhs.op << ", " << ra->second << "\n";
+                    out << "\t" << integer_op << "q $" << rhs.op << ", " << ra->second << "\n";
                 } else {
-                    out << "\t" << op << "q $" << rhs.op << ", " << getPlatformSymbolName(getMangledName(lhs)) << "(%rip)\n";
+                    out << "\t" << integer_op << "q $" << rhs.op << ", " << getPlatformSymbolName(getMangledName(lhs)) << "(%rip)\n";
                 }
                 return;
             }
             generateLoadVar(out, VarType::VAR_INTEGER, "%r10", lhs);
             if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT) {
-                out << "\t" << op << "q $" << rhs.op << ", %r10\n";
+                out << "\t" << integer_op << "q $" << rhs.op << ", %r10\n";
             } else {
                 generateLoadVar(out, VarType::VAR_INTEGER, "%r11", rhs);
-                out << "\t" << op << "q %r11, %r10\n";
+                out << "\t" << integer_op << "q %r11, %r10\n";
             }
             sysv_emitStoreVar(out, "%r10", dest);
         };
@@ -1987,7 +1992,7 @@ namespace mxvm {
             } else if (v.type == VarType::VAR_FLOAT) {
                 generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", i.op1);
                 generateLoadVar(out, VarType::VAR_FLOAT, "%xmm1", i.op2);
-                out << "\t" << op << "sd %xmm1, %xmm0\n";
+                out << "\t" << float_op << "sd %xmm1, %xmm0\n";
                 out << "\tmovsd %xmm0, " << getPlatformSymbolName(getMangledName(i.op1)) << "(%rip)\n";
             } else {
                 throw mx::Exception("Unsupported variable type for arithmetic");
@@ -2003,7 +2008,7 @@ namespace mxvm {
             } else if (v.type == VarType::VAR_FLOAT) {
                 generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", i.op2);
                 generateLoadVar(out, VarType::VAR_FLOAT, "%xmm1", i.op3);
-                out << "\t" << op << "sd %xmm1, %xmm0\n";
+                out << "\t" << float_op << "sd %xmm1, %xmm0\n";
                 out << "\tmovsd %xmm0, " << getPlatformSymbolName(getMangledName(i.op1)) << "(%rip)\n";
             } else {
                 throw mx::Exception("Unsupported variable type for arithmetic");
