@@ -279,7 +279,8 @@ namespace mxvm {
 
         file.open(path + src + ".mxvm", std::ios::in);
         if (!file.is_open()) {
-            return;
+            processing_files.erase(src);
+            throw mx::Exception("Object file not found: " + path + src + ".mxvm");
         }
         std::ostringstream stream;
         stream << file.rdbuf();
@@ -319,6 +320,7 @@ namespace mxvm {
             objProgram->object_external = true;
             objProgram->filename = path + src + ".mxvm";
             objProgram->platform = platform;
+            objProgram->arm64_target = program->arm64_target;
             for (const auto &section : inlineObj->sections) {
                 auto sectionNode = dynamic_cast<SectionNode *>(section.get());
                 if (!sectionNode)
@@ -779,6 +781,7 @@ namespace mxvm {
                 objProgram->object_external = false;
                 objProgram->filename = program->filename;
                 objProgram->platform = platform;
+                objProgram->arm64_target = program->arm64_target;
                 object_name = inlineObj->name;
 
                 for (const auto &section : inlineObj->sections) {
@@ -1797,7 +1800,8 @@ namespace mxvm {
         std::ostringstream code_v;
         objProgram->generateCode(platform, objProgram->object, code_v);
         objProgram->assembly_code = code_v.str();
-        std::string opt_code = objProgram->gen_optimize(objProgram->assembly_code, platform);
+        std::string opt_code = objProgram->arm64_target ? objProgram->assembly_code
+                                                      : objProgram->gen_optimize(objProgram->assembly_code, platform);
         objProgram->assembly_code = opt_code;
         objectFile << opt_code;
         objectFile.close();

@@ -56,6 +56,7 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     # Preserve the layout used by MXVM for module libraries and declarations.
     vm_install = build / "mxvm-install"
     vm_bundle = resources / "mxvm"
+    add(vm_install / "lib/libmxvm.dylib", vm_bundle / "lib/libmxvm.dylib")
     for tool in ("mxvmc", "mxx", "mxvm-html"):
         add(vm_install / "bin" / tool, vm_bundle / "bin" / tool)
     copy_tree(vm_install / "include/mxvm", vm_bundle / "include/mxvm")
@@ -135,6 +136,8 @@ int main(int argc, char **argv) {
         return name.startswith(("/usr/lib/", "/System/Library/"))
 
     def resolve(name, source):
+        if name == "@rpath/libmxvm.dylib":
+            return vm_install / "lib/libmxvm.dylib"
         if name.startswith("@loader_path/"):
             options = [source.parent / name.removeprefix("@loader_path/")]
         elif name.startswith("@rpath/"):
@@ -167,7 +170,11 @@ int main(int argc, char **argv) {
             if name == install_id or system_lib(name):
                 continue
             dep = resolve(name, source)
-            target = frameworks / dep.name
+            # Keep the VM library beside its tools so the bundle is relocatable.
+            if dep.resolve() == (vm_install / "lib/libmxvm.dylib").resolve():
+                target = vm_bundle / "lib/libmxvm.dylib"
+            else:
+                target = frameworks / dep.name
             if target not in originals:
                 add(dep, target)
                 queue.append(target)

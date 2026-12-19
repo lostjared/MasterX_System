@@ -19,6 +19,8 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 enum class vm_action {
@@ -75,6 +77,9 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
 
 struct Args {
     std::string source_file;
+    std::vector<std::string> source_files;
+    bool object_path_explicit = false;
+    bool include_path_explicit = false;
     std::string output_file;
 #ifdef MXVM_MODULE_PATH
     std::string module_path = MXVM_MODULE_PATH;
@@ -135,6 +140,25 @@ Args proc_args(int argc, char **argv) {
             if (std::filesystem::is_directory(build_modules)) {
                 args.module_path = build_root.generic_string();
                 args.include_path = build_modules.generic_string();
+            }
+        }
+    }
+#elif defined(__APPLE__)
+    // Resolve symlinks so commands installed in a PATH directory find their bundle.
+    uint32_t executable_size = 0;
+    _NSGetExecutablePath(nullptr, &executable_size);
+    std::vector<char> executable(executable_size);
+    if (_NSGetExecutablePath(executable.data(), &executable_size) == 0) {
+        std::error_code error;
+        const auto executable_path = std::filesystem::canonical(executable.data(), error);
+        if (!error) {
+            const auto prefix = executable_path.parent_path().parent_path();
+            const auto libraries = prefix / "lib";
+            const auto includes = prefix / "include/mxvm/modules";
+            if (std::filesystem::is_directory(libraries / "modules") &&
+                std::filesystem::is_directory(includes)) {
+                args.module_path = libraries.string();
+                args.include_path = includes.string();
             }
         }
     }
@@ -220,10 +244,12 @@ Args proc_args(int argc, char **argv) {
             case 'I':
             case 137:
                 args.include_path = arg.arg_value;
+                args.include_path_explicit = true;
                 break;
             case 'x':
             case 136:
                 args.object_path = arg.arg_value;
+                args.object_path_explicit = true;
                 break;
             case 134:
             case 'p':
@@ -277,7 +303,7 @@ Args proc_args(int argc, char **argv) {
                 break;
             default:
             case '-':
-                args.source_file = arg.arg_value;
+                args.source_files.push_back(arg.arg_value);
                 break;
             }
         }
@@ -288,6 +314,31 @@ Args proc_args(int argc, char **argv) {
         std::cerr << Col("MXVM: ", mx::Color::RED) << " Exception: " << e.what() << "\n";
     }
 
+    if (!args.source_files.empty()) {
+        args.source_file = args.source_files.front();
+        const auto root_directory = std::filesystem::absolute(args.source_file).parent_path();
+        if (!args.object_path_explicit)
+            args.object_path = root_directory.string();
+        for (size_t i = 1; i < args.source_files.size(); ++i) {
+            auto unit = std::filesystem::path(args.source_files[i]);
+            if (unit.extension() != ".mxvm") unit += ".mxvm";
+            if (std::filesystem::absolute(unit).parent_path().lexically_normal() !=
+                std::filesystem::absolute(args.object_path).lexically_normal())
+                throw mx::Exception("Object files must be in the object path: " + unit.string());
+            if (!std::filesystem::is_regular_file(unit))
+                throw mx::Exception("Object file not found: " + unit.string());
+        }
+        // Resolve module definitions alongside the libraries selected with --path.
+        const auto module_root = std::filesystem::path(args.module_path);
+        if (!args.include_path_explicit && std::filesystem::is_directory(module_root / "modules")) {
+            const auto build_includes = module_root / "modules";
+            const auto installed_includes = module_root.parent_path() / "include/mxvm/modules";
+            if (std::filesystem::is_directory(installed_includes))
+                args.include_path = installed_includes.string();
+            else
+                args.include_path = build_includes.string();
+        }
+    }
     if (!args.source_file.empty()) {
         constexpr std::string_view ext = ".mxvm";
         if (args.source_file.size() < ext.size() ||
@@ -308,8 +359,13 @@ Args proc_args(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    Args args = proc_args(argc, argv);
-    return process_arguments(&args);
+    try {
+        Args args = proc_args(argc, argv);
+        return process_arguments(&args);
+    } catch (const std::exception &error) {
+        std::cerr << "MXVM: " << error.what() << "\n";
+        return EXIT_FAILURE;
+    }
 }
 
 int process_arguments(Args *args) {
@@ -468,6 +524,25 @@ int process_arguments(Args *args) {
                     for (auto &m : arch) {
                         modules_archives << args->module_path << "/modules/" << m << "/libmxvm_" << m << "_static.a ";
                     }
+#ifdef __APPLE__
+                    if (arch.count("sdl") && (!ldf || !*ldf)) {
+                        const auto frameworks = std::filesystem::weakly_canonical(args->module_path)
+                            .parent_path().parent_path().parent_path() / "Frameworks";
+                        std::filesystem::path sdl, ttf;
+                        if (std::filesystem::is_directory(frameworks)) {
+                            for (const auto &entry : std::filesystem::directory_iterator(frameworks)) {
+                                const auto name = entry.path().filename().string();
+                                if (name.starts_with("libSDL3_ttf.") && entry.path().extension() == ".dylib")
+                                    ttf = entry.path();
+                                else if (name.starts_with("libSDL3.") && entry.path().extension() == ".dylib")
+                                    sdl = entry.path();
+                            }
+                        }
+                        if (!sdl.empty() && !ttf.empty())
+                            ldflags += " \"" + ttf.string() + "\" \"" + sdl.string() +
+                                       "\" -Wl,-rpath,\"" + frameworks.string() + "\"";
+                    }
+#endif
                     std::ostringstream clang_link_cmd;
                     clang_link_cmd << clang << " ";
                     for (auto &obj : object_files) {

@@ -1,0 +1,12 @@
+program LinuxFloatMul {
+	section data {
+		float lhs = 2.0
+		float rhs = 3.0
+	}
+
+	section code {
+	start:
+		mul lhs, rhs
+		done
+	}
+}

@@ -22,9 +22,13 @@ target_include_directories(mxx
 )
 target_link_libraries(mxx PUBLIC mxvm)
 include(GNUInstallDirs)
-set_target_properties(mxx PROPERTIES
-    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
-)
+if(APPLE)
+    set_target_properties(mxx PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+else()
+    set_target_properties(mxx PROPERTIES
+        INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
+    )
+endif()
 install(TARGETS mxx
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

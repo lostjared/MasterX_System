@@ -5,10 +5,12 @@ if [[ $(uname -s) != Darwin ]]; then
   echo 'This script requires macOS.' >&2; exit 1
 fi
 install_masterx=false
+install_cli=false
 for option in "$@"; do
   case "$option" in
-    --install) install_masterx=true ;;
-    -h|--help) echo "Usage: ${0##*/} [--install]"; exit 0 ;;
+    --install) install_masterx=true; install_cli=true ;;
+    --install-cli) install_cli=true ;;
+    -h|--help) echo "Usage: ${0##*/} [--install] [--install-cli]"; exit 0 ;;
     *) echo "Unknown option: $option" >&2; exit 2 ;;
   esac
 done
@@ -83,5 +85,8 @@ python3 "$root/bundle-macos.py" "$project_root" "$siblings" "$build" "$sdk"
 if "$install_masterx"; then
   cmake --install "$build/masterx"
   cmake --install "$build/mxvm"
+fi
+if "$install_cli"; then
+  "$root/install-mxvm-cli.sh" "$build/MasterX.app"
 fi
 echo "Created $build/MasterX.app"

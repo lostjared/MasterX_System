@@ -127,6 +127,10 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
     out << ".section __DATA, __data\n";
     for (const auto &[name, variable] : vars) {
         const std::string symbol = getPlatformSymbolName(getMangledName(name));
+        if (object && (variable.type == VarType::VAR_INTEGER || variable.type == VarType::VAR_EXTERN ||
+                       variable.type == VarType::VAR_BYTE || variable.type == VarType::VAR_FLOAT ||
+                       variable.type == VarType::VAR_POINTER || variable.type == VarType::VAR_STRING))
+            out << "\t.globl " << symbol << "\n";
         switch (variable.type) {
         case VarType::VAR_INTEGER:
         case VarType::VAR_EXTERN:

@@ -16,9 +16,13 @@ target_compile_definitions(mxvmc PRIVATE
     MXVM_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}"
 )
 include(GNUInstallDirs)
-set_target_properties(mxvmc PROPERTIES
-    INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
-)
+if(APPLE)
+    set_target_properties(mxvmc PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+else()
+    set_target_properties(mxvmc PROPERTIES
+        INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
+    )
+endif()
 install(TARGETS mxvmc
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
