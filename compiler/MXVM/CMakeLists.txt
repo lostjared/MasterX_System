@@ -30,6 +30,10 @@ endif()
 
 option(WITH_SDL "Build with SDL module support" OFF)
 
+# Define the standard install directories before adding subdirectories.  SDL's
+# Windows runtime install rules use CMAKE_INSTALL_BINDIR during configuration.
+include(GNUInstallDirs)
+
 include(CheckIncludeFileCXX)
 
 check_include_file_cxx("fcntl.h" HAVE_FCNTL_H)
@@ -92,7 +96,19 @@ add_library(mxvm SHARED
 
 target_link_libraries(mxvm PUBLIC scanner)
 if(WIN32 AND NOT MSVC)
-    find_package(dlfcn-win32 REQUIRED)
+    # Keep MinGW builds self-contained.  The repository includes dlfcn-win32;
+    # adding it as a subdirectory also propagates its dlfcn.h include directory
+    # to MXVM through the PUBLIC target link below.
+    set(MXVM_DLFCN_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dlfcn-win32-1.4.2")
+    if(EXISTS "${MXVM_DLFCN_SOURCE_DIR}/CMakeLists.txt")
+        add_subdirectory("${MXVM_DLFCN_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/dlfcn-win32" EXCLUDE_FROM_ALL)
+        target_include_directories(mxvm PUBLIC "${MXVM_DLFCN_SOURCE_DIR}/src")
+        if(NOT TARGET dlfcn-win32::dl)
+            add_library(dlfcn-win32::dl ALIAS dl)
+        endif()
+    else()
+        find_package(dlfcn-win32 REQUIRED)
+    endif()
     target_link_libraries(mxvm PUBLIC dlfcn-win32::dl)
 elseif(NOT WIN32)
     target_link_libraries(mxvm PUBLIC ${CMAKE_DL_LIBS})
@@ -120,8 +136,6 @@ include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
-include(GNUInstallDirs)
-
 # Install the language and VM examples with the compiler so an installation is
 # self-contained and can be used as a project/template directory.  Copy the
 # complete trees because the examples use companion assets such as fonts and

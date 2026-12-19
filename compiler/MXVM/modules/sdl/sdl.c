@@ -8,6 +8,15 @@
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
+#if defined(__GNUC__) && !defined(__clang__)
+/* Existing generated Windows code can reach a native helper with an
+ * 8-byte stack skew.  GCC may emit aligned SSE stores for SDL FRect
+ * temporaries, so realign at this C ABI boundary. */
+#define MXVM_SDL_ALIGN __attribute__((force_align_arg_pointer))
+#else
+#define MXVM_SDL_ALIGN
+#endif
+
 
 static SDL_Event g_event;
 static SDL_Window **g_windows = NULL;
@@ -257,14 +266,14 @@ void draw_line(int64_t renderer_id, int64_t x1, int64_t y1, int64_t x2, int64_t 
     }
 }
 
-void draw_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
+void MXVM_SDL_ALIGN draw_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
         SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
         SDL_RenderRect(g_renderers[renderer_id], &rect);
     }
 }
 
-void fill_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
+void MXVM_SDL_ALIGN fill_rect(int64_t renderer_id, int64_t x, int64_t y, int64_t w, int64_t h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
         SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
         SDL_RenderFillRect(g_renderers[renderer_id], &rect);
@@ -404,7 +413,7 @@ int64_t load_texture_color_key_rgb(int64_t renderer_id, const char *file_path, i
     return g_texture_count++;
 }
 
-void render_texture(int64_t renderer_id, int64_t texture_id, int64_t src_x, int64_t src_y, int64_t src_w, int64_t src_h, int64_t dst_x, int64_t dst_y, int64_t dst_w, int64_t dst_h) {
+void MXVM_SDL_ALIGN render_texture(int64_t renderer_id, int64_t texture_id, int64_t src_x, int64_t src_y, int64_t src_w, int64_t src_h, int64_t dst_x, int64_t dst_y, int64_t dst_w, int64_t dst_h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id] &&
         texture_id >= 0 && texture_id < g_texture_count && g_textures[texture_id]) {
         SDL_Renderer *renderer = g_renderers[renderer_id];
@@ -684,7 +693,7 @@ int64_t load_font(const char *file, int64_t ptsize) {
     return g_font_count++;
 }
 
-void draw_text(int64_t renderer_id, int64_t font_id, const char *text, int64_t x, int64_t y, int64_t r, int64_t g, int64_t b, int64_t a) {
+void MXVM_SDL_ALIGN draw_text(int64_t renderer_id, int64_t font_id, const char *text, int64_t x, int64_t y, int64_t r, int64_t g, int64_t b, int64_t a) {
     if (renderer_id < 0 || renderer_id >= g_renderer_count || !g_renderers[renderer_id])
         return;
     if (font_id < 0 || font_id >= g_font_count || !g_fonts[font_id])

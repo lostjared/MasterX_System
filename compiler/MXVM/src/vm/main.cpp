@@ -115,6 +115,30 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
 void collectAndRegisterAllExterns(std::unique_ptr<mxvm::Program> &program);
 void createMakefile(Args *args);
 
+bool discover_module_paths(Args &args, const std::filesystem::path &executable_path) {
+    std::error_code error;
+    const auto resolved_executable = std::filesystem::weakly_canonical(executable_path, error);
+    if (error)
+        return false;
+
+    const auto install_prefix = resolved_executable.parent_path().parent_path();
+#ifdef MXVM_INSTALL_LIBDIR
+    const auto libraries = install_prefix / MXVM_INSTALL_LIBDIR;
+#else
+    const auto libraries = install_prefix / "lib";
+#endif
+    const auto modules = libraries / "modules";
+    if (!std::filesystem::is_directory(modules))
+        return false;
+
+    args.module_path = libraries.generic_string();
+    const auto includes = install_prefix / "include" / "mxvm" / "modules";
+    // Bundled installations may keep declarations beside the libraries.
+    args.include_path = std::filesystem::is_directory(includes)
+        ? includes.generic_string() : modules.generic_string();
+    return true;
+}
+
 Args proc_args(int argc, char **argv) {
     Args args;
     std::string p = "linux";
@@ -125,14 +149,7 @@ Args proc_args(int argc, char **argv) {
     if (length != 0 && length < executable.size()) {
         executable.resize(length);
         const auto executable_path = std::filesystem::path(executable);
-        const auto install_prefix = executable_path.parent_path().parent_path();
-        const auto installed_modules = install_prefix / MXVM_INSTALL_LIBDIR / "modules";
-        const auto installed_includes = install_prefix / "include" / "mxvm" / "modules";
-        if (std::filesystem::is_directory(installed_modules) &&
-            std::filesystem::is_directory(installed_includes)) {
-            args.module_path = (install_prefix / MXVM_INSTALL_LIBDIR).generic_string();
-            args.include_path = installed_includes.generic_string();
-        } else {
+        if (!discover_module_paths(args, executable_path)) {
             // A build-tree executable lives in <build>/src/vm.  Use the
             // generated module directories so mxvmc is usable before install.
             const auto build_root = executable_path.parent_path().parent_path().parent_path();
@@ -151,16 +168,19 @@ Args proc_args(int argc, char **argv) {
     if (_NSGetExecutablePath(executable.data(), &executable_size) == 0) {
         std::error_code error;
         const auto executable_path = std::filesystem::canonical(executable.data(), error);
-        if (!error) {
-            const auto prefix = executable_path.parent_path().parent_path();
-            const auto libraries = prefix / "lib";
-            const auto includes = prefix / "include/mxvm/modules";
-            if (std::filesystem::is_directory(libraries / "modules")) {
-                args.module_path = libraries.string();
-                // Bundled installations may keep declarations beside the libraries.
-                args.include_path = std::filesystem::is_directory(includes)
-                    ? includes.string() : (libraries / "modules").string();
-            }
+        if (!error)
+            discover_module_paths(args, executable_path);
+    }
+#elif defined(__linux__)
+    std::error_code error;
+    const auto executable_path = std::filesystem::canonical("/proc/self/exe", error);
+    if (!error && !discover_module_paths(args, executable_path)) {
+        // A build-tree executable lives in <build>/src/vm.
+        const auto build_root = executable_path.parent_path().parent_path().parent_path();
+        const auto build_modules = build_root / "modules";
+        if (std::filesystem::is_directory(build_modules)) {
+            args.module_path = build_root.generic_string();
+            args.include_path = build_modules.generic_string();
         }
     }
 #endif
