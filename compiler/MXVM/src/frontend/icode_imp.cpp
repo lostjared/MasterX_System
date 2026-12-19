@@ -31,6 +31,7 @@ namespace pascal {
         "sdl_get_mouse_state", "sdl_get_relative_mouse_state", "sdl_get_keyboard_state", "sdl_is_key_pressed",
         "sdl_get_num_keys", "sdl_set_clipboard_text", "sdl_get_clipboard_text", "sdl_show_cursor",
         "sdl_create_texture", "sdl_destroy_texture", "sdl_load_texture", "sdl_load_texture_color_key", "sdl_load_texture_color_key_rgb", "sdl_render_texture",
+        "sdl_fill_noise_texture",
         "sdl_update_texture", "sdl_lock_texture", "sdl_unlock_texture", "sdl_get_ticks", "sdl_delay",
         "sdl_open_audio", "sdl_close_audio", "sdl_pause_audio", "sdl_load_wav", "sdl_free_wav",
         "sdl_queue_audio", "sdl_get_queued_audio_size", "sdl_clear_queued_audio", "sdl_init_text",
@@ -802,6 +803,13 @@ namespace pascal {
                                          ": sdl_blit_surface requires 4 arguments (src_ptr, dst_ptr, x, y)");
             std::string r = emitCallWithReturn("blit_surface");
             visitor.pushValue(r);
+            freeArgs();
+            return true;
+        } else if (funcName == "sdl_fill_noise_texture") {
+            if (arguments.size() != 1)
+                throw std::runtime_error("Error on line " + std::to_string(lineNum) +
+                                         ": sdl_fill_noise_texture requires 1 argument (texture_id)");
+            visitor.pushValue(emitCallWithReturn("fill_noise_texture"));
             freeArgs();
             return true;
         } else if (funcName == "sdl_create_texture") {

@@ -1,77 +1,83 @@
 program RandomPixels;
 const
-    SDL_WINDOW_SHOWN = 4;
-    SDL_RENDERER_ACCELLERATED = 2;
+    WIDTH = 640;
+    HEIGHT = 480;
+    SDL_PIXELFORMAT_ARGB8888 = 372645892;
+    SDL_TEXTUREACCESS_STREAMING = 1;
     SDL_QUIT = 256;
     SDL_KEYDOWN = 768;
     SDLK_ESCAPE = 27;
 var
-    result: integer;
-    window_id: integer;
-    renderer: integer;
-    event_type_result: integer;
-    running: boolean;
-    color_value_r, color_value_g, color_value_b: integer;    
-    i, z: integer;
+    window_id, renderer, texture_id, event_type: integer;
+    running, failed: boolean;
 begin
-    result := sdl_init();
-    if (result <> 0) then
+    if sdl_init() <> 0 then
     begin
-        writeln('failed to init SDL');
-        halt(0);
-    end
-    else
-        writeln('sdl init passed');
+        writeln('Failed to initialize SDL');
+        halt(1);
+    end;
 
-    window_id := sdl_create_window('Hello SDL', 100, 100, 640, 480, SDL_WINDOW_SHOWN);
-    if (window_id = -1) then
+    window_id := sdl_create_window('Random Pixels', 100, 100, WIDTH, HEIGHT, 0);
+    if window_id = -1 then
     begin
-        writeln('failed to create window');
+        writeln('Failed to create window');
         sdl_quit();
-        halt(0);
-    end
-    else
-        writeln('window created');
+        halt(1);
+    end;
 
-    renderer := sdl_create_renderer(window_id, -1, SDL_RENDERER_ACCELLERATED);
-    if (renderer = -1) then
+    renderer := sdl_create_renderer(window_id, -1, 2);
+    if renderer = -1 then
     begin
-        writeln('failed to create renderer');
+        writeln('Failed to create renderer');
         sdl_destroy_window(window_id);
         sdl_quit();
-        halt(0);
-    end
-    else
-        writeln('renderer created');
+        halt(1);
+    end;
 
+    texture_id := sdl_create_texture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                     SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT);
+    if texture_id = -1 then
+    begin
+        writeln('Failed to create streaming texture');
+        sdl_destroy_renderer(renderer);
+        sdl_destroy_window(window_id);
+        sdl_quit();
+        halt(1);
+    end;
+
+    failed := false;
     running := true;
     while running do
     begin
         while sdl_poll_event() <> 0 do
         begin
-            event_type_result := sdl_get_event_type();
-            if (event_type_result = SDL_QUIT) then
+            event_type := sdl_get_event_type();
+            if event_type = SDL_QUIT then
                 running := false;
-            if (event_type_result = SDL_KEYDOWN) and (sdl_get_key_code() = SDLK_ESCAPE) then
+            if (event_type = SDL_KEYDOWN) and (sdl_get_key_code() = SDLK_ESCAPE) then
                 running := false;
         end;
-        sdl_set_draw_color(renderer, 0, 0, 0, 255);
-        sdl_clear(renderer);
-        for z := 0 to 479 do
+        if running then
         begin
-            for i := 0 to 639 do
+            if sdl_fill_noise_texture(texture_id) = 1 then
             begin
-                color_value_r := rand() mod 255;
-                color_value_g := rand() mod 255;
-                color_value_b := rand() mod 255;
-                sdl_set_draw_color(renderer, color_value_r, color_value_g, color_value_b, 255);
-                sdl_draw_point(renderer, i, z);
+                sdl_render_texture(renderer, texture_id, -1, -1, -1, -1, -1, -1, -1, -1);
+                sdl_present(renderer);
+                sdl_delay(16);
+            end
+            else
+            begin
+                writeln('Failed to fill streaming texture');
+                failed := true;
+                running := false;
             end;
         end;
-        sdl_present(renderer);
-        sdl_delay(1);
     end;
+
+    sdl_destroy_texture(texture_id);
     sdl_destroy_renderer(renderer);
     sdl_destroy_window(window_id);
     sdl_quit();
+    if failed then
+        halt(1);
 end.

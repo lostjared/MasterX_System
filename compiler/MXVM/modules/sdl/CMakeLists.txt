@@ -7,7 +7,7 @@ endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-if(WIN32)
+if(WIN32 OR APPLE)
     find_package(SDL3 CONFIG REQUIRED)
     find_package(SDL3_ttf CONFIG REQUIRED)
     if(TARGET SDL3_ttf::SDL3_ttf)
@@ -19,7 +19,7 @@ if(WIN32)
 else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-    pkg_check_modules(SDL3_TTF REQUIRED IMPORTED_TARGET SDL3_ttf)
+    pkg_search_module(SDL3_TTF REQUIRED IMPORTED_TARGET sdl3-ttf SDL3_ttf)
     set(mxvm_sdl_dependencies PkgConfig::SDL3 PkgConfig::SDL3_TTF)
 endif()
 

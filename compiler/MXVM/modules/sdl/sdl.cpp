@@ -824,6 +824,19 @@ extern "C" void mxvm_sdl_clear_queued_audio(mxvm::Program *program, std::vector<
 }
 
 // Texture functions
+extern "C" void mxvm_sdl_fill_noise_texture(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
+    if (operand.size() != 1)
+        throw mx::Exception("sdl_fill_noise_texture requires 1 argument (texture_id).");
+
+    const auto &arg = operand[0];
+    const int64_t texture_id = program->isVariable(arg.op)
+        ? program->getVariable(arg.op).var_value.int_value : arg.op_value;
+    auto &result = program->vars["%rax"];
+    result.type = mxvm::VarType::VAR_INTEGER;
+    result.var_value.type = mxvm::VarType::VAR_INTEGER;
+    result.var_value.int_value = fill_noise_texture(texture_id);
+}
+
 extern "C" void mxvm_sdl_update_texture(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
     if (operand.size() != 3) {
         throw mx::Exception("sdl_update_texture requires 3 arguments (texture_id, pixels, pitch).");

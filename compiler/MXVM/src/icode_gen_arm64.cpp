@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 
@@ -110,8 +111,12 @@ unsigned stride_shift(const Operand &operand) {
     return 99;
 }
 
+void emit_prologue(std::ostream &out) {
+    out << "\tstp x29, x30, [sp, #-32]!\n\tmov x29, sp\n\tstr x19, [sp, #16]\n";
+}
+
 void emit_epilogue(std::ostream &out) {
-    out << "\tldp x29, x30, [sp], #16\n\tret\n";
+    out << "\tldr x19, [sp, #16]\n\tldp x29, x30, [sp], #32\n\tret\n";
 }
 
 } // namespace
@@ -132,9 +137,13 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         case VarType::VAR_BYTE:
             out << symbol << ": .byte " << variable.var_value.int_value << "\n";
             break;
-        case VarType::VAR_FLOAT:
-            out << symbol << ": .double " << variable.var_value.float_value << "\n";
+        case VarType::VAR_FLOAT: {
+            std::ostringstream value;
+            value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                  << variable.var_value.float_value;
+            out << symbol << ": .double " << value.str() << "\n";
             break;
+        }
         case VarType::VAR_STRING:
             if (variable.var_value.buffer_size == 0)
                 out << symbol << ": .asciz \"" << escapeNewLines(variable.var_value.str_value) << "\"\n";
@@ -158,7 +167,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         out << "\t.extern " << getPlatformSymbolName(ext.module ? ext.name : ext.mod + "_" + ext.name) << "\n";
 
     if (!object) {
-        out << "\t.globl _main\n_main:\n\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n";
+        out << "\t.globl _main\n_main:\n";
+        emit_prologue(out);
     }
 
     bool done_found = false;
@@ -167,12 +177,13 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         for (const auto &[label, info] : labels) {
             if (info.first != static_cast<uint64_t>(pc))
                 continue;
-            if (info.second)
+            if (info.second) {
                 out << "\t.globl " << getPlatformSymbolName(name + "_" + label) << "\n"
-                    << getPlatformSymbolName(name + "_" + label) << ":\n"
-                    << "\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n";
-            else
+                    << getPlatformSymbolName(name + "_" + label) << ":\n";
+                emit_prologue(out);
+            } else {
                 out << "." << label << ":\n";
+            }
         }
 
         switch (instruction.instruction) {
@@ -187,10 +198,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
                     out << "\tscvtf d0, x0\n";
                 }
                 emit_float_store(*this, out, "d0", instruction.op1);
-            } else if (isVariable(instruction.op2.op) && getVariable(instruction.op2.op).type == VarType::VAR_FLOAT) {
+                break;
+            }
+            if (isVariable(instruction.op2.op) && getVariable(instruction.op2.op).type == VarType::VAR_FLOAT) {
                 emit_float_load(*this, out, "d0", instruction.op2);
                 out << "\tfcvtzs x0, d0\n";
-                emit_store(*this, out, "x0", instruction.op1);
             } else if (isVariable(instruction.op2.op) && getVariable(instruction.op2.op).type == VarType::VAR_STRING)
                 emit_load(*this, out, "x0", instruction.op2, true);
             else
@@ -233,32 +245,31 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             break;
         case NOT:
             emit_load(*this, out, "x0", instruction.op1);
-            out << "\tmvn x0, x0\n";
+            out << "\tcmp x0, #0\n\tcset x0, eq\n";
             emit_store(*this, out, "x0", instruction.op1);
             break;
         case PRINT:
         case STRING_PRINT: {
-            emit_load(*this, out, "x0", instruction.op1, true);
             std::vector<Operand> args;
             if (!instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
-            const size_t stack_args = args.size() > 7 ? args.size() - 7 : 0;
-            const size_t stack_bytes = (stack_args * 8 + 15) & ~size_t(15);
+            // Darwin ARM64 passes variadic arguments on the stack.
+            const size_t stack_bytes = (args.size() * 8 + 15) & ~size_t(15);
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
                 out << "\tsub sp, sp, x16\n";
-                for (size_t i = 7; i < args.size(); ++i) {
-                    emit_load(*this, out, "x16", args[i]);
-                    out << "\tstr x16, [sp, #" << ((i - 7) * 8) << "]\n";
+                for (size_t i = 0; i < args.size(); ++i) {
+                    if (isVariable(args[i].op) && getVariable(args[i].op).type == VarType::VAR_FLOAT) {
+                        emit_float_load(*this, out, "d0", args[i]);
+                        out << "\tstr d0, [sp, #" << i * 8 << "]\n";
+                    } else {
+                        emit_load(*this, out, "x17", args[i]);
+                        out << "\tstr x17, [sp, #" << i * 8 << "]\n";
+                    }
                 }
             }
-            for (size_t i = 0; i < args.size() && i < 7; ++i) {
-                if (isVariable(args[i].op) && getVariable(args[i].op).type == VarType::VAR_FLOAT)
-                    emit_float_load(*this, out, "d" + std::to_string(i + 1), args[i]);
-                else
-                    emit_load(*this, out, "x" + std::to_string(i + 1), args[i]);
-            }
+            emit_load(*this, out, "x0", instruction.op1, true);
             out << "\tbl _printf\n";
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
@@ -357,18 +368,31 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             if (!instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
-            const size_t stack_args = args.size() > 8 ? args.size() - 8 : 0;
-            const size_t stack_bytes = (stack_args * 8 + 15) & ~size_t(15);
+            std::vector<Operand> stack_args;
+            size_t integer_register = 0;
+            size_t float_register = 0;
+            for (const Operand &arg : args) {
+                if (isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT) {
+                    if (float_register < 8)
+                        emit_float_load(*this, out, "d" + std::to_string(float_register++), arg);
+                    else
+                        stack_args.push_back(arg);
+                } else if (integer_register < 8) {
+                    emit_load(*this, out, "x" + std::to_string(integer_register++), arg);
+                } else {
+                    stack_args.push_back(arg);
+                }
+            }
+            const size_t stack_bytes = (stack_args.size() * 8 + 15) & ~size_t(15);
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
                 out << "\tsub sp, sp, x16\n";
-                for (size_t i = 8; i < args.size(); ++i) {
-                    emit_load(*this, out, "x16", args[i]);
-                    out << "\tstr x16, [sp, #" << ((i - 8) * 8) << "]\n";
+                for (size_t i = 0; i < stack_args.size(); ++i) {
+                    // Store the raw 64-bit value, including doubles, in its stack slot.
+                    emit_load(*this, out, "x17", stack_args[i]);
+                    out << "\tstr x17, [sp, #" << i * 8 << "]\n";
                 }
             }
-            for (size_t i = 0; i < args.size() && i < 8; ++i)
-                emit_load(*this, out, "x" + std::to_string(i), args[i]);
             out << "\tbl " << getPlatformSymbolName(instruction.op1.op) << "\n";
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
@@ -410,9 +434,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         case RETURN:
             if (!isVariable(instruction.op1.op)) throw mx::Exception("ARM64: return value must be a variable");
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT)
-                emit_float_load(*this, out, "d0", instruction.op1);
+                emit_float_store(*this, out, "d0", instruction.op1);
+            else if (getVariable(instruction.op1.op).type == VarType::VAR_BYTE)
+                emit_store(*this, out, "w0", instruction.op1);
             else
-                emit_load(*this, out, "x0", instruction.op1);
+                emit_store(*this, out, "x0", instruction.op1);
             break;
         case RET:
             if (isVariable("rax")) {

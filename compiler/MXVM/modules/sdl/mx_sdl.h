@@ -295,6 +295,9 @@ void clear_queued_audio(void);
 /** @name Texture pixel access */
 /** @{ */
 
+/** Fill a streaming ARGB8888 texture with opaque RGB noise. Returns 1 on success. */
+int64_t fill_noise_texture(int64_t texture_id);
+
 /** @brief Update a texture with new pixel data */
 int64_t update_texture(int64_t texture_id, const void *pixels, int64_t pitch);
 

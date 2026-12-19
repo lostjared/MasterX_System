@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "mx_sdl.h"
+#include <stdlib.h>
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
@@ -431,6 +432,29 @@ void render_texture(int64_t renderer_id, int64_t texture_id, int64_t src_x, int6
 
         SDL_RenderTexture(renderer, texture, psrc, pdst);
     }
+}
+
+int64_t fill_noise_texture(int64_t texture_id) {
+    if (texture_id < 0 || texture_id >= g_texture_count || !g_textures[texture_id])
+        return 0;
+
+    SDL_Texture *texture = g_textures[texture_id];
+    if (texture->format != SDL_PIXELFORMAT_ARGB8888)
+        return 0;
+
+    void *pixels;
+    int pitch;
+    if (!SDL_LockTexture(texture, NULL, &pixels, &pitch))
+        return 0;
+
+    for (int y = 0; y < texture->h; ++y) {
+        Uint32 *row = (Uint32 *)((Uint8 *)pixels + (size_t)y * pitch);
+        for (int x = 0; x < texture->w; ++x)
+            row[x] = 0xff000000u | (SDL_rand_bits() & 0x00ffffffu);
+    }
+
+    SDL_UnlockTexture(texture);
+    return 1;
 }
 
 int64_t update_texture(int64_t texture_id, const void *pixels, int64_t pitch) {
