@@ -76,7 +76,7 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
 struct Args {
     std::string source_file;
     std::string output_file;
-#ifdef _WIN32
+#ifdef MXVM_MODULE_PATH
     std::string module_path = MXVM_MODULE_PATH;
     std::string include_path = MXVM_MODULE_INCLUDE_PATH;
 #else
