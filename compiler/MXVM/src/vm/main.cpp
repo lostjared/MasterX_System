@@ -155,10 +155,11 @@ Args proc_args(int argc, char **argv) {
             const auto prefix = executable_path.parent_path().parent_path();
             const auto libraries = prefix / "lib";
             const auto includes = prefix / "include/mxvm/modules";
-            if (std::filesystem::is_directory(libraries / "modules") &&
-                std::filesystem::is_directory(includes)) {
+            if (std::filesystem::is_directory(libraries / "modules")) {
                 args.module_path = libraries.string();
-                args.include_path = includes.string();
+                // Bundled installations may keep declarations beside the libraries.
+                args.include_path = std::filesystem::is_directory(includes)
+                    ? includes.string() : (libraries / "modules").string();
             }
         }
     }

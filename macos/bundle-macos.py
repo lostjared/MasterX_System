@@ -60,6 +60,11 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     for tool in ("mxvmc", "mxx", "mxvm-html"):
         add(vm_install / "bin" / tool, vm_bundle / "bin" / tool)
     copy_tree(vm_install / "include/mxvm", vm_bundle / "include/mxvm")
+    # Include module declarations even when the install keeps them under lib/modules.
+    for declaration in (vm_install / "lib/modules").rglob("*.mxvm"):
+        destination = vm_bundle / "include/mxvm/modules" / declaration.relative_to(vm_install / "lib/modules")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(declaration, destination)
     for module_file in (vm_install / "lib/modules").rglob("*"):
         if not module_file.is_file():
             continue
