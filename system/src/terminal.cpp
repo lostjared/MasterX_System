@@ -844,6 +844,14 @@ bool Terminal::pointToCell(int px, int py, int &row, int &col) const {
     absRow = 0;
   if (absRow >= total)
     absRow = total - 1;
+  const auto line = selectableLineText(absRow, maxWidth);
+  if (line.empty()) {
+    row = absRow;
+    col = 0;
+    return true;
+  }
+  if (absCol > static_cast<int>(line.size()))
+    absCol = static_cast<int>(line.size());
   row = absRow;
   col = absCol;
   return true;
@@ -1026,7 +1034,7 @@ std::string Terminal::getSelectedText() const {
     std::string line = selectableLineText(r, maxWidth);
     int len = static_cast<int>(line.size());
     int startC = (r == r0) ? c0 : 0;
-    int endC = (r == r1) ? c1 : len;
+    int endC = (r == r1) ? c1 + 1 : len;
     if (startC < 0)
       startC = 0;
     if (endC > len)
@@ -1162,14 +1170,18 @@ void Terminal::drawSelection(mxApp &app, const SDL_Rect &viewport,
       break;
     std::string line = selectableLineText(r, maxWidth);
     int lineLen = static_cast<int>(line.size());
+    if (lineLen == 0)
+      continue;
     int startC = (r == r0) ? c0 : 0;
-    int endC = (r == r1) ? c1 : lineLen;
+    int endC = (r == r1) ? c1 + 1 : lineLen;
     if (startC < 0)
       startC = 0;
+    if (startC > lineLen)
+      startC = lineLen;
+    if (endC > lineLen)
+      endC = lineLen;
     if (endC < startC)
       endC = startC;
-    if (r != r1 && endC == startC)
-      endC = startC + 1; // visual hint for empty lines mid-selection
     int x = viewport.x + startC * cellW;
     int w = (endC - startC) * cellW;
     if (w < 1)
