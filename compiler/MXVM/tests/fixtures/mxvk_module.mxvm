@@ -1,0 +1,8 @@
+program MXVKModule {
+    section module { mxvk }
+    section code {
+    start:
+        invoke mxvk_headless
+        done
+    }
+}

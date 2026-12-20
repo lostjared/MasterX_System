@@ -87,6 +87,20 @@ use the PowerShell script when working from PowerShell.
 Generic C compilation defaults to `gcc -O3`. Use `--toolchain PREFIX` for
 `PREFIX-gcc -O3` or `--vc` for `cl /O2 /MD`.
 
+### MXVK compatibility module
+
+MXVM includes an `mxvk` module with the same `mxvk_*` ABI exported by the
+MXParser/ls-C MXVK module. Add `mxvk` to a program's module section:
+
+```mxvm
+section module { mxvk }
+```
+
+The MXVM wrapper forwards calls to the existing ls-C library at runtime. Set
+`MXVM_MXVK_LIBRARY` to its full library path when it is not on the system
+library path (for example, `C:\path\to\ls-mxvk.dll` on Windows or
+`/path/to/libls-mxvk.so` on Linux).
+
 ---
 
 ## MXVM Bytecode Language

@@ -141,6 +141,7 @@ target_include_directories(mxvm PUBLIC
 add_subdirectory(modules/io)
 add_subdirectory(modules/std)
 add_subdirectory(modules/string)
+add_subdirectory(modules/mxvk)
 add_compile_definitions()
 add_subdirectory(src/vm)
 add_subdirectory(src/html_gen)
