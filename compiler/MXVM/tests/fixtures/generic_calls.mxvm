@@ -1,0 +1,34 @@
+program GenericCalls {
+    section data {
+        int remaining = 20000000
+        int state = 7
+        string fmt = "%lld\n"
+    }
+    section code {
+    loop:
+        call pair
+        call pair
+        sub remaining, 1
+        cmp remaining, 0
+        jne loop
+        print fmt, state
+        cmp state, 37105
+        jne failed
+        done
+    failed:
+        exit 1
+    pair:
+        call step
+        call step
+        ret
+    step:
+        mul state, 17
+        add state, 31
+        and state, 65535
+        cmp state, 32768
+        jl low
+        xor state, 12345
+    low:
+        ret
+    }
+}

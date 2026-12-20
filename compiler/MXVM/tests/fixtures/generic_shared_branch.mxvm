@@ -1,0 +1,25 @@
+program SharedBranch {
+    section data {
+        int value = 0
+    }
+    section code {
+        call first
+        jne failed
+        call second
+        cmp value, 2
+        jne failed
+        done
+    first:
+        cmp value, 0
+        je shared
+        ret
+    second:
+        cmp value, 1
+        jne failed
+    shared:
+        add value, 1
+        ret
+    failed:
+        exit 1
+    }
+}
