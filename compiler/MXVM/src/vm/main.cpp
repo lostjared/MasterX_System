@@ -436,6 +436,10 @@ int process_arguments(Args *args) {
                     }
                     std::ostringstream cc_cmd;
                     cc_cmd << compiler << " ";
+                    if (args->vc)
+                        cc_cmd << "/O2 ";
+                    else if (!args->toolchain.empty())
+                        cc_cmd << "-O3 ";
                     for (const auto &f : mxvm::Program::base->filenames)
                         cc_cmd << '"' << f << '"' << ' ';
                     std::set<std::string> arch;

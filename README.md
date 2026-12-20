@@ -164,6 +164,14 @@ cmake --install build/mxvm-msvc --config Release
 MXVM installs `mxvmc.exe`, `mxx.exe`, and `mxvm-html.exe` under `$installRoot\bin`.
 The VM finds its modules in the adjacent install tree. Import `sdl`
 from MXVM bytecode with `section module { sdl }`.
+
+The MXVM Windows install also includes `setup-msvc-x64.bat` and
+`setup-msvc-x64.ps1` in `$installRoot\bin`. From Command Prompt, run
+`call "$installRoot\bin\setup-msvc-x64.bat"`. From PowerShell, run
+`Set-ExecutionPolicy -Scope Process Bypass` if needed, then dot-source
+`. "$installRoot\bin\setup-msvc-x64.ps1"` so `cl.exe` is available in the
+current session. The batch file cannot modify its parent PowerShell process.
+
 MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
 In mXTerm, run `sh where mxvmc` to check which executable it finds.
 

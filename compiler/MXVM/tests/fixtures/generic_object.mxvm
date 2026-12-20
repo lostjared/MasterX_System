@@ -1,0 +1,13 @@
+object Helper {
+    section code {
+        function ping:
+        ret
+    }
+}
+
+program GenericObject {
+    section code {
+        call Helper.ping
+        done
+    }
+}

@@ -38,6 +38,37 @@ cmake .. && make -j$(nproc)
 Requires: C++20 compiler, CMake >= 3.10.
 Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
 
+Release builds use MSVC `/O2` or GCC/Clang `-O3`. Unix GCC/Clang builds
+additionally use link-time optimization through CMake IPO; Windows MinGW
+keeps IPO disabled because it conflicts with MXVM's export-all-symbols DLL
+linking. Debug builds retain normal debug settings.
+
+### Loading the MSVC tools on Windows
+
+MSVC builds install two helper scripts beside `mxvmc.exe`, normally under
+`C:\acmx\masterx\bin`:
+
+From **Command Prompt**, call the batch file so its environment remains in the
+current command shell:
+
+```bat
+call C:\acmx\masterx\bin\setup-msvc-x64.bat
+mxvmc program.mxvm --action compile --target generic --vc
+```
+
+From **PowerShell**, dot-source the PowerShell script. If script execution is
+blocked, the first command enables scripts only for the current PowerShell
+process:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+. C:\acmx\masterx\bin\setup-msvc-x64.ps1
+mxvmc program.mxvm --action compile --target generic --vc
+```
+
+The batch file cannot change the environment of its parent PowerShell process;
+use the PowerShell script when working from PowerShell.
+
 ## Running
 
 > **Note:** The `.mxvm` extension is optional — if you omit it, `mxvmc` will append `.mxvm` automatically (e.g. `mxvmc program` is equivalent to `mxvmc program.mxvm`).
@@ -52,6 +83,9 @@ Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
 | **Compile portable C with MSVC** | `mxvmc program.mxvm --action compile --target generic --vc` |
 | **Compile portable C with a toolchain** | `mxvmc program.mxvm --action compile --target generic --toolchain x86_64-w64-mingw32` |
 | **Compile -> Executable** | `mxvmc program.mxvm --path /usr/local/lib --action compile` |
+
+Generic C compilation adds `/O2` for `--vc` and `-O3` when a `--toolchain`
+prefix is supplied.
 
 ---
 

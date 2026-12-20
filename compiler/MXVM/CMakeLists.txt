@@ -19,9 +19,21 @@ if(MSVC)
     set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
     # Native module entry points have C linkage and can throw C++ exceptions.
     string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    # /O2 is MSVC's maximum supported speed-optimization preset.  Do not add
+    # /GL here: this project links mixed C/C++ module objects and some MSVC
+    # toolchain versions reject those objects during DLL linking with /GL.
+    set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /O2")
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /O2")
 else()
     if(CMAKE_BUILD_TYPE STREQUAL "Release")
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3")
+        # GCC/Clang use their highest standard optimization level.  IPO is
+        # enabled on Unix; MinGW's export-all-symbols DLL linking is not
+        # compatible with LTO-generated symbol types.
+        if(NOT WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        endif()
+        set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3")
+        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3")
     else()
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g")
     endif()
@@ -149,6 +161,11 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
     include(InstallRequiredSystemLibraries)
+    install(FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/scripts/setup-msvc-x64.bat
+        ${CMAKE_CURRENT_SOURCE_DIR}/scripts/setup-msvc-x64.ps1
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
 endif()
 if(MINGW)
     # CMake cannot reliably scan MinGW PE dependencies when the install is
