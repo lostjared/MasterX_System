@@ -318,6 +318,7 @@ namespace mxvm {
                                            const std::string &name,
                                            std::vector<Operand> &args) {
         xmm_offset = 0;
+        const bool is_printf = name == "printf";
         const size_t stack_args = (args.size() > 4) ? (args.size() - 4) : 0;
         const size_t spill_bytes = stack_args * 8;
         size_t frame = x64_reserve_call_area(out, spill_bytes);
@@ -333,6 +334,12 @@ namespace mxvm {
                 if (t == VarType::VAR_FLOAT) {
                     std::string xr = "%xmm" + std::to_string(i);
                     x64_generateLoadVar(out, VarType::VAR_FLOAT, xr, args[i]);
+                    // Windows x64 variadic calls pass floating-point values
+                    // in both the XMM register and the corresponding integer
+                    // register.  printf relies on the duplicated value when
+                    // decoding its varargs list.
+                    if (is_printf)
+                        out << "\tmovq " << xr << ", " << GPR[i] << "\n";
                 } else {
                     x64_generateLoadVar(out, VarType::VAR_INTEGER, GPR[i], args[i]);
                 }
