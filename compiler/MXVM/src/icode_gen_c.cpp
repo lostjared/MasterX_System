@@ -104,6 +104,9 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"poll_event", {"sdl", "int64_t", "void", "i"}},
     {"get_event_type", {"sdl", "int64_t", "void", "i"}},
     {"get_key_code", {"sdl", "int64_t", "void", "i"}},
+    {"get_mouse_button", {"sdl", "int64_t", "void", "i"}},
+    {"get_mouse_x", {"sdl", "int64_t", "void", "i"}},
+    {"get_mouse_y", {"sdl", "int64_t", "void", "i"}},
     {"is_key_pressed", {"sdl", "int64_t", "int64_t", "i"}},
     {"mxvk_open_window", {"mxvk", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t", "i"}},
     {"mxvk_close", {"mxvk", "void", "void", nullptr}},
@@ -610,7 +613,7 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
                 return_slot = native->second->return_slot;
             else if (c_math_functions.contains(function))
                 return_slot = "f";
-            else if (function == "rand" || function == "strlen")
+            else if (function == "rand" || function == "strlen" || function == "snprintf")
                 return_slot = "i";
             else if (function == "strncpy" || function == "strncat")
                 return_slot = "p";

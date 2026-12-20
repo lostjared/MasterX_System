@@ -1013,7 +1013,7 @@ object UI {
         export int fnt = -1
         export string font_name = "img/font.ttf"
         export string score_buf, 1024
-        export string score_fmt = "Score: %d"
+        export string score_fmt = "Score: %jd"
         export int score_x = 200
         export int score_y = 55
         export string error_message = "Could not load font.\n"
