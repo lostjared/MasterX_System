@@ -12,6 +12,7 @@
 #include <iostream>
 #include <memory>
 #include <mxvm/mxvm.hpp>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -119,6 +120,48 @@ int action_interpret(bool only_test, std::string_view include_path, std::string_
 int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program> &program, Args *args);
 void collectAndRegisterAllExterns(std::unique_ptr<mxvm::Program> &program);
 void createMakefile(Args *args);
+
+static std::filesystem::path module_directory(const Args &args, const std::string &module) {
+    return std::filesystem::path(args.module_path) / "modules" / module;
+}
+
+static std::optional<std::filesystem::path> find_module_archive(const Args &args,
+                                                                 const std::string &module,
+                                                                 bool msvc) {
+    const auto directory = module_directory(args, module);
+    const auto name = msvc ? "mxvm_" + module + "_static.lib"
+                           : "libmxvm_" + module + "_static.a";
+    const auto candidate = directory / name;
+    if (std::filesystem::is_regular_file(candidate))
+        return candidate;
+    return std::nullopt;
+}
+
+static void append_module_link_flags(std::ostringstream &command, const Args &args,
+                                     const std::set<std::string> &modules, bool msvc,
+                                     bool include_sdl_dependencies) {
+    for (const auto &module : modules) {
+        const auto archive = find_module_archive(args, module, msvc);
+        if (!archive) {
+            throw std::runtime_error("could not find static archive for module '" + module + "' under " + module_directory(args, module).string());
+        }
+        command << '"' << archive->string() << "\" ";
+    }
+    if (include_sdl_dependencies && modules.contains("sdl")) {
+        const auto directory = module_directory(args, "sdl");
+        if (msvc) {
+            for (const auto &name : {"SDL3.lib", "SDL3_ttf.lib"}) {
+                const auto library = directory / name;
+                if (std::filesystem::is_regular_file(library))
+                    command << '"' << library.string() << "\" ";
+            }
+        } else {
+            command << "-L\"" << directory.string() << "\" -lSDL3 -lSDL3_ttf ";
+        }
+    }
+    if (!msvc && args.platform == mxvm::Platform::LINUX && modules.contains("mxvk"))
+        command << "-ldl ";
+}
 
 bool discover_module_paths(Args &args, const std::filesystem::path &executable_path) {
     std::error_code error;
@@ -427,9 +470,15 @@ int process_arguments(Args *args) {
                     // --vc is explicit and always uses cl.exe. Otherwise an
                     // explicitly supplied toolchain takes precedence, with
                     // plain gcc as the default compiler.
-                    std::string compiler = args->vc
-                        ? "cl"
-                        : (args->toolchain.empty() ? "gcc" : args->toolchain + "-gcc");
+                    std::string compiler;
+                    if (args->vc)
+                        compiler = "cl";
+                    else if (!args->toolchain.empty())
+                        compiler = args->toolchain + "-gcc";
+                    else if (args->platform == mxvm::Platform::DARWIN)
+                        compiler = "clang";
+                    else
+                        compiler = "gcc";
                     std::ostringstream cc_cmd;
                     cc_cmd << compiler << " ";
                     if (args->vc)
@@ -443,18 +492,7 @@ int process_arguments(Args *args) {
                         if (m.module && m.mod != "main" && m.name != "strlen")
                             arch.insert(m.mod);
                     }
-                    for (const auto &m : arch)
-                    {
-                        cc_cmd << '"' << args->module_path << "/modules/" << m;
-                        if (args->vc)
-                            cc_cmd << "/mxvm_" << m << "_static.lib\" ";
-                        else
-                            cc_cmd << "/libmxvm_" << m << "_static.a\" ";
-                    }
-                    if (args->vc && arch.contains("sdl")) {
-                        cc_cmd << '"' << args->module_path << "/modules/sdl/SDL3.lib\" ";
-                        cc_cmd << '"' << args->module_path << "/modules/sdl/SDL3_ttf.lib\" ";
-                    }
+                    append_module_link_flags(cc_cmd, *args, arch, args->vc, true);
                     if (args->vc)
                         cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";
                     else
@@ -497,7 +535,9 @@ int process_arguments(Args *args) {
                         object_files.push_back(obj_file);
                     }
 
-                    std::string linker = args->toolchain.empty() ? "cc" : args->toolchain + "-gcc";
+                    std::string linker = args->toolchain.empty()
+                        ? (args->platform == mxvm::Platform::WINX64 ? "gcc" : "cc")
+                        : args->toolchain + "-gcc";
                     const char *cc_env = getenv("CC");
                     if (cc_env != nullptr) {
                         linker = cc_env;
@@ -517,15 +557,7 @@ int process_arguments(Args *args) {
                         }
                     }
 
-                    for (auto &m : arch) {
-                        modules_archives << '"' << args->module_path << "/modules/" << m;
-#ifdef _MSC_VER
-                        modules_archives << "/mxvm_" << m << "_static.lib";
-#else
-                        modules_archives << "/libmxvm_" << m << "_static.a";
-#endif
-                        modules_archives << "\" ";
-                    }
+                    append_module_link_flags(modules_archives, *args, arch, false, true);
 
                     std::ostringstream cc_cmd;
                     cc_cmd << linker << " ";
@@ -537,6 +569,8 @@ int process_arguments(Args *args) {
                     cc_cmd << modules_archives.str() << " "
                            << ldflags << " "
                            << "-o " << mxvm::Program::base->root_name;
+                    if (args->platform == mxvm::Platform::WINX64)
+                        cc_cmd << ".exe";
 
                     std::cout << cc_cmd.str() << "\n";
                     int cc_result = system(cc_cmd.str().c_str());
@@ -598,9 +632,7 @@ int process_arguments(Args *args) {
                             arch.insert(m.mod);
                         }
                     }
-                    for (auto &m : arch) {
-                        modules_archives << args->module_path << "/modules/" << m << "/libmxvm_" << m << "_static.a ";
-                    }
+                    append_module_link_flags(modules_archives, *args, arch, false, true);
 #ifdef __APPLE__
                     if (arch.count("sdl") && (!ldf || !*ldf)) {
                         const auto frameworks = std::filesystem::weakly_canonical(args->module_path)
