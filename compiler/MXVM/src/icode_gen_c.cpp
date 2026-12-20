@@ -76,6 +76,7 @@ struct NativeSignature {
 // Signatures of the native helpers used by the SDL rendering and input path.
 const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"seed_random", {"io", "int64_t", "void", "i"}},
+    {"rand_number", {"io", "int64_t", "int64_t", "i"}},
     {"inttostr", {"string", "char *", "int64_t", "p"}},
     {"init", {"sdl", "int64_t", "void", "i"}},
     {"quit", {"sdl", "void", "void", nullptr}},
@@ -196,6 +197,28 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
     };
     std::unordered_set<std::string> declared_functions;
     std::unordered_map<std::string, const NativeSignature *> native_calls;
+
+    // Object files are generated independently.  Their `external` lists do
+    // not necessarily contain module imports declared by the root program,
+    // even though the object can still contain INVOKE instructions for them.
+    // Discover known native helpers from the instructions as well so every
+    // translation unit gets the same direct call and prototype.
+    for (const auto &instruction : inc) {
+        if (instruction.instruction != INVOKE)
+            continue;
+        const auto signature = native_signatures.find(instruction.op1.op);
+        if (signature != native_signatures.end())
+            native_calls.emplace(instruction.op1.op, &signature->second);
+    }
+
+    const auto declare_native = [&](const std::string &function,
+                                    const NativeSignature *signature) {
+        if (!declared_functions.insert(function).second)
+            return;
+        out << "extern " << signature->result << " " << function
+            << "(" << signature->parameters << ");\n";
+    };
+
     for (const auto &external_function : external) {
         if (!external_function.module)
             continue;
@@ -205,18 +228,18 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
               (function == "set_program_args" || function == "free_program_args")))
             continue;
         const auto &symbol = function;
-        if (!declared_functions.insert(symbol).second)
-            continue;
         const auto signature = native_signatures.find(function);
         if (signature != native_signatures.end() &&
             external_function.mod == signature->second.module) {
             const auto &native = signature->second;
             native_calls.emplace(function, &native);
-            out << "extern " << native.result << " " << symbol << "(" << native.parameters << ");\n";
-        } else {
+            declare_native(symbol, &native);
+        } else if (!native_calls.contains(function) && declared_functions.insert(symbol).second) {
             out << "extern void " << symbol << "(void);\n";
         }
     }
+    for (const auto &[function, signature] : native_calls)
+        declare_native(function, signature);
     if (uses_std_module) {
         out << "extern void set_program_args(int, const char **);\n";
         out << "extern void free_program_args(void);\n";

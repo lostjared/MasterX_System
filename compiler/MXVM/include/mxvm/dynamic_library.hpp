@@ -3,7 +3,7 @@
 
 #include <string>
 
-#ifdef _MSC_VER
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -15,7 +15,7 @@
 
 namespace mxvm::dynamic_library {
 
-#ifdef _MSC_VER
+#ifdef _WIN32
     inline void *open(const char *path) {
         if (path != nullptr)
             return LoadLibraryA(path);

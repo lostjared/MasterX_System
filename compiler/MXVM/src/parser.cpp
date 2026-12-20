@@ -1592,13 +1592,16 @@ namespace mxvm {
 
         std::string module_path_so = module_path + "modules/" + src + "/" + module_name + shared_ext;
 #ifdef _WIN32
-        // Prefer the native Windows name when both variants are installed.
-        // Unix-style lib-prefixed DLLs can be stale leftovers from older
-        // MinGW installs and may not match the current MXVM ABI.
+        // MSVC targets use the unprefixed DLL name.  MinGW/UCRT follows the
+        // GNU target naming convention and must load the lib-prefixed DLL.
+        // Selecting by compiler prevents an old MSVC DLL from being mixed
+        // with the MinGW C++ runtime (which can corrupt std::unordered_map at
+        // the first module call).
+#ifdef _MSC_VER
         std::string windows_module = module_path + "modules/" + src + "/mxvm_" + src + shared_ext;
-        if (std::filesystem::exists(windows_module)) {
+        if (std::filesystem::exists(windows_module))
             module_path_so = windows_module;
-        }
+#endif
 #endif
         std::string msys2prefix;
 #ifdef _WIN32

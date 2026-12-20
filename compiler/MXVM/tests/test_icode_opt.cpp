@@ -1,6 +1,7 @@
 #include "mxvm/icode.hpp"
 
 #include <iostream>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -99,6 +100,35 @@ namespace {
                check(contains(output, "\tcall _helper"), "Darwin call target was renamed");
     }
 
+    bool test_generic_native_prototype() {
+        mxvm::Program program;
+        mxvm::Instruction invoke{};
+        invoke.instruction = INVOKE;
+        invoke.op1.op = "render_texture";
+        invoke.vop.resize(10);
+        for (auto &operand : invoke.vop) {
+            operand.op = "-1";
+            operand.type = mxvm::OperandType::OP_CONSTANT;
+        }
+        program.add_instruction(invoke);
+
+        const std::string prototype = "extern void render_texture(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t);";
+        const auto verify = [&]() {
+            std::ostringstream generated;
+            program.generic_generateCode(true, generated);
+            const auto source = generated.str();
+            const auto declaration = source.find(prototype);
+            const auto call = source.find("render_texture(-1, -1");
+            return check(declaration != std::string::npos && declaration < call &&
+                         call != std::string::npos && declaration == source.rfind(prototype),
+                         "generated SDL call needs exactly one complete C prototype before use");
+        };
+
+        const bool inherited = verify();
+        program.add_extern("sdl", "render_texture", true);
+        return verify() && inherited;
+    }
+
 }
 
 int main() {
@@ -110,6 +140,7 @@ int main() {
     passed = test_redundant_register_move_and_store(program) && passed;
     passed = test_windows_stack_adjustment_cleanup(program) && passed;
     passed = test_darwin_prefixed_symbols(program) && passed;
+    passed = test_generic_native_prototype() && passed;
     if (passed)
         std::cout << "MXVM optimizer regression tests passed\n";
     return passed ? 0 : 1;
