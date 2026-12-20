@@ -30,10 +30,6 @@ static void result_int(Program *p, int64_t value) {
 static void result_real(Program *p, double value) {
     auto &r = p->vars["%rax"]; r.type = r.var_value.type = mxvm::VarType::VAR_FLOAT; r.var_value.float_value = value;
 }
-static void result_ptr(Program *p, void *value) {
-    auto &r = p->vars["%rax"]; r.type = r.var_value.type = mxvm::VarType::VAR_POINTER; r.var_value.ptr_value = value;
-}
-
 extern "C" void mxvm_mxvk_mxvk_open_window(Program *p, std::vector<Operand> &a) { result_int(p, mxvk_open_window(text(p,a[0]), integer(p,a[1]), integer(p,a[2]), integer(p,a[3]), integer(p,a[4]))); }
 extern "C" void mxvm_mxvk_mxvk_close(Program *, std::vector<Operand> &) { mxvk_close(); }
 extern "C" void mxvm_mxvk_mxvk_running(Program *p, std::vector<Operand> &) { result_int(p, mxvk_running()); }

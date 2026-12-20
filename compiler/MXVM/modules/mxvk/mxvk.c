@@ -21,6 +21,12 @@ static void *mxvk_symbol(const char *name) {
 }
 #else
 #include <dlfcn.h>
+#include <limits.h>
+#ifdef __linux__
+#include <unistd.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 static void *mxvk_library;
 static void *mxvk_symbol(const char *name) {
     return dlsym(mxvk_library, name);
@@ -58,9 +64,50 @@ static int mxvk_load(void) {
         }
     }
 #else
-    const char *names[] = {requested, "libls-mxvk.so", "libmxvk.so", "libls-mxvk.dylib", NULL};
+    const char *names[] = {requested, "libls-mxvk.so", "ls-mxvk.so", "libmxvk.so", "libls-mxvk.dylib", NULL};
     for (size_t i = 0; names[i] && !mxvk_library; ++i)
         mxvk_library = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+    if (!mxvk_library) {
+        char executable[PATH_MAX];
+        size_t length = 0;
+#ifdef __linux__
+        const ssize_t read_length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
+        if (read_length > 0) {
+            executable[read_length] = '\0';
+            length = (size_t)read_length;
+        }
+#elif defined(__APPLE__)
+        uint32_t size = sizeof(executable);
+        if (_NSGetExecutablePath(executable, &size) == 0)
+            length = strlen(executable);
+#endif
+        if (length > 0) {
+            char *separator = strrchr(executable, '/');
+            if (separator)
+                *separator = '\0';
+            for (int level = 0; level < 6 && !mxvk_library; ++level) {
+                char candidate[PATH_MAX];
+                const char *suffixes[] = {
+                    "/libls-mxvk.so", "/ls-mxvk.so", "/lib/libls-mxvk.so",
+                    "/lib/modules/mxvk/libls-mxvk.so", "/modules/ls-mxvk.so",
+                    "/libls-mxvk.dylib", "/lib/libls-mxvk.dylib", NULL
+                };
+                for (size_t i = 0; suffixes[i] && !mxvk_library; ++i) {
+                    const size_t base_length = strlen(executable);
+                    const size_t suffix_length = strlen(suffixes[i]);
+                    if (base_length + suffix_length < sizeof(candidate)) {
+                        memcpy(candidate, executable, base_length);
+                        memcpy(candidate + base_length, suffixes[i], suffix_length + 1);
+                        mxvk_library = dlopen(candidate, RTLD_NOW | RTLD_LOCAL);
+                    }
+                }
+                separator = strrchr(executable, '/');
+                if (!separator)
+                    break;
+                *separator = '\0';
+            }
+        }
+    }
 #endif
     return mxvk_library != NULL;
 }

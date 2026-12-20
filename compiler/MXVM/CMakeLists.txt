@@ -49,7 +49,9 @@ find_file(MXVK_RUNTIME_LIBRARY
     NAMES ls-mxvk.dll libls-mxvk.so libls-mxvk.dylib
     PATHS
         "${CMAKE_INSTALL_PREFIX}/bin"
+        "${CMAKE_INSTALL_PREFIX}/lib"
         "${CMAKE_INSTALL_PREFIX}/modules"
+        "${CMAKE_INSTALL_PREFIX}/lib/modules/mxvk"
         "$ENV{MXVK_ROOT}/bin"
         "$ENV{MXVK_ROOT}/lib"
         "C:/acmx/MasterX/bin"
