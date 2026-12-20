@@ -87,6 +87,13 @@ use the PowerShell script when working from PowerShell.
 Generic C compilation defaults to `gcc -O3`. Use `--toolchain PREFIX` for
 `PREFIX-gcc -O3` or `--vc` for `cl /O2 /MD`.
 
+MXVK support is optional. CMake enables `WITH_MXVK` automatically when an
+`ls-mxvk` runtime is found; otherwise it is disabled. Override detection with
+`-DWITH_MXVK=ON` or `-DWITH_MXVK=OFF`.
+
+When MXVK is enabled, Linux and macOS installs include the Darkside Pascal
+demo assets under `examples/mxvk/data`.
+
 ### MXVK compatibility module
 
 MXVM includes an `mxvk` module with the same `mxvk_*` ABI exported by the

@@ -42,6 +42,32 @@ endif()
 
 option(WITH_SDL "Build with SDL module support" OFF)
 
+# MXVK is a runtime-compatible optional module.  Enable it automatically when
+# an installed ls-C/MXVK runtime is discoverable, while allowing projects to
+# force either behavior with -DWITH_MXVK=ON/OFF.
+find_file(MXVK_RUNTIME_LIBRARY
+    NAMES ls-mxvk.dll libls-mxvk.so libls-mxvk.dylib
+    PATHS
+        "${CMAKE_INSTALL_PREFIX}/bin"
+        "${CMAKE_INSTALL_PREFIX}/modules"
+        "$ENV{MXVK_ROOT}/bin"
+        "$ENV{MXVK_ROOT}/lib"
+        "C:/acmx/MasterX/bin"
+        "C:/acmx/MasterX/modules"
+        "/usr/local/lib"
+        "/usr/lib"
+)
+set(MXVM_MXVK_DEFAULT OFF)
+if(MXVK_RUNTIME_LIBRARY)
+    set(MXVM_MXVK_DEFAULT ON)
+endif()
+option(WITH_MXVK "Build the MXVK compatibility module" ${MXVM_MXVK_DEFAULT})
+if(WITH_MXVK AND NOT MXVK_RUNTIME_LIBRARY)
+    message(STATUS "MXVK compatibility module enabled; runtime DLL will be resolved at launch")
+elseif(MXVK_RUNTIME_LIBRARY)
+    message(STATUS "Found MXVK runtime: ${MXVK_RUNTIME_LIBRARY}")
+endif()
+
 # Define the standard install directories before adding subdirectories.  SDL's
 # Windows runtime install rules use CMAKE_INSTALL_BINDIR during configuration.
 include(GNUInstallDirs)
@@ -141,7 +167,9 @@ target_include_directories(mxvm PUBLIC
 add_subdirectory(modules/io)
 add_subdirectory(modules/std)
 add_subdirectory(modules/string)
-add_subdirectory(modules/mxvk)
+if(WITH_MXVK)
+    add_subdirectory(modules/mxvk)
+endif()
 add_compile_definitions()
 add_subdirectory(src/vm)
 add_subdirectory(src/html_gen)
@@ -158,8 +186,16 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mxvm_src/
     DESTINATION examples/mxvm)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
     DESTINATION examples/pascal)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/darkside.pas
-    DESTINATION examples/mxvk)
+if(WITH_MXVK)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/darkside.pas
+        DESTINATION examples/mxvk)
+    # Keep the Pascal Darkside example runnable from an installed SDK on
+    # Unix-like platforms.  The program resolves its assets from ./data.
+    if(UNIX OR APPLE)
+        install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/data/
+            DESTINATION examples/mxvk/data)
+    endif()
+endif()
 
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
