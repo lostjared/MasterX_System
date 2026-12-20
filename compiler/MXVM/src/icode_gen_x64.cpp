@@ -18,6 +18,28 @@ namespace mxvm {
     extern size_t xmm_offset;
     static int error_label_count = 0;
 
+    // MXVK uses single-precision parameters for its real-valued API, while
+    // MXVM REAL values are stored as doubles.  The C backend gets this
+    // conversion from the prototypes; native assembly has to emit it.
+    static bool mxvk_float_argument(const std::string &name, size_t index) {
+        if (name == "mxvk_camera")
+            return index < 9;
+        if (name == "mxvk_model_params")
+            return index >= 1 && index <= 4;
+        if (name == "mxvk_model_draw")
+            return index >= 1 && index <= 7;
+        if (name == "mxvk_post_params")
+            return index < 4;
+        if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
+            return index == 1;
+        return false;
+    }
+
+    static bool mxvk_float_return(const std::string &name) {
+        return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
+               name == "mxvk_mouse_wheel_y";
+    }
+
     std::string Program::x64_getRegisterByIndex(int index, VarType type) {
         if (type == VarType::VAR_FLOAT) {
             if (index < 4)
@@ -330,10 +352,13 @@ namespace mxvm {
             if (isVariable(args[i].op))
                 t = getVariable(args[i].op).type;
 
+            const bool mxvk_float = mxvk_float_argument(name, i);
             if (i < 4) {
-                if (t == VarType::VAR_FLOAT) {
+                if (t == VarType::VAR_FLOAT || mxvk_float) {
                     std::string xr = "%xmm" + std::to_string(i);
                     x64_generateLoadVar(out, VarType::VAR_FLOAT, xr, args[i]);
+                    if (mxvk_float)
+                        out << "\tcvtsd2ss " << xr << ", " << xr << "\n";
                     // Windows x64 variadic calls pass floating-point values
                     // in both the XMM register and the corresponding integer
                     // register.  printf relies on the duplicated value when
@@ -341,15 +366,18 @@ namespace mxvm {
                     if (is_printf)
                         out << "\tmovq " << xr << ", " << GPR[i] << "\n";
                 } else {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, GPR[i], args[i]);
+                    x64_generateLoadVar(out, t, GPR[i], args[i]);
                 }
             } else {
                 const size_t off = 32 + 8 * (i - 4);
-                if (t == VarType::VAR_FLOAT) {
+                if (t == VarType::VAR_FLOAT || mxvk_float) {
                     x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm7", args[i]);
-                    out << "\tmovsd %xmm7, " << off << "(%rsp)\n";
+                    if (mxvk_float)
+                        out << "\tcvtsd2ss %xmm7, %xmm7\n";
+                    out << "\tmov" << (mxvk_float ? "ss" : "sd")
+                        << " %xmm7, " << off << "(%rsp)\n";
                 } else {
-                    x64_generateLoadVar(out, VarType::VAR_INTEGER, "%rax", args[i]);
+                    x64_generateLoadVar(out, t, "%rax", args[i]);
                     out << "\tmovq %rax, " << off << "(%rsp)\n";
                 }
             }
@@ -357,6 +385,8 @@ namespace mxvm {
 
         out << "\txor %eax, %eax\n";
         out << "\tcall " << name << "\n";
+        if (mxvk_float_return(name))
+            out << "\tcvtss2sd %xmm0, %xmm0\n";
         x64_release_call_area(out, frame);
     }
 

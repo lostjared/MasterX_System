@@ -11,6 +11,28 @@ namespace mxvm {
 
     static int error_label_count = 0;
 
+    // MXVK's C ABI uses single-precision floats, while MXVM REAL values are
+    // represented as doubles.  The C backend gets these conversions from the
+    // function prototypes; native assembly must emit them explicitly.
+    static bool mxvk_float_argument(const std::string &name, size_t index) {
+        if (name == "mxvk_camera")
+            return index < 9;
+        if (name == "mxvk_model_params")
+            return index >= 1 && index <= 4;
+        if (name == "mxvk_model_draw")
+            return index >= 1 && index <= 7;
+        if (name == "mxvk_post_params")
+            return index < 4;
+        if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
+            return index == 1;
+        return false;
+    }
+
+    static bool mxvk_float_return(const std::string &name) {
+        return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
+               name == "mxvk_mouse_wheel_y";
+    }
+
     std::string Program::getPlatformSymbolName(const std::string &name) {
         if (platform == Platform::DARWIN) {
             if (!name.empty() && name[0] != '_')
@@ -653,6 +675,8 @@ namespace mxvm {
         // which exceed their own register class.
         struct SysVArgument {
             Operand operand;
+            VarType type;
+            size_t argument_index;
             bool floating;
             int register_index;
             size_t stack_index;
@@ -661,9 +685,10 @@ namespace mxvm {
         std::vector<size_t> stack_locations;
         int integer_register = 0;
         int float_register = 0;
-        for (const auto &arg : args) {
-            const bool floating = isVariable(arg.op) &&
-                                  getVariable(arg.op).type == VarType::VAR_FLOAT;
+        for (size_t argument_index = 0; argument_index < args.size(); ++argument_index) {
+            const auto &arg = args[argument_index];
+            const VarType type = isVariable(arg.op) ? getVariable(arg.op).type : VarType::VAR_INTEGER;
+            const bool floating = type == VarType::VAR_FLOAT || mxvk_float_argument(name, argument_index);
             int register_index = -1;
             if (floating) {
                 if (float_register < 8)
@@ -674,7 +699,7 @@ namespace mxvm {
             const size_t stack_index = register_index < 0 ? stack_locations.size() : 0;
             if (register_index < 0)
                 stack_locations.push_back(locations.size());
-            locations.push_back({arg, floating, register_index, stack_index});
+            locations.push_back({arg, type, argument_index, floating, register_index, stack_index});
         }
 
         if (!stack_locations.empty()) {
@@ -689,9 +714,12 @@ namespace mxvm {
             if (location.register_index < 0) {
                 if (location.floating) {
                     generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", location.operand);
-                    out << "\tmovsd %xmm0, " << (location.stack_index * 8) << "(%rsp)\n";
+                    if (mxvk_float_argument(name, location.argument_index))
+                        out << "\tcvtsd2ss %xmm0, %xmm0\n";
+                    out << "\tmov" << (mxvk_float_argument(name, location.argument_index) ? "ss" : "sd")
+                        << " %xmm0, " << (location.stack_index * 8) << "(%rsp)\n";
                 } else {
-                    generateLoadVar(out, VarType::VAR_INTEGER, "%rax", location.operand);
+                    generateLoadVar(out, location.type, "%rax", location.operand);
                     out << "\tmovq %rax, " << (location.stack_index * 8) << "(%rsp)\n";
                 }
             }
@@ -699,19 +727,24 @@ namespace mxvm {
 
         for (const auto &location : locations) {
             if (location.register_index >= 0) {
-                if (location.floating)
+                if (location.floating) {
                     generateLoadVar(out, VarType::VAR_FLOAT,
                                     "%xmm" + std::to_string(location.register_index),
                                     location.operand);
-                else
-                    generateLoadVar(out, VarType::VAR_INTEGER,
-                                    getRegisterByIndex(location.register_index, VarType::VAR_INTEGER),
+                    if (mxvk_float_argument(name, location.argument_index))
+                        out << "\tcvtsd2ss %xmm" << location.register_index << ", %xmm"
+                            << location.register_index << "\n";
+                } else
+                    generateLoadVar(out, location.type,
+                                    getRegisterByIndex(location.register_index, location.type),
                                     location.operand);
             }
         }
 
         out << "\txor %eax, %eax\n";
         out << "\tcall " << getPlatformSymbolName(name) << "\n";
+        if (mxvk_float_return(name))
+            out << "\tcvtss2sd %xmm0, %xmm0\n";
         out << "\tmovq %rbx, %rsp\n";
     }
 
@@ -1725,6 +1758,7 @@ namespace mxvm {
         // System V ABI.
         struct PrintArgument {
             Operand operand;
+            VarType type;
             bool floating;
             int register_index;
             size_t stack_index;
@@ -1734,8 +1768,8 @@ namespace mxvm {
         int integer_register = 1;
         int float_register = 0;
         for (const auto &arg : args) {
-            const bool floating = isVariable(arg.op) &&
-                                  getVariable(arg.op).type == VarType::VAR_FLOAT;
+            const VarType type = isVariable(arg.op) ? getVariable(arg.op).type : VarType::VAR_INTEGER;
+            const bool floating = type == VarType::VAR_FLOAT;
             int register_index = -1;
             if (floating) {
                 if (float_register < 8)
@@ -1746,7 +1780,7 @@ namespace mxvm {
             const size_t stack_index = register_index < 0 ? stack_locations.size() : 0;
             if (register_index < 0)
                 stack_locations.push_back(locations.size());
-            locations.push_back({arg, floating, register_index, stack_index});
+            locations.push_back({arg, type, floating, register_index, stack_index});
         }
 
         if (!stack_locations.empty()) {
@@ -1761,7 +1795,7 @@ namespace mxvm {
                 generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", location.operand);
                 out << "\tmovsd %xmm0, " << (location.stack_index * 8) << "(%rsp)\n";
             } else if (location.register_index < 0) {
-                generateLoadVar(out, VarType::VAR_INTEGER, "%rax", location.operand);
+                generateLoadVar(out, location.type, "%rax", location.operand);
                 out << "\tmovq %rax, " << (location.stack_index * 8) << "(%rsp)\n";
             }
         }
@@ -1773,8 +1807,8 @@ namespace mxvm {
                                     location.operand);
                     ++total;
                 } else {
-                    generateLoadVar(out, VarType::VAR_INTEGER,
-                                    getRegisterByIndex(location.register_index, VarType::VAR_INTEGER),
+                    generateLoadVar(out, location.type,
+                                    getRegisterByIndex(location.register_index, location.type),
                                     location.operand);
                 }
             }
