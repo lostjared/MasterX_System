@@ -42,9 +42,19 @@ endif()
 
 option(WITH_SDL "Build with SDL module support" OFF)
 
+# Use the configured install layout for runtime discovery as well.
+include(GNUInstallDirs)
+
 # MXVK is a runtime-compatible optional module.  Enable it automatically when
 # an installed ls-C/MXVK runtime is discoverable, while allowing projects to
 # force either behavior with -DWITH_MXVK=ON/OFF.
+set(mxvk_data_dir "$ENV{XDG_DATA_HOME}")
+if(UNIX AND NOT IS_ABSOLUTE "${mxvk_data_dir}" AND IS_ABSOLUTE "$ENV{HOME}")
+    set(mxvk_data_dir "$ENV{HOME}/.local/share")
+endif()
+if(IS_ABSOLUTE "${mxvk_data_dir}")
+    set(mxvk_user_modules "${mxvk_data_dir}/applications/MasterX/modules")
+endif()
 find_file(MXVK_RUNTIME_LIBRARY
     NAMES ls-mxvk.dll libls-mxvk.so libls-mxvk.dylib
     PATHS
@@ -52,6 +62,9 @@ find_file(MXVK_RUNTIME_LIBRARY
         "${CMAKE_INSTALL_PREFIX}/lib"
         "${CMAKE_INSTALL_PREFIX}/modules"
         "${CMAKE_INSTALL_PREFIX}/lib/modules/mxvk"
+        "${CMAKE_INSTALL_FULL_LIBDIR}"
+        "${CMAKE_INSTALL_FULL_DATADIR}/applications/MasterX/modules"
+        ${mxvk_user_modules}
         "$ENV{MXVK_ROOT}/bin"
         "$ENV{MXVK_ROOT}/lib"
         "C:/acmx/MasterX/bin"
@@ -69,10 +82,6 @@ if(WITH_MXVK AND NOT MXVK_RUNTIME_LIBRARY)
 elseif(MXVK_RUNTIME_LIBRARY)
     message(STATUS "Found MXVK runtime: ${MXVK_RUNTIME_LIBRARY}")
 endif()
-
-# Define the standard install directories before adding subdirectories.  SDL's
-# Windows runtime install rules use CMAKE_INSTALL_BINDIR during configuration.
-include(GNUInstallDirs)
 
 include(CheckIncludeFileCXX)
 

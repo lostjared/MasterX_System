@@ -107,6 +107,9 @@ The MXVM wrapper forwards calls to the existing ls-C library at runtime. Set
 `MXVM_MXVK_LIBRARY` to its full library path when it is not on the system
 library path (for example, `C:\path\to\ls-mxvk.dll` on Windows or
 `/path/to/libls-mxvk.so` on Linux).
+On Linux, the wrapper also searches MasterX's installed
+`share/applications/MasterX/modules` directory relative to the executable's
+installation prefix and under `XDG_DATA_HOME` (default `~/.local/share`).
 
 ---
 

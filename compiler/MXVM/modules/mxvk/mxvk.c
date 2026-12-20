@@ -1,5 +1,6 @@
 #include "mxvk.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,6 +29,14 @@ static void *mxvk_symbol(const char *name) {
 #include <mach-o/dyld.h>
 #endif
 static void *mxvk_library;
+static void *mxvk_load_path(const char *base, const char *suffix) {
+    char path[PATH_MAX];
+    const int length = snprintf(path, sizeof(path), "%s%s", base, suffix);
+    if (length < 0 || (size_t)length >= sizeof(path))
+        return NULL;
+    return dlopen(path, RTLD_NOW | RTLD_LOCAL);
+}
+
 static void *mxvk_symbol(const char *name) {
     return dlsym(mxvk_library, name);
 }
@@ -38,7 +47,14 @@ static int mxvk_load(void) {
         return 1;
     const char *requested = getenv("MXVM_MXVK_LIBRARY");
 #ifdef _WIN32
-    const char *names[] = {requested, "ls-mxvk.dll", "mxvk.dll", NULL};
+    if (requested && *requested) {
+        mxvk_library = LoadLibraryA(requested);
+        if (!mxvk_library)
+            fprintf(stderr, "MXVM MXVK: could not load '%s' (Windows error %lu)\n",
+                    requested, (unsigned long)GetLastError());
+        return mxvk_library != NULL;
+    }
+    const char *names[] = {"ls-mxvk.dll", "mxvk.dll", NULL};
     for (size_t i = 0; names[i] && !mxvk_library; ++i)
         mxvk_library = LoadLibraryA(names[i]);
     if (!mxvk_library) {
@@ -64,7 +80,13 @@ static int mxvk_load(void) {
         }
     }
 #else
-    const char *names[] = {requested, "libls-mxvk.so", "ls-mxvk.so", "libmxvk.so", "libls-mxvk.dylib", NULL};
+    if (requested && *requested) {
+        mxvk_library = dlopen(requested, RTLD_NOW | RTLD_LOCAL);
+        if (!mxvk_library)
+            fprintf(stderr, "MXVM MXVK: could not load '%s': %s\n", requested, dlerror());
+        return mxvk_library != NULL;
+    }
+    const char *names[] = {"libls-mxvk.so", "ls-mxvk.so", "libmxvk.so", "libls-mxvk.dylib", NULL};
     for (size_t i = 0; names[i] && !mxvk_library; ++i)
         mxvk_library = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
     if (!mxvk_library) {
@@ -86,21 +108,15 @@ static int mxvk_load(void) {
             if (separator)
                 *separator = '\0';
             for (int level = 0; level < 6 && !mxvk_library; ++level) {
-                char candidate[PATH_MAX];
                 const char *suffixes[] = {
                     "/libls-mxvk.so", "/ls-mxvk.so", "/lib/libls-mxvk.so",
                     "/lib/modules/mxvk/libls-mxvk.so", "/modules/ls-mxvk.so",
+                    "/modules/libls-mxvk.so",
+                    "/share/applications/MasterX/modules/libls-mxvk.so",
                     "/libls-mxvk.dylib", "/lib/libls-mxvk.dylib", NULL
                 };
-                for (size_t i = 0; suffixes[i] && !mxvk_library; ++i) {
-                    const size_t base_length = strlen(executable);
-                    const size_t suffix_length = strlen(suffixes[i]);
-                    if (base_length + suffix_length < sizeof(candidate)) {
-                        memcpy(candidate, executable, base_length);
-                        memcpy(candidate + base_length, suffixes[i], suffix_length + 1);
-                        mxvk_library = dlopen(candidate, RTLD_NOW | RTLD_LOCAL);
-                    }
-                }
+                for (size_t i = 0; suffixes[i] && !mxvk_library; ++i)
+                    mxvk_library = mxvk_load_path(executable, suffixes[i]);
                 separator = strrchr(executable, '/');
                 if (!separator)
                     break;
@@ -108,7 +124,20 @@ static int mxvk_load(void) {
             }
         }
     }
+#ifdef __linux__
+    if (!mxvk_library) {
+        const char *data_home = getenv("XDG_DATA_HOME");
+        const char *home = getenv("HOME");
+        if (data_home && data_home[0] == '/')
+            mxvk_library = mxvk_load_path(data_home, "/applications/MasterX/modules/libls-mxvk.so");
+        else if (home && home[0] == '/')
+            mxvk_library = mxvk_load_path(home, "/.local/share/applications/MasterX/modules/libls-mxvk.so");
+    }
 #endif
+#endif
+    if (!mxvk_library)
+        fprintf(stderr, "MXVM MXVK: could not load the ls-c MXVK runtime. "
+                        "Set MXVM_MXVK_LIBRARY to the full library path for loader details.\n");
     return mxvk_library != NULL;
 }
 
@@ -116,8 +145,10 @@ static int mxvk_load(void) {
     ret name args { \
         typedef ret (*function_type) args; \
         static function_type function; \
-        if (!function && mxvk_load()) \
+        if (!function && mxvk_load()) { \
             function = (function_type)mxvk_symbol(#name); \
+            if (!function) fprintf(stderr, "MXVM MXVK: missing runtime symbol %s\n", #name); \
+        } \
         if (function) \
             return function call_args; \
         return (ret)0; \
@@ -129,8 +160,10 @@ MXVK_API_RET(MXVK_DEFINE)
     void name args { \
         typedef void (*function_type) args; \
         static function_type function; \
-        if (!function && mxvk_load()) \
+        if (!function && mxvk_load()) { \
             function = (function_type)mxvk_symbol(#name); \
+            if (!function) fprintf(stderr, "MXVM MXVK: missing runtime symbol %s\n", #name); \
+        } \
         if (function) \
             function call_args; \
     }
