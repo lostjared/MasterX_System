@@ -641,12 +641,15 @@ namespace mxvm {
 
     void Program::x64_gen_return(std::ostream &out, const Instruction &i) {
         if (isVariable(i.op1.op)) {
+            Variable &v = getVariable(i.op1.op);
             if (this->last_call_returns_owned_ptr) {
-                Variable &v = getVariable(i.op1.op);
                 v.var_value.owns = true;
                 this->last_call_returns_owned_ptr = false;
             }
-            x64_emitStoreVar(out, "%rax", i.op1);
+            if (v.type == VarType::VAR_FLOAT)
+                out << "\tmovsd %xmm0, " << getMangledName(i.op1) << "(%rip)\n";
+            else
+                x64_emitStoreVar(out, "%rax", i.op1);
         } else
             throw mx::Exception("return requires variable");
     }
