@@ -1,4 +1,4 @@
-program Darkside;
+program DarksideDemo;
 
 const
   Width = 1280;
