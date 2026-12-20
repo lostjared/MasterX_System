@@ -1,0 +1,24 @@
+program GenericMath {
+    section module { std }
+    section data {
+        float result = 0.0
+    }
+    section code {
+    start:
+        invoke tanh, 0
+        return result
+        cmp result, 0
+        jne failed
+        invoke log10, 100
+        return result
+        cmp result, 2
+        jne failed
+        invoke fmod, 5, 2
+        return result
+        cmp result, 1
+        jne failed
+        done
+    failed:
+        exit 1
+    }
+}

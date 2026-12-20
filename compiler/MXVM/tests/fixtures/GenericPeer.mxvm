@@ -1,0 +1,8 @@
+object GenericPeer {
+    section object { GenericHelper }
+    section code {
+        function ping:
+        mov GenericHelper.counter, 41
+        ret
+    }
+}

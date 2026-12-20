@@ -1,0 +1,38 @@
+program NativeMemory {
+    section data {
+        ptr buffer = null
+        int count = 0
+        int result = 0
+        string line, 4
+    }
+    section code {
+    start:
+        alloc buffer, 8, 2
+        store 42, buffer, 0, 8
+        realloc buffer, 8, 3
+        realloc buffer, 8, 9223372036854775807
+        load result, buffer, 0, 8
+        cmp result, 42
+        jne failure
+        realloc buffer, 8, count
+        cmp buffer, 0
+        jne failure
+        realloc buffer, 8, 1
+        free buffer
+        free buffer
+        push 10
+        push 20
+        stack_load result, 1
+        cmp result, 10
+        jne failure
+        stack_sub 1
+        pop result
+        cmp result, 10
+        jne failure
+        getline line
+        print line
+        done
+    failure:
+        exit 1
+    }
+}

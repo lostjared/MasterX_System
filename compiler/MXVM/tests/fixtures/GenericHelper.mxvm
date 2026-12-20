@@ -1,0 +1,10 @@
+object GenericHelper {
+    section data {
+        int counter = 0
+    }
+    section code {
+        function ping:
+        add counter, 1
+        ret
+    }
+}
