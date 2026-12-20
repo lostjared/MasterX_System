@@ -54,7 +54,7 @@ public:
   bool isVisible() const;
   void hideDashboardIcon() { dashboardIconHidden = true; }
   bool hasDashboardIcon() const { return !dashboardIconHidden; }
-  void replaceWallpaper(SDL_Texture *texture);
+  void replaceWallpaper(SDL_Texture *texture, bool fromPool = false);
   void setRandomWallpaper(mxApp &app);
   void randomizeWallpaper(mxApp &app);
   void swapWallpaper() noexcept;
@@ -86,6 +86,8 @@ private:
   bool matrix_on = false;
   bool matrixOverWallpaper = false;
   SDL_Texture *alternateWallpaper = nullptr;
+  bool wallpaperFromPool = false;
+  bool alternateWallpaperFromPool = false;
   unsigned int wallpaperShader = 0;
   std::string wallpaperShaderName;
   Uint64 wallpaperShaderStarted = 0;
@@ -114,6 +116,8 @@ public:
   void removeScriptDimension(int index, int previous);
   void closeEmptyDimensions();
 #ifdef MASTERX_LSC
+  int saveWallpaperList(mxApp &app, const std::string &original,
+                        const std::string &updated, const std::string &backgrounds);
   void queueTerminalScript(std::filesystem::path path, std::vector<std::string> arguments,
                            TerminalScriptReport report = {}, std::filesystem::path directory = {});
 #endif

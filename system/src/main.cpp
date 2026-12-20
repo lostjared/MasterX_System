@@ -292,7 +292,9 @@ SDL_Texture *loadTexture(mx::mxApp &app, const std::string &name, int &w,
                        w, h, key, color);
   }
   SDL_Surface *surf = nullptr;
-  if (name.rfind(".bmp") != std::string::npos) {
+  if (name.ends_with(".png")) {
+    surf = mx::LoadPNG(getPath(name).c_str());
+  } else if (name.rfind(".bmp") != std::string::npos) {
     surf = SDL_LoadBMP(getPath(name).c_str());
   } else if (name.rfind(".png") != std::string::npos) {
     surf = mx::LoadPNG(getPath(name).c_str());

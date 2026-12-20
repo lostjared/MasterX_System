@@ -222,7 +222,7 @@ private:
   bool cyclingThroughHistory = false;
   std::vector<std::string> wallpaperCycle_;
   size_t wallpaperCycleIndex_ = 0;
-  bool wallpaperCycleInit_ = false;
+  std::string wallpaperCycleSource_;
   // Interactive PowerShell/bash/zsh sessions use the alternate screen. Keep
   // lines that scroll off that screen so the terminal can provide scrollback.
   std::vector<std::string> shellScrollbackLines_;

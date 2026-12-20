@@ -606,10 +606,11 @@ void Terminal::setWallpaper(SDL_Texture *tex) { wallpaper = tex; }
 bool Terminal::cycleWallpaper(mxApp &app) {
   if (!dim)
     return false;
-  if (!wallpaperCycleInit_) {
-    wallpaperCycleInit_ = true;
-    const std::string bgCsv =
-        app.config.itemAtKey("desktop", "backgrounds").value;
+  const auto bgCsv = app.config.valueOr("desktop", "backgrounds");
+  if (wallpaperCycleSource_ != bgCsv) {
+    wallpaperCycleSource_ = bgCsv;
+    wallpaperCycle_.clear();
+    wallpaperCycleIndex_ = 0;
     std::vector<std::string> paths = app.config.splitByComma(bgCsv);
     for (std::string path : paths) {
       while (!path.empty() &&
@@ -631,13 +632,13 @@ bool Terminal::cycleWallpaper(mxApp &app) {
     return false;
   }
 
-  wallpaperCycleIndex_ = (wallpaperCycleIndex_ + 1) % wallpaperCycle_.size();
   SDL_Texture *next = loadTexture(app, wallpaperCycle_[wallpaperCycleIndex_]);
+  wallpaperCycleIndex_ = (wallpaperCycleIndex_ + 1) % wallpaperCycle_.size();
   if (!next) {
     return false;
   }
 
-  dim->replaceWallpaper(next);
+  dim->replaceWallpaper(next, true);
   if (ownerTabs_)
     ownerTabs_->setWallpaper(next);
   setWallpaper(next);

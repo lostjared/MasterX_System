@@ -240,6 +240,21 @@ int mx_item_view_clear(int window, int view);
 
 Open both controls with `run("examples/masterx/item-views.c");` in mXTerm.
 
+The **Wallpapers** launcher uses a ListBox to edit `[desktop] backgrounds` in
+`mx.cfg`. Add PNG images with the file picker, or select an entry to remove it.
+Save checks every file, requires at least one wallpaper, and immediately
+refreshes backgrounds drawn from the list.
+
+`int mx_wallpaper_is_valid(const char *path);` returns 1 when a path can be
+stored in the wallpaper list and its PNG can be decoded, or 0 on failure.
+Pass an absolute path or a path relative to MasterX's assets directory.
+
+`int mx_wallpapers_save(const char *original, const char *updated, const char *backgrounds);`
+saves an updated configuration containing the supplied `[desktop] backgrounds`
+value and applies that list to the running desktop. It returns 1 on success,
+0 on a configuration I/O error, -1 if the config snapshot is stale, or -2 if
+the wallpaper textures could not be prepared.
+
 ## TextView
 
 A TextView fills a window's client area and resizes with it. It provides

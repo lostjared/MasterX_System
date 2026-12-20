@@ -192,17 +192,20 @@ void DimensionContainer::setWallpaperShader(unsigned int program, std::string sh
   wallpaperShaderStarted = SDL_GetTicks();
 }
 
-void DimensionContainer::replaceWallpaper(SDL_Texture *texture) {
+void DimensionContainer::replaceWallpaper(SDL_Texture *texture, bool fromPool) {
   if (wallpaper == texture)
     return;
   SDL_DestroyTexture(std::exchange(wallpaper, texture));
   SDL_DestroyTexture(std::exchange(alternateWallpaper, nullptr));
+  wallpaperFromPool = fromPool;
+  alternateWallpaperFromPool = false;
 }
 
 void DimensionContainer::setRandomWallpaper(mxApp &app) {
   if (alternateWallpaper)
     return;
   alternateWallpaper = loadTexture(app, "default");
+  alternateWallpaperFromPool = true;
   if (app.randomWallpapersEnabled)
     swapWallpaper();
 }
@@ -211,11 +214,15 @@ void DimensionContainer::randomizeWallpaper(mxApp &app) {
   auto *next = loadTexture(app, "default");
   SDL_DestroyTexture(std::exchange(alternateWallpaper, wallpaper));
   wallpaper = next;
+  alternateWallpaperFromPool = wallpaperFromPool;
+  wallpaperFromPool = true;
 }
 
 void DimensionContainer::swapWallpaper() noexcept {
-  if (alternateWallpaper)
+  if (alternateWallpaper) {
     std::swap(wallpaper, alternateWallpaper);
+    std::swap(wallpaperFromPool, alternateWallpaperFromPool);
+  }
 }
 
 void DimensionContainer::setIcon(SDL_Texture *icon) { this->icon = icon; }
@@ -1319,7 +1326,7 @@ void Dimension::drawWorkspace(mxApp &app, int current) {
   const auto now = SDL_GetTicks();
   if (visibleDimension != drawnDimension && workspace) {
     if (app.config.valueOr("desktop", "shader", "default") == "auto") {
-      visible.replaceWallpaper(loadTexture(app, "default"));
+      visible.replaceWallpaper(loadTexture(app, "default"), true);
       std::string shaderName;
       visible.setWallpaperShader(buildRandomWallpaperShader(
           *app.ren, utf8Path(getPath(".")), shaderRandom, "default", visible.wallpaper,
@@ -1441,6 +1448,63 @@ void Dimension::draw(mxApp &app) {
 }
 
 #ifdef MASTERX_LSC
+int Dimension::saveWallpaperList(mxApp &app, const std::string &original,
+                                 const std::string &updated, const std::string &backgrounds) {
+  const auto path = utf8Path(getPath("mx.cfg"));
+  const auto current = readTextFile(path);
+  if (!current)
+    return 0;
+  if (*current != original)
+    return -1;
+
+  const auto choices = app.config.splitByComma(backgrounds);
+  if (choices.empty() || std::ranges::any_of(choices, [](const auto &name) {
+        return !name.ends_with(".png") || name.find_first_of("\r\n") != std::string::npos;
+      }))
+    return -2;
+
+  using TexturePtr = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+  struct Replacement {
+    SDL_Texture **slot;
+    TexturePtr texture;
+  };
+  std::vector<Replacement> replacements;
+  std::uniform_int_distribution<size_t> choose(0, choices.size() - 1);
+  const auto prepare = [&](SDL_Texture *&slot) {
+    const auto filename = getPath(choices[choose(shaderRandom)]);
+    const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
+        LoadPNG(filename.c_str()), SDL_FreeSurface);
+    TexturePtr texture(image ? SDL_CreateTextureFromSurface(app.ren, image.get()) : nullptr,
+                       SDL_DestroyTexture);
+    if (!texture)
+      return false;
+    replacements.push_back({&slot, std::move(texture)});
+    return true;
+  };
+  for (const auto &screen : dimensions) {
+    auto *workspace = dynamic_cast<DimensionContainer *>(screen.get());
+    if (workspace && ((workspace->wallpaperFromPool && !prepare(workspace->wallpaper)) ||
+        (workspace->alternateWallpaperFromPool && !prepare(workspace->alternateWallpaper))))
+      return -2;
+  }
+
+  // Texture creation can take time. Check the snapshot again before replacing the file.
+  const auto latest = readTextFile(path);
+  if (!latest)
+    return 0;
+  if (*latest != original)
+    return -1;
+  if (!replaceTextFile(path, updated))
+    return 0;
+
+  app.config.setItem("desktop", "backgrounds", backgrounds);
+  for (auto &replacement : replacements)
+    SDL_DestroyTexture(std::exchange(*replacement.slot, replacement.texture.release()));
+  termtabs->setWallpaper(term->wallpaper);
+  outgoingWorkspace.reset();
+  return 1;
+}
+
 void Dimension::setDashboardWallpaper(mxApp &app, const std::string &filename) {
   if (filename.empty())
     return;

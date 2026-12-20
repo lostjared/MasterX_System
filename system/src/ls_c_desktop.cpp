@@ -1723,6 +1723,24 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         return static_cast<int64_t>(text->size());
       }));
   interpreter.submit("int mx_config_read(char *buffer, int capacity);");
+  bindCommand("mx_wallpapers_save", "const char *original, const char *updated, const char *backgrounds",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, std::string original,
+          std::string updated, std::string backgrounds) {
+        return desktop.saveWallpaperList(app, original, updated, backgrounds);
+      });
+  bindCommand("mx_wallpaper_is_valid", "const char *path",
+      +[](LsCDesktop &, mxApp &, Dimension &, std::string path) {
+        if (!path.ends_with(".png") || path.front() == ' ' || path.front() == '\t' ||
+            path.find_first_of(",\r\n") != std::string::npos)
+          return 0;
+        const auto filename = getPath(path);
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(utf8Path(filename), error))
+          return 0;
+        const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> image(
+            LoadPNG(filename.c_str()), SDL_FreeSurface);
+        return image ? 1 : 0;
+      });
   interpreter.register_function("mx_log_read", NativeCallback(
       [](const std::vector<NativeObject> &arguments) -> ExecutionValue {
         const int kind = arguments.at(0).as<int>();
