@@ -437,7 +437,7 @@ int process_arguments(Args *args) {
                     std::ostringstream cc_cmd;
                     cc_cmd << compiler << " ";
                     if (args->vc)
-                        cc_cmd << "/O2 ";
+                        cc_cmd << "/O2 /MD ";
                     else if (!args->toolchain.empty())
                         cc_cmd << "-O3 ";
                     for (const auto &f : mxvm::Program::base->filenames)
@@ -454,6 +454,10 @@ int process_arguments(Args *args) {
                             cc_cmd << "/mxvm_" << m << "_static.lib\" ";
                         else
                             cc_cmd << "/libmxvm_" << m << "_static.a\" ";
+                    }
+                    if (args->vc && arch.contains("sdl")) {
+                        cc_cmd << '"' << args->module_path << "/modules/sdl/SDL3.lib\" ";
+                        cc_cmd << '"' << args->module_path << "/modules/sdl/SDL3_ttf.lib\" ";
                     }
                     if (args->vc)
                         cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";

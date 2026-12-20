@@ -375,6 +375,17 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
             VarType ret = VarType::VAR_INTEGER;
             for (const auto &external_function : external)
                 if (external_function.name == instruction.op1.op) { ret = external_function.ret_type; break; }
+            // Module declarations historically omit return-type metadata for
+            // several C helpers.  Keep pointer results in mxv_rax_p so the
+            // following `return`/pointer use cannot reinterpret them as an
+            // integer (notably string.inttostr on the SDL start-screen path).
+            if (ret == VarType::VAR_INTEGER &&
+                (instruction.op1.op == "inttostr" || instruction.op1.op == "strdup" ||
+                 instruction.op1.op == "fopen" || instruction.op1.op == "fgets" ||
+                 instruction.op1.op == "strncpy" || instruction.op1.op == "strncat" ||
+                 instruction.op1.op == "realloc" || instruction.op1.op == "malloc" ||
+                 instruction.op1.op == "getenv"))
+                ret = VarType::VAR_POINTER;
             out << "mxv_rax_" << (ret == VarType::VAR_FLOAT ? "f" : ret == VarType::VAR_POINTER || ret == VarType::VAR_STRING ? "p" : "i")
                 << " = ((" << c_type(ret) << " (*) (";
             for (size_t arg = 0; arg < args.size(); ++arg) { if (arg) out << ", "; out << c_type(operand_type(*this, args[arg])); }
