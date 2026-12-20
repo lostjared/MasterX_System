@@ -282,8 +282,8 @@ namespace mxvm {
 
         if (!this->object) {
             out << "\t.p2align 4, 0x90\n";
-            out << ".global " << "main" << "\n";
-            out << "main" << ":\n";
+            out << ".globl " << getPlatformSymbolName("main") << "\n";
+            out << getPlatformSymbolName("main") << ":\n";
             out << "\tpush %rbp\n";
             out << "\tmov %rsp, %rbp\n";
             out << "\tpush %rbx\n";
@@ -775,17 +775,21 @@ namespace mxvm {
             out << "\tmovq $8, %rcx\n";
         }
 
-        out << "\timulq %rcx, %rax\n";
+        const int label = error_label_count++;
+        out << "\ttestq %rcx, %rcx\n\tjle .realloc_done_" << label << "\n";
+        out << "\ttestq %rax, %rax\n\tjs .realloc_done_" << label << "\n";
+        out << "\tjz .realloc_zero_" << label << "\n";
+        out << "\timulq %rcx, %rax\n\tjo .realloc_done_" << label << "\n";
         out << "\tmovq %rax, %rsi\n";
         sysv_emitAlignedCall(out, "realloc");
         out << "\ttest %rax, %rax\n";
-        out << "\tjz .realloc_failed_" << error_label_count << "\n";
+        out << "\tjz .realloc_done_" << label << "\n";
         sysv_emitStoreVar(out, "%rax", i.op1);
-        out << "\tjmp .realloc_done_" << error_label_count << "\n";
-        out << ".realloc_failed_" << error_label_count << ":\n";
-        out << "\t# realloc failed, keep old pointer\n";
-        out << ".realloc_done_" << error_label_count << ":\n";
-        error_label_count++;
+        out << "\tjmp .realloc_done_" << label << "\n";
+        out << ".realloc_zero_" << label << ":\n";
+        sysv_emitAlignedCall(out, "free");
+        sysv_emitStoreVarImm(out, "0", i.op1);
+        out << ".realloc_done_" << label << ":\n";
         v.var_value.owns = true;
         sysv_emitReloadRegs(out);
     }
@@ -1301,11 +1305,15 @@ namespace mxvm {
         static int over_count = 0;
         out << "\tleaq " << getMangledName(i.op1) << "(%rip), %rdi\n";
         out << "\tmovq $" << dest.var_value.buffer_size << ", %rsi\n";
-        out << "\tmovq " << getPlatformSymbolName("stdin") << "(%rip), %rdx\n";
+        if (platform == Platform::DARWIN)
+            out << "\tmovq ___stdinp@GOTPCREL(%rip), %rdx\n\tmovq (%rdx), %rdx\n";
+        else
+            out << "\tmovq stdin(%rip), %rdx\n";
         out << "\tmovq %rsp, %rbx\n";
         out << "\tandq $-16, %rsp\n";
         out << "\tcall " << getPlatformSymbolName("fgets") << "\n";
         out << "\tmovq %rbx, %rsp\n";
+        out << "\ttestq %rax, %rax\n\tjz .over" << over_count << "\n";
         out << "\tleaq " << getMangledName(i.op1) << "(%rip), %rdi\n";
         out << "\tmovq %rsp, %rbx\n";
         out << "\tandq $-16, %rsp\n";
@@ -1316,6 +1324,7 @@ namespace mxvm {
         out << "\tje .over" << over_count << "\n";
         out << "\tsub $1, %rcx\n";
         out << "\tleaq " << getMangledName(i.op1) << "(%rip), %rdi\n";
+        out << "\tcmpb $10, (%rdi, %rcx, 1)\n\tjne .over" << over_count << "\n";
         out << "\tmovb $0, (%rdi, %rcx, 1)\n";
         out << ".over" << over_count << ": \n";
         over_count++;

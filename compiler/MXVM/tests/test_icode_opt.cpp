@@ -84,6 +84,21 @@ namespace {
                      "balanced Windows stack adjustments were not removed");
     }
 
+    bool test_darwin_prefixed_symbols(mxvm::Program &program) {
+        const std::string input =
+            "\t.globl _main\n"
+            "_main:\n"
+            "\tcall _helper\n"
+            "\tret\n"
+            "\t.globl _helper\n"
+            "_helper:\n"
+            "\tret\n";
+        const auto output = program.gen_optimize(input, mxvm::Platform::DARWIN);
+        return check(contains(output, "\t.globl _main\n_main:"), "Darwin entry point was renamed") &&
+               check(contains(output, "\t.globl _helper\n_helper:"), "Darwin function was renamed") &&
+               check(contains(output, "\tcall _helper"), "Darwin call target was renamed");
+    }
+
 }
 
 int main() {
@@ -94,6 +109,7 @@ int main() {
     passed = test_conditional_branch_inversion(program) && passed;
     passed = test_redundant_register_move_and_store(program) && passed;
     passed = test_windows_stack_adjustment_cleanup(program) && passed;
+    passed = test_darwin_prefixed_symbols(program) && passed;
     if (passed)
         std::cout << "MXVM optimizer regression tests passed\n";
     return passed ? 0 : 1;

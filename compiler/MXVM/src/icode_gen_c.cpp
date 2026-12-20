@@ -64,6 +64,41 @@ const std::unordered_set<std::string> c_math_functions = {
     "acos", "atan", "sinh", "cosh", "tanh", "hypot", "round", "trunc"
 };
 
+struct NativeSignature {
+    const char *module;
+    const char *result;
+    const char *parameters;
+    const char *return_slot;
+};
+
+// Signatures of the native helpers used by the SDL rendering and input path.
+const std::unordered_map<std::string, NativeSignature> native_signatures = {
+    {"seed_random", {"io", "int64_t", "void", "i"}},
+    {"inttostr", {"string", "char *", "int64_t", "p"}},
+    {"init", {"sdl", "int64_t", "void", "i"}},
+    {"quit", {"sdl", "void", "void", nullptr}},
+    {"create_window", {"sdl", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t, int64_t", "i"}},
+    {"create_renderer", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
+    {"destroy_window", {"sdl", "void", "int64_t", nullptr}},
+    {"destroy_renderer", {"sdl", "void", "int64_t", nullptr}},
+    {"destroy_texture", {"sdl", "void", "int64_t", nullptr}},
+    {"load_texture", {"sdl", "int64_t", "int64_t, const char *", "i"}},
+    {"init_text", {"sdl", "int64_t", "void", "i"}},
+    {"quit_text", {"sdl", "void", "void", nullptr}},
+    {"load_font", {"sdl", "int64_t", "const char *, int64_t", "i"}},
+    {"draw_text", {"sdl", "void", "int64_t, int64_t, const char *, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"set_draw_color", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"fill_rect", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"render_texture", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"clear", {"sdl", "void", "int64_t", nullptr}},
+    {"present", {"sdl", "void", "int64_t", nullptr}},
+    {"get_ticks", {"sdl", "int64_t", "void", "i"}},
+    {"delay", {"sdl", "void", "int64_t", nullptr}},
+    {"poll_event", {"sdl", "int64_t", "void", "i"}},
+    {"get_event_type", {"sdl", "int64_t", "void", "i"}},
+    {"get_key_code", {"sdl", "int64_t", "void", "i"}},
+};
+
 VarType operand_type(Program &program, const Operand &operand) {
     if (program.isVariable(operand.op))
         return program.getVariable(operand.op).type;
@@ -133,6 +168,7 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         "perror", "puts", "putchar", "fputs"
     };
     std::unordered_set<std::string> declared_functions;
+    std::unordered_map<std::string, const NativeSignature *> native_calls;
     for (const auto &external_function : external) {
         const auto &function = external_function.name;
         if (!declared_functions.insert(function).second)
@@ -145,7 +181,15 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         const auto symbol = external_function.module
             ? function
             : c_name(external_function.mod + "." + function);
-        out << "extern void " << symbol << "(void);\n";
+        const auto signature = native_signatures.find(function);
+        if (external_function.module && signature != native_signatures.end() &&
+            external_function.mod == signature->second.module) {
+            const auto &native = signature->second;
+            native_calls.emplace(function, &native);
+            out << "extern " << native.result << " " << symbol << "(" << native.parameters << ");\n";
+        } else {
+            out << "extern void " << symbol << "(void);\n";
+        }
     }
     if (uses_std_module) {
         out << "extern void set_program_args(int, const char **);\n";
@@ -384,14 +428,32 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         }
         case INVOKE: {
             const auto args = instruction_args(instruction);
-            if (c_math_functions.contains(instruction.op1.op)) {
-                out << "mxv_rax_f = " << instruction.op1.op << "(";
+            const auto &function = instruction.op1.op;
+            const auto native = native_calls.find(function);
+            const char *return_slot = nullptr;
+            bool direct_call = true;
+            if (native != native_calls.end())
+                return_slot = native->second->return_slot;
+            else if (c_math_functions.contains(function))
+                return_slot = "f";
+            else if (function == "rand" || function == "strlen")
+                return_slot = "i";
+            else if (function == "strncpy" || function == "strncat")
+                return_slot = "p";
+            else
+                direct_call = false;
+            if (direct_call) {
+                if (return_slot)
+                    out << "mxv_rax_" << return_slot << " = ";
+                out << function << "(";
                 for (size_t arg = 0; arg < args.size(); ++arg) {
                     if (arg)
                         out << ", ";
                     out << value(args[arg]);
                 }
                 out << ");\n";
+                if (!return_slot)
+                    out << "mxv_rax_i = 0;\n";
                 break;
             }
             VarType ret = VarType::VAR_INTEGER;
@@ -430,6 +492,8 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
     }
     out << "default: mxv_running = 0; break; } }\n";
     if (!obj) {
+        if (uses_std_module)
+            out << "free_program_args();\n";
         out << "return mxv_exit;\n}\n";
     } else {
         out << "}\n";

@@ -37,7 +37,6 @@ var
   col_result: integer;
   frame_start, frame_time, delay_time: integer;
   tick: integer;
-  score_text: string;
 
 procedure InitPieces;
 begin
@@ -253,8 +252,6 @@ begin
   sdl_clear(renderer_id);
   sdl_fill_rect(renderer_id, 0, 0, WIN_W, WIN_H);
 
-  score_text := 'Score: ' + inttostr(score);
-
   { draw board }
   for ry := 0 to BOARD_H - 1 do
   begin
@@ -282,7 +279,7 @@ begin
       DrawCell(rx, ry, piece_id + 1);
   end;
 
-  sdl_draw_text(renderer_id, font_id, score_text, 15, 15, 255, 255, 255, 255);
+  sdl_draw_text(renderer_id, font_id, 'Score: ' + inttostr(score), 15, 15, 255, 255, 255, 255);
   sdl_present(renderer_id);
 end;
 
@@ -371,11 +368,22 @@ begin
     halt(1);
   end;
 
-  sdl_init_text();
+  if sdl_init_text() = 0 then
+  begin
+    writeln('Could not initialize text rendering.');
+    sdl_destroy_texture(start_texture);
+    sdl_destroy_renderer(renderer_id);
+    sdl_destroy_window(window_id);
+    sdl_quit();
+    halt(1);
+  end;
+
   font_id := sdl_load_font('font.ttf', 20);
   if font_id = -1 then
   begin
     writeln('Could not open font..');
+    sdl_quit_text();
+    sdl_destroy_texture(start_texture);
     sdl_destroy_renderer(renderer_id);
     sdl_destroy_window(window_id);
     sdl_quit();
@@ -423,6 +431,7 @@ begin
   end;
 
   sdl_quit_text();
+  sdl_destroy_texture(start_texture);
   sdl_destroy_renderer(renderer_id);
   sdl_destroy_window(window_id);
   sdl_quit();

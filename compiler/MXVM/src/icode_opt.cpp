@@ -647,9 +647,11 @@ namespace mxvm {
             std::smatch m_func;
             if (std::regex_search(line, m_func, re_global_function)) {
                 std::string fn = m_func[1].str();
-                if (fn != "main") {
+                if (fn.front() != '_') {
                     macos_functions.insert(fn);
                     out.push_back("\t.globl _" + fn);
+                } else {
+                    out.push_back(line);
                 }
                 continue;
             }

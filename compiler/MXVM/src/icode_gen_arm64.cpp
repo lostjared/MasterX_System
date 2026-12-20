@@ -61,7 +61,7 @@ void emit_load(Program &program, std::ostream &out, const std::string &reg, cons
     } else {
         emit_address(out, "x16", symbol);
         if (variable.type == VarType::VAR_BYTE)
-            out << "\tldrb " << reg << ", [x16]\n";
+            out << "\tldrb w" << reg.substr(1) << ", [x16]\n";
         else
             out << "\tldr " << reg << ", [x16]\n";
     }
@@ -72,7 +72,7 @@ void emit_store(Program &program, std::ostream &out, const std::string &reg, con
         throw mx::Exception("ARM64: store destination must be a variable: " + operand.op);
     emit_address(out, "x16", arm_symbol(program, operand));
     if (program.getVariable(operand.op).type == VarType::VAR_BYTE)
-        out << "\tstrb " << reg << ", [x16]\n";
+        out << "\tstrb w" << reg.substr(1) << ", [x16]\n";
     else
         out << "\tstr " << reg << ", [x16]\n";
 }
@@ -123,6 +123,9 @@ void emit_epilogue(std::ostream &out) {
 
 void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
     add_standard();
+    bool uses_std_module = false;
+    for (const auto &ext : external)
+        uses_std_module |= ext.module && ext.mod == "std";
 
     out << ".section __DATA, __data\n";
     for (const auto &[name, variable] : vars) {
@@ -173,6 +176,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
     if (!object) {
         out << "\t.globl _main\n_main:\n";
         emit_prologue(out);
+        if (uses_std_module)
+            out << "\tbl _set_program_args\n";
     }
 
     bool done_found = false;
@@ -456,11 +461,19 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             emit_epilogue(out);
             break;
         case DONE:
-            if (instruction.instruction == DONE) { out << "\tmov x0, #0\n"; done_found = true; }
+            if (!object && uses_std_module)
+                out << "\tbl _free_program_args\n";
+            out << "\tmov x0, #0\n";
+            done_found = true;
             emit_epilogue(out);
             break;
         case EXIT:
-            emit_load(*this, out, "x0", instruction.op1);
+            if (!object && uses_std_module) {
+                emit_load(*this, out, "x19", instruction.op1);
+                out << "\tbl _free_program_args\n\tmov x0, x19\n";
+            } else {
+                emit_load(*this, out, "x0", instruction.op1);
+            }
             out << "\tbl _exit\n";
             break;
         case ALLOC:
@@ -473,7 +486,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             out << "\tbl _calloc\n";
             emit_store(*this, out, "x0", instruction.op1);
             break;
-        case REALLOC:
+        case REALLOC: {
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_POINTER)
                 throw mx::Exception("ARM64: realloc destination must be a pointer variable");
             emit_load(*this, out, "x0", instruction.op1);
@@ -481,12 +494,25 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             else emit_imm(out, "x1", "1");
             if (!instruction.op2.op.empty()) emit_load(*this, out, "x2", instruction.op2);
             else emit_imm(out, "x2", "8");
-            out << "\tmul x1, x1, x2\n\tbl _realloc\n";
+            const auto done = ".arm64_realloc_done_" + std::to_string(pc);
+            const auto zero = ".arm64_realloc_zero_" + std::to_string(pc);
+            out << "\tcmp x2, #0\n\tb.le " << done << "\n";
+            out << "\tcmp x1, #0\n\tb.lt " << done << "\n\tb.eq " << zero << "\n";
+            out << "\tumulh x3, x1, x2\n\tcbnz x3, " << done << "\n";
+            out << "\tmul x1, x1, x2\n\ttbnz x1, #63, " << done << "\n";
+            out << "\tbl _realloc\n\tcbz x0, " << done << "\n";
             emit_store(*this, out, "x0", instruction.op1);
+            out << "\tb " << done << "\n" << zero << ":\n\tbl _free\n";
+            emit_store(*this, out, "xzr", instruction.op1);
+            out << done << ":\n";
             break;
+        }
         case FREE:
+            if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_POINTER)
+                throw mx::Exception("ARM64: free requires a pointer variable");
             emit_load(*this, out, "x0", instruction.op1);
             out << "\tcbz x0, .arm64_free_done_" << pc << "\n\tbl _free\n.arm64_free_done_" << pc << ":\n";
+            emit_store(*this, out, "xzr", instruction.op1);
             break;
         case LOAD: {
             if (!isVariable(instruction.op1.op) || !isVariable(instruction.op2.op))
@@ -559,7 +585,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         case STACK_LOAD:
             if (!isVariable(instruction.op1.op)) throw mx::Exception("ARM64: stack_load destination must be a variable");
             emit_load(*this, out, "x0", instruction.op2);
-            out << "\tldr x1, [sp, x0, lsl #3]\n";
+            out << "\tlsl x0, x0, #1\n\tldr x1, [sp, x0, lsl #3]\n";
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 out << "\tfmov d0, x1\n";
                 emit_float_store(*this, out, "d0", instruction.op1);
@@ -568,6 +594,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         case STACK_STORE:
             if (!isVariable(instruction.op1.op)) throw mx::Exception("ARM64: stack_store source must be a variable");
             emit_load(*this, out, "x0", instruction.op2);
+            out << "\tlsl x0, x0, #1\n";
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 emit_float_load(*this, out, "d0", instruction.op1);
                 out << "\tstr d0, [sp, x0, lsl #3]\n";
@@ -579,20 +606,21 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
         case STACK_SUB:
             if (!instruction.op1.op.empty()) emit_load(*this, out, "x0", instruction.op1);
             else emit_imm(out, "x0", "1");
-            out << "\tlsl x0, x0, #3\n\tadd sp, sp, x0\n";
+            out << "\tlsl x0, x0, #4\n\tadd sp, sp, x0\n";
             break;
         case GETLINE: {
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_STRING ||
                 getVariable(instruction.op1.op).var_value.buffer_size == 0)
                 throw mx::Exception("ARM64: getline destination must be a string buffer variable");
-            static unsigned getline_label = 0;
-            const std::string skip = ".arm64_getline_empty_" + std::to_string(getline_label++);
+            const std::string skip = ".arm64_getline_done_" + std::to_string(pc);
             emit_load(*this, out, "x0", instruction.op1, true);
             emit_imm(out, "x1", std::to_string(getVariable(instruction.op1.op).var_value.buffer_size));
-            emit_address(out, "x16", getPlatformSymbolName("stdin"));
-            out << "\tldr x2, [x16]\n\tbl _fgets\n";
-            emit_load(*this, out, "x0", instruction.op1, true);
-            out << "\tbl _strlen\n\tcbz x0, " << skip << "\n\tsub x2, x0, #1\n\tstrb wzr, [x1, x2]\n" << skip << ":\n";
+            out << "\tadrp x16, ___stdinp@GOTPAGE\n\tldr x16, [x16, ___stdinp@GOTPAGEOFF]\n";
+            out << "\tldr x2, [x16]\n\tbl _fgets\n\tcbz x0, " << skip << "\n";
+            out << "\tbl _strlen\n\tcbz x0, " << skip << "\n\tsub x2, x0, #1\n";
+            emit_load(*this, out, "x1", instruction.op1, true);
+            out << "\tldrb w3, [x1, x2]\n\tcmp w3, #10\n\tb.ne " << skip
+                << "\n\tstrb wzr, [x1, x2]\n" << skip << ":\n";
             break;
         }
         case LEA:
