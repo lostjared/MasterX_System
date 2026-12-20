@@ -102,6 +102,7 @@ struct Args {
     bool Makefile = false;
     bool only_test = false;
     std::string toolchain;
+    bool vc = false;
 };
 
 template <typename T>
@@ -245,7 +246,8 @@ Args proc_args(int argc, char **argv) {
         .addOptionDouble(140, "makefile", "generate Makefile")
         .addOptionDouble(141, "dry-run", "check for correctness do not execute")
         .addOptionSingleValue('T', "toolchain prefix")
-        .addOptionDoubleValue(142, "toolchain", "cross-compilation toolchain prefix (e.g. x86_64-w64-mingw32)");
+        .addOptionDoubleValue(142, "toolchain", "cross-compilation toolchain prefix (e.g. x86_64-w64-mingw32)")
+        .addOptionDouble(143, "vc", "compile generic C with MSVC cl.exe");
 
     if (argc == 1) {
         print_help(argz);
@@ -257,6 +259,9 @@ Args proc_args(int argc, char **argv) {
             switch (value) {
             case 141:
                 args.only_test = true;
+                break;
+            case 143:
+                args.vc = true;
                 break;
             case 'T':
             case 142:
@@ -419,13 +424,16 @@ int process_arguments(Args *args) {
         if (exitCode == 0) {
             if (mxvm::Program::base != nullptr && !mxvm::Program::base->root_name.empty()) {
                 if (args->target == vm_target::generic) {
-                    std::string compiler = args->toolchain.empty() ? "cc" : args->toolchain + "-gcc";
-#ifdef _MSC_VER
-                    if (args->toolchain.empty())
-                        compiler = "cl";
-#endif
-                    if (const char *cc_env = getenv("CC"); cc_env != nullptr)
-                        compiler = cc_env;
+                    // --vc is explicit and always uses cl.exe. Otherwise an
+                    // explicitly supplied toolchain takes precedence, with
+                    // CC only providing the default compiler override.
+                    std::string compiler = args->vc
+                        ? "cl"
+                        : (args->toolchain.empty() ? "cc" : args->toolchain + "-gcc");
+                    if (!args->vc && args->toolchain.empty()) {
+                        if (const char *cc_env = getenv("CC"); cc_env != nullptr)
+                            compiler = cc_env;
+                    }
                     std::ostringstream cc_cmd;
                     cc_cmd << compiler << " ";
                     for (const auto &f : mxvm::Program::base->filenames)
@@ -438,17 +446,15 @@ int process_arguments(Args *args) {
                     for (const auto &m : arch)
                     {
                         cc_cmd << '"' << args->module_path << "/modules/" << m;
-#ifdef _MSC_VER
-                        cc_cmd << "/mxvm_" << m << "_static.lib\" ";
-#else
-                        cc_cmd << "/libmxvm_" << m << "_static.a\" ";
-#endif
+                        if (args->vc)
+                            cc_cmd << "/mxvm_" << m << "_static.lib\" ";
+                        else
+                            cc_cmd << "/libmxvm_" << m << "_static.a\" ";
                     }
-#ifdef _MSC_VER
-                    cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";
-#else
-                    cc_cmd << "-lm -o \"" << mxvm::Program::base->root_name << "\"";
-#endif
+                    if (args->vc)
+                        cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";
+                    else
+                        cc_cmd << "-lm -o \"" << mxvm::Program::base->root_name << "\"";
                     std::cout << cc_cmd.str() << "\n";
                     if (system(cc_cmd.str().c_str()) != 0) {
                         std::cerr << Col("MXVM: ", mx::Color::RED) << "C compilation/linking failed\n";
@@ -993,6 +999,8 @@ void createMakefile(Args *args) {
                 << " --target " << args->target;
     if (!args->toolchain.empty())
         compile_cmd << " --toolchain " << args->toolchain;
+    if (args->vc)
+        compile_cmd << " --vc";
     if (!args->include_path.empty())
         compile_cmd << " --include \"" << args->include_path << "\"";
 
@@ -1015,6 +1023,8 @@ void createMakefile(Args *args) {
          << " --target " << args->target;
     if (!args->toolchain.empty())
         file << " --toolchain " << args->toolchain;
+    if (args->vc)
+        file << " --vc";
     file << "\n\n";
     file << "clean:\n";
     file << "\trm -f $(PROGRAM) $(PROGRAM).exe *.o *.s\n";
