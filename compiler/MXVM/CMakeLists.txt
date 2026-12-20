@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(mxvm LANGUAGES C CXX VERSION 1.1.0)
+project(mxvm LANGUAGES C CXX VERSION 2.1.0)
 
 # CMake 4.3 normalizes runtime-dependency paths before applying the Windows
 # exclusion regexes below.  Set the policy explicitly to keep installs quiet
