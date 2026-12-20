@@ -1,10 +1,21 @@
 #include "mxvk.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef _WIN32
 #include <windows.h>
 static HMODULE mxvk_library;
+static HMODULE mxvk_load_path(const char *base, const char *suffix) {
+    char path[MAX_PATH];
+    const size_t base_length = strlen(base);
+    const size_t suffix_length = strlen(suffix);
+    if (base_length + suffix_length >= MAX_PATH)
+        return NULL;
+    memcpy(path, base, base_length);
+    memcpy(path + base_length, suffix, suffix_length + 1);
+    return LoadLibraryA(path);
+}
 static void *mxvk_symbol(const char *name) {
     return (void *)GetProcAddress(mxvk_library, name);
 }
@@ -24,6 +35,28 @@ static int mxvk_load(void) {
     const char *names[] = {requested, "ls-mxvk.dll", "mxvk.dll", NULL};
     for (size_t i = 0; names[i] && !mxvk_library; ++i)
         mxvk_library = LoadLibraryA(names[i]);
+    if (!mxvk_library) {
+        char executable[MAX_PATH];
+        DWORD length = GetModuleFileNameA(NULL, executable, MAX_PATH);
+        if (length > 0 && length < MAX_PATH) {
+            char *separator = strrchr(executable, '\\');
+            if (separator)
+                *separator = '\0';
+            for (int level = 0; level < 5 && !mxvk_library; ++level) {
+                mxvk_library = mxvk_load_path(executable, "\\ls-mxvk.dll");
+                if (!mxvk_library) {
+                    mxvk_library = mxvk_load_path(executable, "\\bin\\ls-mxvk.dll");
+                }
+                if (!mxvk_library) {
+                    mxvk_library = mxvk_load_path(executable, "\\modules\\ls-mxvk.dll");
+                }
+                separator = strrchr(executable, '\\');
+                if (!separator)
+                    break;
+                *separator = '\0';
+            }
+        }
+    }
 #else
     const char *names[] = {requested, "libls-mxvk.so", "libmxvk.so", "libls-mxvk.dylib", NULL};
     for (size_t i = 0; names[i] && !mxvk_library; ++i)

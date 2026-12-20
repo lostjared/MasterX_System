@@ -160,6 +160,15 @@ namespace pascal {
         bool generateWithResult(CodeGenVisitor &visitor, const std::string &funcName, const std::vector<std::unique_ptr<ASTNode>> &arguments) override;
     };
 
+    /** @brief Handler for the MXVK compatibility module */
+    class MXVKFunctionHandler : public BuiltinFunctionHandler {
+      public:
+        bool canHandle(const std::string &funcName) const override;
+        void generate(CodeGenVisitor &visitor, const std::string &funcName, const std::vector<std::unique_ptr<ASTNode>> &arguments) override;
+        bool generateWithResult(CodeGenVisitor &visitor, const std::string &funcName, const std::vector<std::unique_ptr<ASTNode>> &arguments) override;
+        VarType getReturnType(const std::string &funcName) const override;
+    };
+
     /** @brief Built-in handler for Pascal file I/O procedures (assign, reset, rewrite, append, close, eof, eoln) */
     class FileFunctionHandler : public BuiltinFunctionHandler {
       public:
@@ -884,6 +893,7 @@ namespace pascal {
         friend class MathFunctionHandler;
         friend class StdFunctionHandler;
         friend class SDLFunctionHandler;
+        friend class MXVKFunctionHandler;
         friend class StringFunctionHandler;
         friend class FileFunctionHandler;
 
@@ -971,6 +981,7 @@ namespace pascal {
             builtinRegistry.registerHandler(std::make_unique<IOFunctionHandler>());
             builtinRegistry.registerHandler(std::make_unique<StdFunctionHandler>());
             builtinRegistry.registerHandler(std::make_unique<SDLFunctionHandler>());
+            builtinRegistry.registerHandler(std::make_unique<MXVKFunctionHandler>());
             builtinRegistry.registerHandler(std::make_unique<StringFunctionHandler>());
             builtinRegistry.registerHandler(std::make_unique<FileFunctionHandler>());
         }

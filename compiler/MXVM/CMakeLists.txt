@@ -158,6 +158,8 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mxvm_src/
     DESTINATION examples/mxvm)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
     DESTINATION examples/pascal)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/darkside.pas
+    DESTINATION examples/mxvk)
 
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
