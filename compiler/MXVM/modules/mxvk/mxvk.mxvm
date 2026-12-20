@@ -1,97 +1,22 @@
 module mxvk {
-    extern mxvk_open
     extern mxvk_open_window
-    extern mxvk_open_headless
     extern mxvk_close
     extern mxvk_running
-    extern mxvk_console_attach
-    extern mxvk_console_set_font_size
-    extern mxvk_console_visible
-    extern mxvk_console_print
-    extern mxvk_console_read
-    extern mxvk_console_wait_for_source
-    extern mxvk_console_eval
-    extern mxvk_console_background_load
-    extern mxvk_console_background_draw
     extern mxvk_clear_color
     extern mxvk_present
-    extern mxvk_headless
     extern mxvk_width
-    extern mxvk_height
-    extern mxvk_render_size
-    extern mxvk_window_title
-    extern mxvk_window_resizable
-    extern mxvk_window_fullscreen
-    extern mxvk_cursor
-    extern mxvk_key
-    extern mxvk_key_down
-    extern mxvk_mouse_button
-    extern mxvk_mouse_button_down
-    extern mxvk_mouse_wheel_y
-    extern mxvk_mouse_x
-    extern mxvk_mouse_y
-    extern mxvk_ticks
-    extern mxvk_delay
-    extern mxvk_gamepads
-    extern mxvk_gamepad_open
-    extern mxvk_gamepad_button
-    extern mxvk_gamepad_axis
-    extern mxvk_gamepad_close
-    extern mxvk_snapshot
-    extern mxvk_readback
-    extern mxvk_pixel
     extern mxvk_font
-    extern mxvk_font_default
-    extern mxvk_preview_font
-    extern mxvk_text
-    extern mxvk_preview_text
     extern mxvk_text_width
-    extern mxvk_text_height
-    extern mxvk_sprite_load
-    extern mxvk_sprite_load_layers
-    extern mxvk_sprite_create
-    extern mxvk_sprite_destroy
-    extern mxvk_sprite_width
-    extern mxvk_sprite_height
-    extern mxvk_sprite_draw
-    extern mxvk_sprite_rotate
-    extern mxvk_sprite_fill
-    extern mxvk_sprite_upload_hex
-    extern mxvk_sprite_filter
-    extern mxvk_sprite_params
-    extern mxvk_sprite_effects
-    extern mxvk_video_sprite_create
-    extern mxvk_video_shader_step
-    extern mxvk_video_shader_frame
-    extern mxvk_post_shader
-    extern mxvk_post_params
-    extern mxvk_post_time
-    extern mxvk_post_clear
-    extern mxvk_camera
-    extern mxvk_sprite3d_load
-    extern mxvk_sprite3d_draw
-    extern mxvk_sprite3d_depth
-    extern mxvk_sprite3d_destroy
-    extern mxvk_model_load
     extern mxvk_model_load_ex
     extern mxvk_model_params
     extern mxvk_model_draw
-    extern mxvk_model_destroy
-    extern mxvk_has_cuda
-    extern mxvk_has_capture
-    extern mxvk_has_audio
-    extern mxvk_has_recording
-    extern mxvk_record_start
-    extern mxvk_record_start_options
-    extern mxvk_record_present
-    extern mxvk_record_stop
-    extern mxvk_capture_file
-    extern mxvk_capture_camera
-    extern mxvk_capture_read
-    extern mxvk_capture_get
-    extern mxvk_capture_close
-    extern mxvk_audio_load
-    extern mxvk_audio_play
-    extern mxvk_audio_playing
-    extern mxvk_audio_stop_music
+    extern mxvk_post_shader
+    extern mxvk_post_time
+    extern mxvk_camera
+    extern mxvk_text
+    extern mxvk_mouse_x
+    extern mxvk_mouse_y
+    extern mxvk_mouse_wheel_y
+    extern mxvk_mouse_button_down
+    extern mxvk_ticks
 }
