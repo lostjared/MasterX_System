@@ -641,24 +641,73 @@ namespace mxvm {
     void Program::generateFunctionCall(std::ostream &out, const std::string &name, std::vector<Operand> &op) {
         const std::vector<Operand> &args = op;
         xmm_offset = 0;
-        size_t stack_args = (args.size() > 6) ? (args.size() - 6) : 0;
 
         out << "\tmovq %rsp, %rbx\n";
         out << "\tandq $-16, %rsp\n";
 
-        if (stack_args) {
-            size_t stack_bytes = stack_args * 8;
-            size_t aligned = (stack_bytes + 15) & ~(size_t)15;
+        // System V assigns integer and floating-point arguments from separate
+        // register sequences.  The old shared counter stopped after six total
+        // arguments, so calls such as mxvk_camera(float x, ..., float far)
+        // silently omitted the final XMM arguments and used uninitialised
+        // values.  Classify every argument first, then spill only arguments
+        // which exceed their own register class.
+        struct SysVArgument {
+            Operand operand;
+            bool floating;
+            int register_index;
+            size_t stack_index;
+        };
+        std::vector<SysVArgument> locations;
+        std::vector<size_t> stack_locations;
+        int integer_register = 0;
+        int float_register = 0;
+        for (const auto &arg : args) {
+            const bool floating = isVariable(arg.op) &&
+                                  getVariable(arg.op).type == VarType::VAR_FLOAT;
+            int register_index = -1;
+            if (floating) {
+                if (float_register < 8)
+                    register_index = float_register++;
+            } else if (integer_register < 6) {
+                register_index = integer_register++;
+            }
+            const size_t stack_index = register_index < 0 ? stack_locations.size() : 0;
+            if (register_index < 0)
+                stack_locations.push_back(locations.size());
+            locations.push_back({arg, floating, register_index, stack_index});
+        }
+
+        if (!stack_locations.empty()) {
+            const size_t stack_bytes = stack_locations.size() * 8;
+            const size_t aligned = (stack_bytes + 15) & ~(size_t)15;
             out << "\tsubq $" << aligned << ", %rsp\n";
-            for (size_t idx = 6, slot = 0; idx < args.size(); ++idx, ++slot) {
-                generateLoadVar(out, VarType::VAR_INTEGER, "%rax", args[idx]);
-                out << "\tmovq %rax, " << (slot * 8) << "(%rsp)\n";
+        }
+
+        // Spill first: the temporary registers used to materialize stack
+        // arguments must not overwrite already prepared register arguments.
+        for (const auto &location : locations) {
+            if (location.register_index < 0) {
+                if (location.floating) {
+                    generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", location.operand);
+                    out << "\tmovsd %xmm0, " << (location.stack_index * 8) << "(%rsp)\n";
+                } else {
+                    generateLoadVar(out, VarType::VAR_INTEGER, "%rax", location.operand);
+                    out << "\tmovq %rax, " << (location.stack_index * 8) << "(%rsp)\n";
+                }
             }
         }
 
-        int reg_count = 0;
-        for (size_t z = 0; z < args.size() && reg_count < 6; ++z, ++reg_count) {
-            generateLoadVar(out, reg_count, args[z]);
+        for (const auto &location : locations) {
+            if (location.register_index >= 0) {
+                if (location.floating)
+                    generateLoadVar(out, VarType::VAR_FLOAT,
+                                    "%xmm" + std::to_string(location.register_index),
+                                    location.operand);
+                else
+                    generateLoadVar(out, VarType::VAR_INTEGER,
+                                    getRegisterByIndex(location.register_index, VarType::VAR_INTEGER),
+                                    location.operand);
+            }
         }
 
         out << "\txor %eax, %eax\n";
@@ -1667,37 +1716,68 @@ namespace mxvm {
                 args.push_back(v);
         }
 
-        int total = 0;
-        const size_t stack_args = (args.size() > 5) ? (args.size() - 5) : 0;
-
         out << "\tmovq %rsp, %rbx\n";
         out << "\tandq $-16, %rsp\n";
 
-        if (stack_args) {
-            size_t stack_bytes = stack_args * 8;
-            size_t aligned = (stack_bytes + 15) & ~(size_t)15;
-            out << "\tsubq $" << aligned << ", %rsp\n";
-            size_t slot = 0;
-            for (size_t idx = 6; idx <= args.size(); ++idx, ++slot) {
-                size_t aidx = idx - 1;
-                if (isVariable(args[aidx].op)) {
-                    Variable &v = getVariable(args[aidx].op);
-                    if (v.type == VarType::VAR_FLOAT) {
-                        generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", args[aidx]);
-                        out << "\tmovsd %xmm0, " << (slot * 8) << "(%rsp)\n";
-                    } else {
-                        generateLoadVar(out, v.type, "%rax", args[aidx]);
-                        out << "\tmovq %rax, " << (slot * 8) << "(%rsp)\n";
-                    }
-                } else {
-                    out << "\tmovq $" << args[aidx].op << ", " << (slot * 8) << "(%rsp)\n";
-                }
+        // printf has already consumed the first integer argument register
+        // (%rdi) for the format string.  Floating-point arguments still start
+        // at %xmm0, and each register class advances independently under the
+        // System V ABI.
+        struct PrintArgument {
+            Operand operand;
+            bool floating;
+            int register_index;
+            size_t stack_index;
+        };
+        std::vector<PrintArgument> locations;
+        std::vector<size_t> stack_locations;
+        int integer_register = 1;
+        int float_register = 0;
+        for (const auto &arg : args) {
+            const bool floating = isVariable(arg.op) &&
+                                  getVariable(arg.op).type == VarType::VAR_FLOAT;
+            int register_index = -1;
+            if (floating) {
+                if (float_register < 8)
+                    register_index = float_register++;
+            } else if (integer_register < 6) {
+                register_index = integer_register++;
             }
+            const size_t stack_index = register_index < 0 ? stack_locations.size() : 0;
+            if (register_index < 0)
+                stack_locations.push_back(locations.size());
+            locations.push_back({arg, floating, register_index, stack_index});
         }
 
-        int reg_count = 1;
-        for (size_t z = 0; z < args.size() && reg_count < 6; ++z, ++reg_count) {
-            total += generateLoadVar(out, reg_count, args[z]);
+        if (!stack_locations.empty()) {
+            const size_t stack_bytes = stack_locations.size() * 8;
+            const size_t aligned = (stack_bytes + 15) & ~(size_t)15;
+            out << "\tsubq $" << aligned << ", %rsp\n";
+        }
+
+        int total = 0;
+        for (const auto &location : locations) {
+            if (location.register_index < 0 && location.floating) {
+                generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", location.operand);
+                out << "\tmovsd %xmm0, " << (location.stack_index * 8) << "(%rsp)\n";
+            } else if (location.register_index < 0) {
+                generateLoadVar(out, VarType::VAR_INTEGER, "%rax", location.operand);
+                out << "\tmovq %rax, " << (location.stack_index * 8) << "(%rsp)\n";
+            }
+        }
+        for (const auto &location : locations) {
+            if (location.register_index >= 0) {
+                if (location.floating) {
+                    generateLoadVar(out, VarType::VAR_FLOAT,
+                                    "%xmm" + std::to_string(location.register_index),
+                                    location.operand);
+                    ++total;
+                } else {
+                    generateLoadVar(out, VarType::VAR_INTEGER,
+                                    getRegisterByIndex(location.register_index, VarType::VAR_INTEGER),
+                                    location.operand);
+                }
+            }
         }
         if (total == 0) {
             out << "\txor %eax, %eax\n";
