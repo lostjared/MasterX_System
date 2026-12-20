@@ -249,31 +249,45 @@ namespace mxvm {
                 return 0;
             }
 
-            switch (v.type) {
-            case VarType::VAR_INTEGER:
-            case VarType::VAR_POINTER:
-            case VarType::VAR_EXTERN: {
-                auto ra = x64_reg_vars.find(op.op);
-                if (ra != x64_reg_vars.end()) {
-                    if (ra->second != reg)
-                        out << "\tmovq " << ra->second << ", " << reg << "\n";
+            if (type == VarType::VAR_FLOAT) {
+                if (v.type == VarType::VAR_FLOAT) {
+                    out << "\tmovsd " << getMangledName(op) << "(%rip), " << reg << "\n";
+                } else if (v.type == VarType::VAR_INTEGER || v.type == VarType::VAR_POINTER ||
+                           v.type == VarType::VAR_EXTERN) {
+                    auto ra = x64_reg_vars.find(op.op);
+                    if (ra != x64_reg_vars.end())
+                        out << "\tmovq " << ra->second << ", %rax\n";
+                    else
+                        out << "\tmovq " << getMangledName(op) << "(%rip), %rax\n";
+                    out << "\tcvtsi2sd %rax, " << reg << "\n";
+                } else if (v.type == VarType::VAR_BYTE) {
+                    out << "\tmovzbq " << getMangledName(op) << "(%rip), %rax\n";
+                    out << "\tcvtsi2sd %rax, " << reg << "\n";
                 } else {
-                    out << "\tmovq " << getMangledName(op) << "(%rip), " << reg << "\n";
+                    throw mx::Exception("LoadVar: unsupported source type for float");
                 }
-                break;
-            }
-            case VarType::VAR_BYTE:
-                out << "\tmovzbq " << getMangledName(op) << "(%rip), " << reg << "\n";
-                break;
-            case VarType::VAR_FLOAT:
-                out << "\tmovsd " << getMangledName(op) << "(%rip), " << reg << "\n";
                 count = 1;
-                break;
-            case VarType::VAR_STRING:
+            } else if (type == VarType::VAR_INTEGER || type == VarType::VAR_POINTER ||
+                       type == VarType::VAR_EXTERN) {
+                if (v.type == VarType::VAR_FLOAT) {
+                    out << "\tmovsd " << getMangledName(op) << "(%rip), %xmm0\n";
+                    out << "\tcvttsd2si %xmm0, " << reg << "\n";
+                } else if (v.type == VarType::VAR_INTEGER || v.type == VarType::VAR_POINTER ||
+                           v.type == VarType::VAR_EXTERN) {
+                    auto ra = x64_reg_vars.find(op.op);
+                    if (ra != x64_reg_vars.end()) {
+                        if (ra->second != reg)
+                            out << "\tmovq " << ra->second << ", " << reg << "\n";
+                    } else {
+                        out << "\tmovq " << getMangledName(op) << "(%rip), " << reg << "\n";
+                    }
+                } else if (v.type == VarType::VAR_BYTE) {
+                    out << "\tmovzbq " << getMangledName(op) << "(%rip), " << reg << "\n";
+                } else {
+                    throw mx::Exception("LoadVar: unsupported source type for integer");
+                }
+            } else if (type == VarType::VAR_STRING) {
                 out << "\tleaq " << getMangledName(op) << "(%rip), " << reg << "\n";
-                break;
-            default:
-                break;
             }
         } else {
             if (op.type == OperandType::OP_CONSTANT && type == VarType::VAR_INTEGER)
