@@ -8,6 +8,7 @@
  */
 #include "mxvm/icode.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <iomanip>
 #include <set>
@@ -91,6 +92,10 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"set_draw_color", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"fill_rect", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"render_texture", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"create_render_target", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
+    {"set_render_target", {"sdl", "void", "int64_t, int64_t", nullptr}},
+    {"destroy_render_target", {"sdl", "void", "int64_t", nullptr}},
+    {"present_scaled", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"clear", {"sdl", "void", "int64_t", nullptr}},
     {"present", {"sdl", "void", "int64_t", nullptr}},
     {"get_ticks", {"sdl", "int64_t", "void", "i"}},
@@ -235,57 +240,122 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
     out << "\nstatic int64_t mxv_rax_i; static double mxv_rax_f; static void *mxv_rax_p;\n"
            "typedef union { int64_t i; double f; void *p; } mxv_stack_value;\n"
            "static mxv_stack_value mxv_stack[4096]; static size_t mxv_sp;\n"
-           "static size_t mxv_calls[1024]; static size_t mxv_cp; static size_t mxv_start_pc;\n\n";
+           "typedef struct { int zero, less, greater, status; } mxv_flags;\n\n";
 
-    if (!obj)
-        out << "int main(int mxv_argc, char **mxv_argv) {\n";
-    else
-        out << "void " << c_name(name) << "_entry(void) {\n";
-    out << "size_t mxv_pc = mxv_start_pc;\n";
-    if (!obj)
-        out << "int mxv_exit = 0;\n";
-    out << "int mxv_zero = 0, mxv_less = 0, mxv_greater = 0;\n";
-    if (uses_std_module && !obj)
-        out << "set_program_args(mxv_argc, (const char **)mxv_argv);\n";
-    // Only indirect transfers (object entry and local return) need a switch.
+    // Split only at entries with no fallthrough and no branch crossing the
+    // boundary. Multiple entries into one region share a small entry switch.
     std::unordered_map<std::string, size_t> label_targets;
+    std::set<size_t> entries{0};
     std::unordered_set<size_t> targets;
-    std::set<size_t> dispatch_targets;
     for (const auto &[label, location] : labels) {
-        const auto index = static_cast<size_t>(location.first);
-        label_targets[label] = index;
-        targets.insert(index);
+        label_targets[label] = location.first;
         if (obj && location.second)
-            dispatch_targets.insert(index);
+            entries.insert(location.first);
     }
+    std::vector<size_t> spans(inc.size() + 1);
     for (size_t index = 0; index < inc.size(); ++index) {
         const auto &instruction = inc[index];
-        if (instruction.instruction == CALL && label_targets.contains(instruction.op1.op)) {
-            targets.insert(index + 1);
-            dispatch_targets.insert(index + 1);
+        const auto op = instruction.instruction;
+        const auto label = label_targets.find(instruction.op1.op);
+        if (label == label_targets.end())
+            continue;
+        const auto dest = label->second;
+        if (op == CALL) {
+            entries.insert(dest);
+        } else if ((op >= JMP && op <= JB) || (op >= JAE && op <= JNS)) {
+            targets.insert(dest);
+            const auto first = std::min(index, dest);
+            spans[first] = std::max(spans[first], std::max(index, dest));
         }
     }
-    if (obj) {
-        targets.insert(0);
-        dispatch_targets.insert(0);
-        out << "goto mxv_dispatch;\n";
+
+    // A comparison can feed a C branch directly if every flag consumer
+    // has its own comparison and cannot be entered from another path.
+    const auto comparison = [](Inc op) -> const char * {
+        switch (op) {
+        case JE: case JZ: return "==";
+        case JNE: case JNZ: return "!=";
+        case JL: case JB: return "<";
+        case JLE: case JBE: return "<=";
+        case JG: case JA: return ">";
+        case JGE: case JAE: return ">=";
+        default: return nullptr;
+        }
+    };
+    bool direct_comparisons = true;
+    for (size_t i = 0; i < inc.size(); ++i) {
+        if (comparison(inc[i].instruction) &&
+            (entries.contains(i) || targets.contains(i) ||
+             (inc[i - 1].instruction != CMP && inc[i - 1].instruction != FCMP))) {
+            direct_comparisons = false;
+            break;
+        }
     }
 
+    std::vector<std::vector<size_t>> regions{{0}};
+    size_t last_crossing = 0;
+    for (size_t i = 1; i < inc.size(); ++i) {
+        last_crossing = std::max(last_crossing, spans[i - 1]);
+        if (!entries.contains(i))
+            continue;
+        const auto previous = inc[i - 1].instruction;
+        if (i > last_crossing && (previous == RET || previous == DONE || previous == EXIT || previous == JMP))
+            regions.emplace_back();
+        regions.back().push_back(i);
+    }
+    std::unordered_map<size_t, std::string> calls;
+    for (const auto &region : regions) {
+        if (inc.empty())
+            break;
+        const auto function = "mxv_run_" + std::to_string(region.front());
+        out << "static int " << function << "(mxv_flags *flags";
+        if (region.size() > 1)
+            out << ", size_t entry";
+        out << ");\n";
+        for (const auto entry : region) {
+            calls[entry] = function + "(flags" + (region.size() > 1 ? ", " + std::to_string(entry) : "") + ")";
+            if (entry != region.front())
+                targets.insert(entry);
+        }
+    }
+    // Falling off the instruction stream terminates the current program.
+    calls[inc.size()] = "1";
+
     const auto target = [&](size_t index) {
-        return index < inc.size() ? "mxv_label_" + std::to_string(index) : "mxv_finish";
+        return "mxv_label_" + std::to_string(index);
     };
 
-    auto jump = [&](const Instruction &instruction, const char *condition) {
+    auto jump = [&](const Instruction &instruction, const std::string &condition) {
         const auto it = label_targets.find(instruction.op1.op);
         if (it == label_targets.end())
             throw mx::Exception("C backend: unknown jump label: " + instruction.op1.op);
         if (instruction.instruction != JMP)
             out << "if (" << condition << ") ";
-        out << "goto " << target(it->second) << ";\n";
+        if (it->second >= inc.size())
+            out << "return 1;\n";
+        else
+            out << "goto " << target(it->second) << ";\n";
     };
 
+    size_t next_region = 0;
     for (size_t index = 0; index < inc.size(); ++index) {
         const auto &instruction = inc[index];
+        if (next_region < regions.size() && regions[next_region].front() == index) {
+            if (next_region != 0)
+                out << "}\n";
+            const auto &region = regions[next_region++];
+            out << "\nstatic int mxv_run_" << index << "(mxv_flags *flags";
+            if (region.size() > 1) {
+                out << ", size_t entry) {\nswitch (entry) {\n";
+                for (const auto entry : region)
+                    if (entry != index)
+                        out << "case " << entry << ": goto " << target(entry) << ";\n";
+                out << "}\n";
+            } else {
+                out << ") {\n";
+            }
+            out << "(void)flags;\n";
+        }
         if (targets.contains(index))
             out << target(index) << ":\n";
         const auto dst = [&] { return c_name(getMangledName(instruction.op1.op)); };
@@ -327,18 +397,28 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         case NOT: out << dst() << " = !" << value(instruction.op1) << ";\n"; break;
         case CMP: case FCMP: {
             const auto type = (operand_type(*this, instruction.op1) == VarType::VAR_FLOAT || operand_type(*this, instruction.op2) == VarType::VAR_FLOAT) ? VarType::VAR_FLOAT : VarType::VAR_INTEGER;
-            out << "mxv_zero = (" << value(instruction.op1, type) << " == " << value(instruction.op2, type) << ");\n"
-                << "mxv_less = (" << value(instruction.op1, type) << " < " << value(instruction.op2, type) << ");\n"
-                << "mxv_greater = (" << value(instruction.op1, type) << " > " << value(instruction.op2, type) << ");\n";
+            if (direct_comparisons) {
+                if (index + 1 < inc.size()) {
+                    const auto &branch = inc[index + 1];
+                    if (const auto op = comparison(branch.instruction)) {
+                        jump(branch, value(instruction.op1, type) + " " + op + " " + value(instruction.op2, type));
+                        ++index;
+                    }
+                }
+                break;
+            }
+            out << "flags->zero = (" << value(instruction.op1, type) << " == " << value(instruction.op2, type) << ");\n"
+                << "flags->less = (" << value(instruction.op1, type) << " < " << value(instruction.op2, type) << ");\n"
+                << "flags->greater = (" << value(instruction.op1, type) << " > " << value(instruction.op2, type) << ");\n";
             break;
         }
         case JMP: jump(instruction, "1"); break;
-        case JE: case JZ: jump(instruction, "mxv_zero"); break;
-        case JNE: case JNZ: jump(instruction, "!mxv_zero"); break;
-        case JL: case JB: jump(instruction, "mxv_less"); break;
-        case JLE: case JBE: jump(instruction, "mxv_less || mxv_zero"); break;
-        case JG: case JA: jump(instruction, "mxv_greater"); break;
-        case JGE: case JAE: jump(instruction, "mxv_greater || mxv_zero"); break;
+        case JE: case JZ: jump(instruction, "flags->zero"); break;
+        case JNE: case JNZ: jump(instruction, "!flags->zero"); break;
+        case JL: case JB: jump(instruction, "flags->less"); break;
+        case JLE: case JBE: jump(instruction, "flags->less || flags->zero"); break;
+        case JG: case JA: jump(instruction, "flags->greater"); break;
+        case JGE: case JAE: jump(instruction, "flags->greater || flags->zero"); break;
         case JC: jump(instruction, "0"); break;
         case JNC: jump(instruction, "1"); break;
         case JP: jump(instruction, "0"); break;
@@ -348,15 +428,11 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         case JS: jump(instruction, "0"); break;
         case JNS: jump(instruction, "1"); break;
         case EXIT:
-            out << (obj ? "(void)" : "mxv_exit = (int)") << value(instruction.op1) << ";\n";
-            out << "goto mxv_finish;\n";
+            out << "flags->status = (int)" << value(instruction.op1) << ";\n";
+            out << "return 1;\n";
             break;
-        case DONE: out << "goto mxv_finish;\n"; break;
-        case RET:
-            out << "if (mxv_cp == 0) goto mxv_finish;\n"
-                   "mxv_pc = mxv_calls[--mxv_cp];\n"
-                   "goto mxv_dispatch;\n";
-            break;
+        case DONE: out << "return 1;\n"; break;
+        case RET: out << "return 0;\n"; break;
         case CALL: {
             const auto it = label_targets.find(instruction.op1.op);
             if (it == label_targets.end()) {
@@ -364,8 +440,7 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
                     throw mx::Exception("C backend: unknown call label: " + instruction.op1.op);
                 out << c_name(instruction.op1.op) << "();\n";
             } else {
-                out << "mxv_calls[mxv_cp++] = " << index + 1 << ";\n"
-                    << "goto " << target(it->second) << ";\n";
+                out << "if (" << calls.at(it->second) << ") return 1;\n";
             }
             break;
         }
@@ -543,20 +618,38 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
             throw mx::Exception("C backend: unsupported instruction " + std::to_string(static_cast<unsigned>(instruction.instruction)));
         }
     }
-    out << "goto mxv_finish;\n\nmxv_dispatch:\nswitch (mxv_pc) {\n";
-    for (const auto index : dispatch_targets)
-        out << "case " << index << ": goto " << target(index) << ";\n";
-    out << "default: goto mxv_finish;\n}\n\nmxv_finish:\n";
+    if (!inc.empty()) {
+        const auto last = inc.back().instruction;
+        if (last != RET && last != DONE && last != EXIT && last != JMP)
+            out << "return 1;\n";
+        out << "}\n";
+    }
+
+    const auto emit_entry = [&](size_t entry) {
+        out << "mxv_flags state = {0};\nmxv_flags *flags = &state;\n";
+        if (obj)
+            out << "mxv_sp = 0;\n";
+        if (entry < inc.size())
+            out << "(void)" << calls.at(entry) << ";\n";
+    };
     if (!obj) {
+        out << "\nint main(int mxv_argc, char **mxv_argv) {\n";
+        if (uses_std_module)
+            out << "set_program_args(mxv_argc, (const char **)mxv_argv);\n";
+        emit_entry(0);
         if (uses_std_module)
             out << "free_program_args();\n";
-        out << "return mxv_exit;\n}\n";
+        out << "return state.status;\n}\n";
     } else {
-        out << "return;\n}\n";
+        out << "\nvoid " << c_name(name) << "_entry(void) {\n";
+        emit_entry(0);
+        out << "}\n";
         for (const auto &[label, location] : labels) {
-            if (location.second)
-                out << "void " << c_name(name + "." + label) << "(void) { mxv_start_pc = " << location.first
-                    << "; mxv_sp = 0; mxv_cp = 0; " << c_name(name) << "_entry(); }\n";
+            if (location.second) {
+                out << "void " << c_name(name + "." + label) << "(void) {\n";
+                emit_entry(location.first);
+                out << "}\n";
+            }
         }
     }
 }

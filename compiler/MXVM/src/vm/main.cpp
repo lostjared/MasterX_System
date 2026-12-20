@@ -434,7 +434,7 @@ int process_arguments(Args *args) {
                     cc_cmd << compiler << " ";
                     if (args->vc)
                         cc_cmd << "/O2 /MD ";
-                    else if (!args->toolchain.empty())
+                    else
                         cc_cmd << "-O3 ";
                     for (const auto &f : mxvm::Program::base->filenames)
                         cc_cmd << '"' << f << '"' << ' ';
