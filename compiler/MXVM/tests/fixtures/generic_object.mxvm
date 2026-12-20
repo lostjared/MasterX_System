@@ -1,13 +1,25 @@
-object Helper {
-    section code {
-        function ping:
-        ret
-    }
-}
-
 program GenericObject {
+    section object { GenericHelper, GenericPeer }
+    section data {
+        int remaining = 2
+    }
     section code {
-        call Helper.ping
+        call GenericPeer.ping
+    again:
+        call increment
+        sub remaining, 1
+        cmp remaining, 0
+        jne again
+        cmp GenericHelper.counter, 43
+        jne failed
         done
+    failed:
+        exit 1
+    increment:
+        call increment_helper
+        ret
+    increment_helper:
+        call GenericHelper.ping
+        ret
     }
 }

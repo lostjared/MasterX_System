@@ -426,14 +426,10 @@ int process_arguments(Args *args) {
                 if (args->target == vm_target::generic) {
                     // --vc is explicit and always uses cl.exe. Otherwise an
                     // explicitly supplied toolchain takes precedence, with
-                    // CC only providing the default compiler override.
+                    // plain gcc as the default compiler.
                     std::string compiler = args->vc
                         ? "cl"
-                        : (args->toolchain.empty() ? "cc" : args->toolchain + "-gcc");
-                    if (!args->vc && args->toolchain.empty()) {
-                        if (const char *cc_env = getenv("CC"); cc_env != nullptr)
-                            compiler = cc_env;
-                    }
+                        : (args->toolchain.empty() ? "gcc" : args->toolchain + "-gcc");
                     std::ostringstream cc_cmd;
                     cc_cmd << compiler << " ";
                     if (args->vc)

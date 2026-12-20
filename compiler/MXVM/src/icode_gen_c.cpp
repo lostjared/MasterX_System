@@ -2,14 +2,15 @@
  * @file icode_gen_c.cpp
  * @brief Portable C backend for the MXVM instruction stream.
  *
- * The generated program is a small, ordinary C dispatcher over the already
- * lowered MXVM IR.  Calls use the C ABI, so the existing static module
+ * Straight-line instructions and branches use ordinary C control flow over
+ * the lowered MXVM IR. Calls use the C ABI, so the existing static module
  * libraries (std, io, string, and sdl) can be linked without a second runtime.
  */
 #include "mxvm/icode.hpp"
 
 #include <cctype>
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -97,6 +98,7 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"poll_event", {"sdl", "int64_t", "void", "i"}},
     {"get_event_type", {"sdl", "int64_t", "void", "i"}},
     {"get_key_code", {"sdl", "int64_t", "void", "i"}},
+    {"is_key_pressed", {"sdl", "int64_t", "int64_t", "i"}},
 };
 
 VarType operand_type(Program &program, const Operand &operand) {
@@ -109,7 +111,7 @@ std::string c_operand(Program &program, const Operand &operand, VarType expected
     if (operand.op.empty())
         return "0";
     if (program.isVariable(operand.op))
-        return c_name(program.getMangledName(operand));
+        return c_name(program.getMangledName(operand.op));
     if (expected == VarType::VAR_STRING || operand.op.front() == '"' || operand.op.front() == '\'')
         return operand.op.front() == '"' ? operand.op : c_string(operand.op);
     if (expected == VarType::VAR_FLOAT)
@@ -170,19 +172,18 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
     std::unordered_set<std::string> declared_functions;
     std::unordered_map<std::string, const NativeSignature *> native_calls;
     for (const auto &external_function : external) {
+        if (!external_function.module)
+            continue;
         const auto &function = external_function.name;
-        if (!declared_functions.insert(function).second)
-            continue;
-        if (external_function.module &&
-            (c_library_functions.contains(function) || c_math_functions.contains(function) ||
+        if (c_library_functions.contains(function) || c_math_functions.contains(function) ||
              (external_function.mod == "std" &&
-              (function == "set_program_args" || function == "free_program_args"))))
+              (function == "set_program_args" || function == "free_program_args")))
             continue;
-        const auto symbol = external_function.module
-            ? function
-            : c_name(external_function.mod + "." + function);
+        const auto &symbol = function;
+        if (!declared_functions.insert(symbol).second)
+            continue;
         const auto signature = native_signatures.find(function);
-        if (external_function.module && signature != native_signatures.end() &&
+        if (signature != native_signatures.end() &&
             external_function.mod == signature->second.module) {
             const auto &native = signature->second;
             native_calls.emplace(function, &native);
@@ -196,17 +197,39 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         out << "extern void free_program_args(void);\n";
     }
 
-    if (!obj) {
-        for (const auto &external_function : external) {
-            if (external_function.module)
-                continue;
-            auto object = object_map.find(external_function.mod);
-            if (object == object_map.end() || object->second == nullptr)
-                continue;
-            auto variable = object->second->vars.find(external_function.name);
-            if (variable != object->second->vars.end())
-                out << "extern " << c_type(variable->second.type) << " " << c_name(external_function.mod + "." + external_function.name) << ";\n";
+    // Object data is referenced directly by qualified operands. The external
+    // function list does not track these references.
+    std::unordered_set<std::string> declared_variables;
+    const auto declare_variable = [&](const Operand &operand) {
+        const auto &qualified = operand.op;
+        const auto dot = qualified.find('.');
+        if (dot == std::string::npos || vars.contains(qualified))
+            return;
+        const auto object = object_map.find(qualified.substr(0, dot));
+        if (object == object_map.end() || object->second == nullptr)
+            return;
+        const auto variable = object->second->vars.find(qualified);
+        if (variable == object->second->vars.end() || !declared_variables.insert(qualified).second)
+            return;
+        const auto &data = variable->second;
+        const auto symbol = c_name(getMangledName(qualified));
+        if (data.type == VarType::VAR_STRING && data.var_value.buffer_size > 0)
+            out << "extern char " << symbol << "[" << data.var_value.buffer_size << "];\n";
+        else
+            out << "extern " << c_type(data.type) << " " << symbol << ";\n";
+    };
+    for (const auto &instruction : inc) {
+        if (instruction.instruction == CALL && instruction.op1.op.find('.') != std::string::npos &&
+            !labels.contains(instruction.op1.op)) {
+            const auto symbol = c_name(instruction.op1.op);
+            if (declared_functions.insert(symbol).second)
+                out << "extern void " << symbol << "(void);\n";
         }
+        declare_variable(instruction.op1);
+        declare_variable(instruction.op2);
+        declare_variable(instruction.op3);
+        for (const auto &operand : instruction.vop)
+            declare_variable(operand);
     }
 
     out << "\nstatic int64_t mxv_rax_i; static double mxv_rax_f; static void *mxv_rax_p;\n"
@@ -218,29 +241,54 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         out << "int main(int mxv_argc, char **mxv_argv) {\n";
     else
         out << "void " << c_name(name) << "_entry(void) {\n";
-    out << "size_t mxv_pc = mxv_start_pc; int mxv_running = 1; int mxv_exit = 0;\n"
-           "int mxv_zero = 0, mxv_less = 0, mxv_greater = 0;\n";
+    out << "size_t mxv_pc = mxv_start_pc;\n";
+    if (!obj)
+        out << "int mxv_exit = 0;\n";
+    out << "int mxv_zero = 0, mxv_less = 0, mxv_greater = 0;\n";
     if (uses_std_module && !obj)
         out << "set_program_args(mxv_argc, (const char **)mxv_argv);\n";
-    out << "while (mxv_running) { switch (mxv_pc) {\n";
-
+    // Only indirect transfers (object entry and local return) need a switch.
     std::unordered_map<std::string, size_t> label_targets;
-    for (const auto &[label, location] : labels)
-        label_targets[label] = static_cast<size_t>(location.first);
+    std::unordered_set<size_t> targets;
+    std::set<size_t> dispatch_targets;
+    for (const auto &[label, location] : labels) {
+        const auto index = static_cast<size_t>(location.first);
+        label_targets[label] = index;
+        targets.insert(index);
+        if (obj && location.second)
+            dispatch_targets.insert(index);
+    }
+    for (size_t index = 0; index < inc.size(); ++index) {
+        const auto &instruction = inc[index];
+        if (instruction.instruction == CALL && label_targets.contains(instruction.op1.op)) {
+            targets.insert(index + 1);
+            dispatch_targets.insert(index + 1);
+        }
+    }
+    if (obj) {
+        targets.insert(0);
+        dispatch_targets.insert(0);
+        out << "goto mxv_dispatch;\n";
+    }
+
+    const auto target = [&](size_t index) {
+        return index < inc.size() ? "mxv_label_" + std::to_string(index) : "mxv_finish";
+    };
 
     auto jump = [&](const Instruction &instruction, const char *condition) {
         const auto it = label_targets.find(instruction.op1.op);
         if (it == label_targets.end())
             throw mx::Exception("C backend: unknown jump label: " + instruction.op1.op);
-        out << "if (" << condition << ") { mxv_pc = " << it->second << "; continue; }\n";
         if (instruction.instruction != JMP)
-            out << "mxv_pc++; break;\n";
+            out << "if (" << condition << ") ";
+        out << "goto " << target(it->second) << ";\n";
     };
 
     for (size_t index = 0; index < inc.size(); ++index) {
         const auto &instruction = inc[index];
-        out << "case " << index << ": {\n";
-        const auto dst = [&] { return c_name(getMangledName(instruction.op1)); };
+        if (targets.contains(index))
+            out << target(index) << ":\n";
+        const auto dst = [&] { return c_name(getMangledName(instruction.op1.op)); };
         const auto value = [&](const Operand &operand, VarType type = VarType::VAR_INTEGER) {
             return c_operand(*this, operand, type);
         };
@@ -299,9 +347,16 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         case JNO: jump(instruction, "1"); break;
         case JS: jump(instruction, "0"); break;
         case JNS: jump(instruction, "1"); break;
-        case EXIT: out << "mxv_exit = (int)" << value(instruction.op1) << "; mxv_running = 0; break;\n"; break;
-        case DONE: out << "mxv_running = 0; break;\n"; break;
-        case RET: out << "if (mxv_cp == 0) { mxv_running = 0; break; } mxv_pc = mxv_calls[--mxv_cp]; continue;\n"; break;
+        case EXIT:
+            out << (obj ? "(void)" : "mxv_exit = (int)") << value(instruction.op1) << ";\n";
+            out << "goto mxv_finish;\n";
+            break;
+        case DONE: out << "goto mxv_finish;\n"; break;
+        case RET:
+            out << "if (mxv_cp == 0) goto mxv_finish;\n"
+                   "mxv_pc = mxv_calls[--mxv_cp];\n"
+                   "goto mxv_dispatch;\n";
+            break;
         case CALL: {
             const auto it = label_targets.find(instruction.op1.op);
             if (it == label_targets.end()) {
@@ -309,7 +364,8 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
                     throw mx::Exception("C backend: unknown call label: " + instruction.op1.op);
                 out << c_name(instruction.op1.op) << "();\n";
             } else {
-                out << "mxv_calls[mxv_cp++] = " << index + 1 << "; mxv_pc = " << it->second << "; continue;\n";
+                out << "mxv_calls[mxv_cp++] = " << index + 1 << ";\n"
+                    << "goto " << target(it->second) << ";\n";
             }
             break;
         }
@@ -486,17 +542,17 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         default:
             throw mx::Exception("C backend: unsupported instruction " + std::to_string(static_cast<unsigned>(instruction.instruction)));
         }
-        if (instruction.instruction != JMP && instruction.instruction != JE && instruction.instruction != JNE && instruction.instruction != JL && instruction.instruction != JLE && instruction.instruction != JG && instruction.instruction != JGE && instruction.instruction != JZ && instruction.instruction != JNZ && instruction.instruction != JA && instruction.instruction != JB && instruction.instruction != JAE && instruction.instruction != JBE && instruction.instruction != JC && instruction.instruction != JNC && instruction.instruction != JP && instruction.instruction != JNP && instruction.instruction != JO && instruction.instruction != JNO && instruction.instruction != JS && instruction.instruction != JNS && !(instruction.instruction == CALL && label_targets.find(instruction.op1.op) != label_targets.end()) && instruction.instruction != RET)
-            out << "mxv_pc++; break;\n";
-        out << "}\n";
     }
-    out << "default: mxv_running = 0; break; } }\n";
+    out << "goto mxv_finish;\n\nmxv_dispatch:\nswitch (mxv_pc) {\n";
+    for (const auto index : dispatch_targets)
+        out << "case " << index << ": goto " << target(index) << ";\n";
+    out << "default: goto mxv_finish;\n}\n\nmxv_finish:\n";
     if (!obj) {
         if (uses_std_module)
             out << "free_program_args();\n";
         out << "return mxv_exit;\n}\n";
     } else {
-        out << "}\n";
+        out << "return;\n}\n";
         for (const auto &[label, location] : labels) {
             if (location.second)
                 out << "void " << c_name(name + "." + label) << "(void) { mxv_start_pc = " << location.first
