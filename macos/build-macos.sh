@@ -89,4 +89,4 @@ fi
 if "$install_cli"; then
   "$root/install-mxvm-cli.sh" "$build/MasterX.app"
 fi
-echo "Created $build/MasterX.app"
+echo "Created $build/MasterX.app" 
