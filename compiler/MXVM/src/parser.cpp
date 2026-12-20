@@ -259,6 +259,8 @@ namespace mxvm {
             auto objNode = dynamic_cast<ObjectNode *>(statement.get());
             if (objNode) {
                 std::string &name = objNode->name;
+                if (inline_object_names.find(name) != inline_object_names.end())
+                    continue;
                 processObjectFile(name, program);
             }
         }
@@ -312,6 +314,10 @@ namespace mxvm {
         auto ast = parser->parseAST();
         if (!ast)
             return;
+
+        parser->inline_object_names.clear();
+        for (const auto &inlineObj : ast->inlineObjects)
+            parser->inline_object_names.insert(inlineObj->name);
 
         for (const auto &inlineObj : ast->inlineObjects) {
             auto objProgram = std::make_unique<Program>();
@@ -758,6 +764,10 @@ namespace mxvm {
             } else {
                 program->object = true;
             }
+
+            inline_object_names.clear();
+            for (const auto &inlineObj : ast->inlineObjects)
+                inline_object_names.insert(inlineObj->name);
 
             for (const auto &section : ast->sections) {
                 auto sectionNode = dynamic_cast<SectionNode *>(section.get());

@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace mxvm {
     class ProgramNode;
@@ -136,6 +137,9 @@ namespace mxvm {
         bool object_mode = false;           ///< true when parsing an object definition
         std::string object_name;
         Platform platform;
+        // Names defined by `object Name { ... }` in the current source file.
+        // They do not need a separate Name.mxvm file.
+        std::unordered_set<std::string> inline_object_names;
 
       private:
         std::unique_ptr<SectionNode> parseSection(uint64_t &index);
