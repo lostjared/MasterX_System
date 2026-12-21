@@ -15,6 +15,52 @@ install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
 # shader resources live beside the MXVM example sources.
 set(MASTERX_MUTATRIS_BYTECODE ""
   CACHE FILEPATH "Precompiled Mutatris.mx file to install")
+set(MASTERX_MUTATRIS_RESOURCE_DIR
+  "${MASTERX_MXVM_SOURCE_DIR}/examples/mxvk/mutatris"
+  CACHE PATH "Mutatris data and shader resource directory")
+
+# If the Pascal tools are available, regenerate the distributable bytecode as
+# part of the normal MasterX build.  The two Pascal units are compiled to MXVM
+# IR first; mxvmc then packages the complete module graph into one .mx file.
+set(MASTERX_MUTATRIS_BUILD_DIR "${CMAKE_BINARY_DIR}/mutatris-pascal")
+if(NOT MASTERX_MUTATRIS_BYTECODE)
+  if(EXISTS "${CMAKE_INSTALL_PREFIX}/bin/mxx.exe")
+    set(MASTERX_MXX_EXECUTABLE "${CMAKE_INSTALL_PREFIX}/bin/mxx.exe")
+  else()
+    find_program(MASTERX_MXX_EXECUTABLE NAMES mxx mxx.exe)
+  endif()
+  if(EXISTS "${CMAKE_INSTALL_PREFIX}/bin/mxvmc.exe")
+    set(MASTERX_MXVMC_EXECUTABLE "${CMAKE_INSTALL_PREFIX}/bin/mxvmc.exe")
+  else()
+    find_program(MASTERX_MXVMC_EXECUTABLE NAMES mxvmc mxvmc.exe)
+  endif()
+  if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
+     EXISTS "${MASTERX_MUTATRIS_RESOURCE_DIR}/MutatrisAssets.pas" AND
+     EXISTS "${MASTERX_MUTATRIS_RESOURCE_DIR}/mutatris.pas")
+    set(MASTERX_MUTATRIS_BYTECODE
+      "${MASTERX_MUTATRIS_BUILD_DIR}/Mutatris.mx")
+    add_custom_command(
+      OUTPUT "${MASTERX_MUTATRIS_BYTECODE}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${MASTERX_MUTATRIS_BUILD_DIR}"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MASTERX_MUTATRIS_RESOURCE_DIR}/MutatrisAssets.pas"
+        "${MASTERX_MUTATRIS_BUILD_DIR}/MutatrisAssets.pas"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MASTERX_MUTATRIS_RESOURCE_DIR}/mutatris.pas"
+        "${MASTERX_MUTATRIS_BUILD_DIR}/mutatris.pas"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c MutatrisAssets.pas mutatris.pas
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Mutatris.mxvm
+        --action translate --target bytecode -o Mutatris.mx
+      DEPENDS
+        "${MASTERX_MUTATRIS_RESOURCE_DIR}/MutatrisAssets.pas"
+        "${MASTERX_MUTATRIS_RESOURCE_DIR}/mutatris.pas"
+      WORKING_DIRECTORY "${MASTERX_MUTATRIS_BUILD_DIR}"
+      VERBATIM)
+    add_custom_target(MasterXMutatrisBytecode
+      DEPENDS "${MASTERX_MUTATRIS_BYTECODE}")
+  endif()
+endif()
+
 if(NOT MASTERX_MUTATRIS_BYTECODE)
   foreach(mut_tris_candidate
       "${CMAKE_BINARY_DIR}/mutatris-pascal/Mutatris.mx"
@@ -26,10 +72,8 @@ if(NOT MASTERX_MUTATRIS_BYTECODE)
     endif()
   endforeach()
 endif()
-set(MASTERX_MUTATRIS_RESOURCE_DIR
-  "${MASTERX_MXVM_SOURCE_DIR}/examples/mxvk/mutatris"
-  CACHE PATH "Mutatris data and shader resource directory")
-if(EXISTS "${MASTERX_MUTATRIS_BYTECODE}" AND
+
+if(MASTERX_MUTATRIS_BYTECODE AND
    IS_DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/data" AND
    IS_DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/shaders")
   install(FILES "${MASTERX_MUTATRIS_BYTECODE}"
@@ -66,6 +110,10 @@ add_executable(MasterX
   src/asteroid_window.cpp src/tetris_window.cpp src/messagebox.cpp
   src/pac_window.cpp src/pong_window.cpp
 )
+
+if(TARGET MasterXMutatrisBytecode)
+  add_dependencies(MasterX MasterXMutatrisBytecode)
+endif()
 
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
