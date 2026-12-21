@@ -143,6 +143,29 @@ begin
   PadButtons[6] := 12; PadButtons[7] := 13; PadButtons[8] := 14;
 end;
 
+procedure ClampPiece(Side: integer);
+var I, Col, Row, MinCol, MaxCol, MinRow, MaxRow: integer;
+begin
+  { Keep every cell of the active piece inside the rotating side. }
+  MinCol := 0; MaxCol := 0;
+  MinRow := 0; MaxRow := 0;
+  for I := 0 to 2 do
+  begin
+    Col := OffsetX(Rotation[Side], I);
+    Row := OffsetY(Rotation[Side], I);
+    if Col < MinCol then MinCol := Col;
+    if Col > MaxCol then MaxCol := Col;
+    if Row < MinRow then MinRow := Row;
+    if Row > MaxRow then MaxRow := Row;
+  end;
+  if PieceX[Side] < -MinCol then PieceX[Side] := -MinCol;
+  if PieceX[Side] > Columns[Side] - 1 - MaxCol then
+    PieceX[Side] := Columns[Side] - 1 - MaxCol;
+  if PieceY[Side] < -MinRow then PieceY[Side] := -MinRow;
+  if PieceY[Side] > Rows[Side] - 1 - MaxRow then
+    PieceY[Side] := Rows[Side] - 1 - MaxRow;
+end;
+
 procedure ResetPiece(Side: integer);
 var Base: integer;
 begin
@@ -150,6 +173,7 @@ begin
   PieceX[Side] := Columns[Side] div 2;
   PieceY[Side] := 0;
   Rotation[Side] := 0;
+  ClampPiece(Side);
   repeat
     PieceColor[Base] := 1 + rand_number(7);
     PieceColor[Base + 1] := 1 + rand_number(7);
@@ -187,14 +211,20 @@ procedure RotatePiece;
 var Direction: integer;
 begin
   Direction := (Rotation[Focus] + 1) mod 4;
-  if Fits(Focus, PieceX[Focus], PieceY[Focus], Direction) then Rotation[Focus] := Direction;
+  if Fits(Focus, PieceX[Focus], PieceY[Focus], Direction) then
+  begin
+    Rotation[Focus] := Direction;
+    ClampPiece(Focus);
+  end;
 end;
 
 procedure Slide(Distance: integer);
 var X: integer;
 begin
+  ClampPiece(Focus);
   X := PieceX[Focus] + Distance;
   if Fits(Focus, X, PieceY[Focus], Rotation[Focus]) then PieceX[Focus] := X;
+  ClampPiece(Focus);
 end;
 
 function ColorAt(X, Y: integer): integer;
@@ -311,6 +341,7 @@ end;
 procedure MoveDown(Hard: boolean);
 var X, Y, Direction, I, Cell: integer;
 begin
+  ClampPiece(Focus);
   X := PieceX[Focus];
   Y := PieceY[Focus];
   Direction := Rotation[Focus];

@@ -1372,7 +1372,7 @@ namespace mxx {
 
     static const std::unordered_set<std::string> pascal_keywords = {
         "program", "unit", "interface", "implementation",
-        "uses", "var", "const", "type", "procedure", "function", "begin", "end",
+        "uses", "var", "const", "type", "procedure", "function", "forward", "begin", "end",
         "if", "then", "else", "while", "do", "for", "to", "downto", "repeat", "until",
         "case", "of", "with", "goto", "label", "exit", "break", "continue",
         "nil", "new", "dispose", "setlength", "high", "low",

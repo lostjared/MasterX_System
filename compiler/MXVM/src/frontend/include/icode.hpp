@@ -358,6 +358,8 @@ namespace pascal {
         std::unordered_map<std::string, std::vector<std::string>> tempPtrByScope;
         std::unordered_map<std::string, bool> declaredProcs;
         std::unordered_map<std::string, bool> declaredFuncs;
+        std::unordered_set<std::string> forwardProcs;
+        std::unordered_set<std::string> forwardFuncs;
         bool generatingDeferredCode = false;
 
         void addTempPtr(const std::string &v) {

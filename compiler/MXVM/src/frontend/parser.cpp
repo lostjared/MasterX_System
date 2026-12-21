@@ -273,7 +273,7 @@ namespace pascal {
                lower == "nil" || lower == "new" || lower == "dispose" || lower == "pointer" || lower == "uses" ||
                lower == "unit" || lower == "interface" || lower == "implementation" ||
                lower == "with" || lower == "goto" || lower == "label" ||
-               lower == "packed" || lower == "set" || lower == "file";
+               lower == "packed" || lower == "set" || lower == "file" || lower == "forward";
     }
 
     std::unique_ptr<ASTNode> PascalParser::parseProcedureDeclaration() {
@@ -292,6 +292,16 @@ namespace pascal {
         }
         expectToken(";");
         next();
+
+        if (peekIs("forward")) {
+            next();
+            expectToken(";");
+            next();
+            auto procDeclNode = std::make_unique<ProcDeclNode>(procName, std::move(parameters), nullptr);
+            procDeclNode->setLineNumber(lineNum);
+            return procDeclNode;
+        }
+
         auto block = parseBlock();
         expectToken(";");
         next();
@@ -333,6 +343,15 @@ namespace pascal {
 
         expectToken(";");
         next();
+
+        if (peekIs("forward")) {
+            next();
+            expectToken(";");
+            next();
+            auto funcDeclNode = std::make_unique<FuncDeclNode>(funcName, std::move(parameters), returnType, nullptr);
+            funcDeclNode->setLineNumber(lineNum);
+            return funcDeclNode;
+        }
 
         auto block = parseBlock();
 

@@ -899,9 +899,12 @@ namespace pascal {
     void CodeGenVisitor::visit(FuncDeclNode &node) {
         std::string mangledName = mangleVariableName(node.name);
         if (declaredFuncs.count(mangledName)) {
-            return;
+            if (!node.block || !forwardFuncs.erase(mangledName))
+                return;
         }
         declaredFuncs[mangledName] = true;
+        if (!node.block)
+            forwardFuncs.insert(mangledName);
 
         FuncInfo funcInfo;
         funcInfo.returnType = getTypeFromString(node.returnType);
@@ -936,9 +939,12 @@ namespace pascal {
     void CodeGenVisitor::visit(ProcDeclNode &node) {
         std::string mangledName = mangleVariableName(node.name);
         if (declaredProcs.count(mangledName)) {
-            return;
+            if (!node.block || !forwardProcs.erase(mangledName))
+                return;
         }
         declaredProcs[mangledName] = true;
+        if (!node.block)
+            forwardProcs.insert(mangledName);
 
         // Only defer code generation if there's an actual body (not a forward declaration)
         if (node.block) {
