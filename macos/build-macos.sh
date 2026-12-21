@@ -74,11 +74,15 @@ cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
   -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DMASTERX_MXPARSER_ROOT="$sdk" \
   -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples"
 cmake --build "$build/masterx" --parallel "$jobs"
+cmake -S "$project_root/compiler/MXVM/examples/mxvk/mutatris" -B "$build/mutatris-assets" \
+  "${common[@]}" -DMXVK_SOURCE_DIR="$siblings/MXVK"
+cmake --build "$build/mutatris-assets" --parallel "$jobs"
 cmake -S "$project_root/compiler/MXVM" -B "$build/mxvm" -G Ninja \
   -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}" \
   -DCMAKE_INSTALL_PREFIX="$install_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names \
-  -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DWITH_SDL=ON
+  -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DWITH_SDL=ON \
+  -DWITH_MXVK=ON -DMXVM_MUTATRIS_ASSET_DIR="$build/mutatris-assets"
 cmake --build "$build/mxvm" --parallel "$jobs"
 cmake --install "$build/mxvm" --prefix "$build/mxvm-install"
 python3 "$root/bundle-macos.py" "$project_root" "$siblings" "$build" "$sdk"

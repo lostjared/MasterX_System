@@ -84,6 +84,8 @@ if(MXVK_RUNTIME_LIBRARY)
     set(MXVM_MXVK_DEFAULT ON)
 endif()
 option(WITH_MXVK "Build the MXVK compatibility module" ${MXVM_MXVK_DEFAULT})
+set(MXVM_MUTATRIS_ASSET_DIR "" CACHE PATH
+    "Built Mutatris asset directory containing MutatrisAssets.pas, data/, and shaders/")
 if(WITH_MXVK AND NOT MXVK_RUNTIME_LIBRARY)
     message(STATUS "MXVK compatibility module enabled; runtime DLL will be resolved at launch")
 elseif(MXVK_RUNTIME_LIBRARY)
@@ -213,6 +215,15 @@ if(WITH_MXVK)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/MutatrisAssets.pas.in
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/README.md
         DESTINATION examples/mxvk/mutatris)
+    if(MXVM_MUTATRIS_ASSET_DIR AND
+       EXISTS "${MXVM_MUTATRIS_ASSET_DIR}/MutatrisAssets.pas")
+        install(FILES "${MXVM_MUTATRIS_ASSET_DIR}/MutatrisAssets.pas"
+            DESTINATION examples/mxvk/mutatris)
+        install(DIRECTORY "${MXVM_MUTATRIS_ASSET_DIR}/data/"
+            DESTINATION examples/mxvk/mutatris/data)
+        install(DIRECTORY "${MXVM_MUTATRIS_ASSET_DIR}/shaders/"
+            DESTINATION examples/mxvk/mutatris/shaders)
+    endif()
     # Keep the Pascal Darkside example runnable from an installed SDK on all
     # supported platforms.  The program resolves its assets from ./data.
     install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/data/

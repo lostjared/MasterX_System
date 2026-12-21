@@ -83,7 +83,20 @@ def stage_builds(options, projects, sdk, package):
         }),
         (REPO / "compiler/MXVM", "mxvm", package, {"WITH_SDL": "ON"}),
     )
+    mutatris_assets = options.work_dir / "mutatris-assets"
+    run("cmake", "-S", REPO / "compiler/MXVM/examples/mxvk/mutatris",
+        "-B", mutatris_assets, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+        f"-DCMAKE_C_COMPILER=cl", f"-DCMAKE_CXX_COMPILER=cl",
+        *[f"-D{key}={value.as_posix() if isinstance(value, Path) else value}"
+          for key, value in (common | {"MXVK_SOURCE_DIR": projects["MXVK"]}).items()],
+        env=env)
+    run("cmake", "--build", mutatris_assets, "--parallel", str(options.jobs), env=env)
+    # MXVM's install rules copy these generated files into examples/mxvk/mutatris.
     for source, name, destination, settings in builds:
+        if name == "mxvm":
+            settings = dict(settings)
+            settings["WITH_MXVK"] = "ON"
+            settings["MXVM_MUTATRIS_ASSET_DIR"] = mutatris_assets
         configure_install(source, options.work_dir / name, destination, common | settings, options.jobs, env)
         if name == "mxparser":
             # The SDK installs the modules themselves, while vcpkg deploys their DLLs to the build tree.
