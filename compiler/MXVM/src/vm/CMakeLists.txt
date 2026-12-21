@@ -3,6 +3,9 @@ project(vm LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(mxvmc main.cpp)
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/mxvmc.rc")
+    target_sources(mxvmc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/mxvmc.rc")
+endif()
 target_include_directories(mxvmc
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
