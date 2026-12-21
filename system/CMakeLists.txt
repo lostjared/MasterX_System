@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.21...4.3)
 project(MasterX LANGUAGES CXX VERSION 1.8.0)
 
+include(GNUInstallDirs)
+
 # Ship compiler examples alongside the desktop installation.  The example
 # projects include companion assets such as fonts and bitmaps, so copy each
 # complete tree while preserving its subdirectory layout.
@@ -18,6 +20,12 @@ set(MASTERX_MUTATRIS_BYTECODE ""
 set(MASTERX_MUTATRIS_RESOURCE_DIR
   "${MASTERX_MXVM_SOURCE_DIR}/examples/mxvk/mutatris"
   CACHE PATH "Mutatris data and shader resource directory")
+if(WIN32)
+  set(MASTERX_MUTATRIS_INSTALL_DIR "examples/mxvk/Mutatris")
+else()
+  set(MASTERX_MUTATRIS_INSTALL_DIR
+    "${CMAKE_INSTALL_DATADIR}/applications/MasterX/examples/mxvk/Mutatris")
+endif()
 
 # If the Pascal tools are available, regenerate the distributable bytecode as
 # part of the normal MasterX build.  The two Pascal units are compiled to MXVM
@@ -77,11 +85,11 @@ if(MASTERX_MUTATRIS_BYTECODE AND
    IS_DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/data" AND
    IS_DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/shaders")
   install(FILES "${MASTERX_MUTATRIS_BYTECODE}"
-    DESTINATION examples/mxvk/Mutatris)
+    DESTINATION "${MASTERX_MUTATRIS_INSTALL_DIR}")
   install(DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/data/"
-    DESTINATION examples/mxvk/Mutatris/data)
+    DESTINATION "${MASTERX_MUTATRIS_INSTALL_DIR}/data")
   install(DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/shaders/"
-    DESTINATION examples/mxvk/Mutatris/shaders)
+    DESTINATION "${MASTERX_MUTATRIS_INSTALL_DIR}/shaders")
 else()
   message(WARNING
     "Mutatris bytecode/resources not installed. Build Mutatris.mx or set "
