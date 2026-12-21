@@ -10,6 +10,40 @@ install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/mxvm_src/"
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
   DESTINATION examples/pascal)
 
+# Install the precompiled MXVM Mutatris example as a self-contained example.
+# The bytecode is produced by the Mutatris Pascal build, while its data and
+# shader resources live beside the MXVM example sources.
+set(MASTERX_MUTATRIS_BYTECODE ""
+  CACHE FILEPATH "Precompiled Mutatris.mx file to install")
+if(NOT MASTERX_MUTATRIS_BYTECODE)
+  foreach(mut_tris_candidate
+      "${CMAKE_BINARY_DIR}/mutatris-pascal/Mutatris.mx"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../build/mutatris-pascal/Mutatris.mx"
+      "${MASTERX_MXVM_SOURCE_DIR}/examples/mxvk/mutatris/Mutatris.mx")
+    if(EXISTS "${mut_tris_candidate}")
+      set(MASTERX_MUTATRIS_BYTECODE "${mut_tris_candidate}")
+      break()
+    endif()
+  endforeach()
+endif()
+set(MASTERX_MUTATRIS_RESOURCE_DIR
+  "${MASTERX_MXVM_SOURCE_DIR}/examples/mxvk/mutatris"
+  CACHE PATH "Mutatris data and shader resource directory")
+if(EXISTS "${MASTERX_MUTATRIS_BYTECODE}" AND
+   IS_DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/data" AND
+   IS_DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/shaders")
+  install(FILES "${MASTERX_MUTATRIS_BYTECODE}"
+    DESTINATION examples/mxvk/Mutatris)
+  install(DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/data/"
+    DESTINATION examples/mxvk/Mutatris/data)
+  install(DIRECTORY "${MASTERX_MUTATRIS_RESOURCE_DIR}/shaders/"
+    DESTINATION examples/mxvk/Mutatris/shaders)
+else()
+  message(WARNING
+    "Mutatris bytecode/resources not installed. Build Mutatris.mx or set "
+    "MASTERX_MUTATRIS_BYTECODE and MASTERX_MUTATRIS_RESOURCE_DIR.")
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)

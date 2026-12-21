@@ -749,6 +749,23 @@ void LsCDesktop::launch(const std::filesystem::path &program,
       const auto path = program.u8string();
       const std::string filename(path.begin(), path.end());
       try {
+        if (program.extension() == ".mx") {
+          const auto bytecode = program.filename().u8string();
+          const std::string bytecodeName(bytecode.begin(), bytecode.end());
+          const auto command = "mxvmc --run \"" + bytecodeName + "\"";
+          auto commandDirectory = workingDirectory;
+#ifdef _WIN32
+          const int status = runWindowsShell(command, commandDirectory,
+                                             run->interrupted, [](std::string_view) {});
+#else
+          const int status = runLinuxShell(command, commandDirectory,
+                                           run->interrupted, [](std::string_view) {});
+#endif
+          if (status != 0 && !run->interrupted)
+            run->error = filename + ": mxvmc exited with status " + std::to_string(status);
+          run->finished = true;
+          return;
+        }
         const int status = runFile({filename}, workingDirectory, [&](Interpreter &script) {
           script.set_console_io([] { return -1; }, [](std::string_view) {});
           script.set_interrupt_handler([run] { return run->interrupted.load(); });

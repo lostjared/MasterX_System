@@ -1181,6 +1181,10 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
       app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
+    if (_wcsicmp(extension.c_str(), L".mx") == 0) {
+      app.scriptDesktop.launch(application.program, application.directory, application.name);
+      return;
+    }
     if (_wcsicmp(extension.c_str(), L".exe") != 0)
       throw std::runtime_error("The launcher needs a Windows executable or an ls-C .c script.");
 
@@ -1199,6 +1203,10 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
 #else
 #ifdef MASTERX_LSC
     if (application.program.extension() == ".c") {
+      app.scriptDesktop.launch(application.program, application.directory, application.name);
+      return;
+    }
+    if (application.program.extension() == ".mx") {
       app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
