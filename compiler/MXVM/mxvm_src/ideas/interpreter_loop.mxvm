@@ -1,0 +1,19 @@
+program InterpreterLoop {
+    section data {
+        int i = 0
+        int total = 0
+        int term = 0
+        string fmt = "%lld\n"
+    }
+    section code {
+    start:
+        mov term, i
+        mul term, 2
+        add total, term
+        add i, 1
+        cmp i, 1000000
+        jl start
+        print fmt, total
+        done
+    }
+}

@@ -5,6 +5,7 @@
  */
 #include "mxvm/icode.hpp"
 #include <cstring>
+#include <deque>
 #include <iomanip>
 #include <iostream>
 
@@ -136,74 +137,158 @@ namespace mxvm {
         }
         exec_variable_cache.clear();
         exec_variable_cache.reserve(vars.size());
+        // Bind on first execution so unreachable operands never raise errors.
+        // Keep bindings local to this run, including for flattened objects.
+        struct Binding {
+            Variable *dest = nullptr;
+            Variable *left = nullptr;
+            Variable *right = nullptr;
+            VarType type = VarType::VAR_NULL;
+            bool immediate = false;
+        };
+        std::vector<Binding> bindings(inc.size());
+        std::deque<Variable> constants; // stable addresses as more literals are decoded
+        auto resolve = [&](const Operand &op, VarType type) -> Variable * {
+            if (isVariable(op.op))
+                return &getVariable(op.op);
+            return &constants.emplace_back(createTempVariable(type, op.op));
+        };
+        auto bind = [&](Binding &b, const Instruction &i) {
+            if (!isVariable(i.op1.op))
+                return;
+            b.dest = &getVariable(i.op1.op);
+            b.type = b.dest->type;
+            if (b.type != VarType::VAR_INTEGER && b.type != VarType::VAR_FLOAT)
+                return;
+            if (i.instruction == MOV) {
+                b.immediate = !isVariable(i.op2.op);
+                b.right = resolve(i.op2, b.type);
+            } else if (i.op3.op.empty()) {
+                b.left = b.dest;
+                b.right = resolve(i.op2, b.type);
+            } else {
+                b.left = resolve(i.op2, b.type);
+                b.right = resolve(i.op3, b.type);
+            }
+        };
+        // A move can change the destination type. In that case the original
+        // handlers must interpret literals according to the current type.
+        auto numeric = [&](Binding &b, const Instruction &i) {
+            if (!b.dest)
+                bind(b, i);
+            return b.right && b.dest->type == b.type;
+        };
+        std::vector<size_t> targets(inc.size(), inc.size());
+        auto branch = [&](bool taken, const Instruction &i) {
+            if (!taken) {
+                ++pc;
+                return;
+            }
+            auto &target = targets[pc];
+            if (target == inc.size()) {
+                exec_jmp(i);
+                target = pc;
+            } else {
+                pc = target;
+            }
+        };
         pc = 0;
         running = true;
 
         while (running && pc < inc.size()) {
-            const Instruction &instr = inc.at(pc);
+            const Instruction &instr = inc[pc];
+            auto &b = bindings[pc];
             if (mxvm::instruct_mode)
                 std::cout << instr << "\n";
 
             switch (instr.instruction) {
             case MOV:
-                exec_mov(instr);
+                if (!numeric(b, instr) || b.right->type != b.type) {
+                    exec_mov(instr);
+                } else if (!b.immediate) {
+                    b.dest->var_value = b.right->var_value;
+                } else {
+                    if (b.type == VarType::VAR_INTEGER)
+                        b.dest->var_value.int_value = b.right->var_value.int_value;
+                    else
+                        b.dest->var_value.float_value = b.right->var_value.float_value;
+                    b.dest->var_value.type = b.type;
+                }
                 break;
             case ADD:
-                exec_add(instr);
+                if (numeric(b, instr))
+                    addVariables(*b.dest, *b.left, *b.right);
+                else
+                    exec_add(instr);
                 break;
             case SUB:
-                exec_sub(instr);
+                if (numeric(b, instr))
+                    subVariables(*b.dest, *b.left, *b.right);
+                else
+                    exec_sub(instr);
                 break;
             case MUL:
-                exec_mul(instr);
+                if (numeric(b, instr))
+                    mulVariables(*b.dest, *b.left, *b.right);
+                else
+                    exec_mul(instr);
                 break;
             case DIV:
-                exec_div(instr);
+                if (numeric(b, instr))
+                    divVariables(*b.dest, *b.left, *b.right);
+                else
+                    exec_div(instr);
                 break;
             case CMP:
-                exec_cmp(instr);
-                break;
             case FCMP:
-                exec_fcmp(instr);
+                if (!b.left) {
+                    auto type = instr.instruction == CMP ? VarType::VAR_INTEGER : VarType::VAR_FLOAT;
+                    b.left = resolve(instr.op1, type);
+                    b.right = resolve(instr.op2, type);
+                }
+                if (instr.instruction == CMP && b.left->type == VarType::VAR_INTEGER &&
+                    b.right->type == VarType::VAR_INTEGER) {
+                    auto x = b.left->var_value.int_value, y = b.right->var_value.int_value;
+                    zero_flag = x == y;
+                    less_flag = x < y;
+                    greater_flag = x > y;
+                } else if (b.left->type == VarType::VAR_FLOAT && b.right->type == VarType::VAR_FLOAT) {
+                    double x = b.left->var_value.float_value, y = b.right->var_value.float_value;
+                    zero_flag = x == y;
+                    less_flag = x < y;
+                    greater_flag = !zero_flag && !less_flag;
+                } else if (instr.instruction == CMP) {
+                    exec_cmp(instr);
+                } else {
+                    exec_fcmp(instr);
+                }
                 break;
             case JMP:
-                exec_jmp(instr);
+                branch(true, instr);
                 continue;
             case JE:
-                exec_je(instr);
+            case JZ:
+                branch(zero_flag, instr);
                 continue;
             case JNE:
-                exec_jne(instr);
+            case JNZ:
+                branch(!zero_flag, instr);
                 continue;
             case JL:
-                exec_jl(instr);
+            case JB:
+                branch(less_flag, instr);
                 continue;
             case JLE:
-                exec_jle(instr);
+            case JBE:
+                branch(less_flag || zero_flag, instr);
                 continue;
             case JG:
-                exec_jg(instr);
+            case JA:
+                branch(greater_flag, instr);
                 continue;
             case JGE:
-                exec_jge(instr);
-                continue;
-            case JZ:
-                exec_jz(instr);
-                continue;
-            case JNZ:
-                exec_jnz(instr);
-                continue;
-            case JA:
-                exec_ja(instr);
-                continue;
-            case JB:
-                exec_jb(instr);
-                continue;
             case JAE:
-                exec_jae(instr);
-                continue;
-            case JBE:
-                exec_jbe(instr);
+                branch(greater_flag || zero_flag, instr);
                 continue;
             case JC:
                 exec_jc(instr);
@@ -280,9 +365,17 @@ namespace mxvm {
             case STACK_SUB:
                 exec_stack_sub(instr);
                 break;
-            case CALL:
-                exec_call(instr);
+            case CALL: {
+                auto &target = targets[pc];
+                if (target == inc.size()) {
+                    exec_call(instr);
+                    target = pc;
+                } else {
+                    stack.push(static_cast<int64_t>(pc + 1));
+                    pc = target;
+                }
                 continue;
+            }
             case RET:
                 exec_ret(instr);
                 break;
@@ -739,6 +832,8 @@ namespace mxvm {
     }
 
     bool Program::isVariable(const std::string &n) {
+        if (exec_variable_cache.contains(n))
+            return true;
 
         auto rax_pos = n.find("%");
 
