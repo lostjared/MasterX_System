@@ -411,12 +411,12 @@ Dimension::Dimension(mxApp &app)
         }));
   }
   dashboardMenu.addItem(settings, -1, fontSizeMenu);
-  dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Fullscreen",
+  dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/terminal-modern.png")), create_menu_item("Fullscreen",
       [](mxApp &app, Window *, SDL_Event &) {
         app.set_fullscreen(app.win, !app.full);
         return true;
       }));
-  dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/term.png")), create_menu_item("Matrix Mode",
+  dashboardMenu.addItem(settings, dashboardMenu.addIcon(loadTexture(app, "images/terminal-modern.png")), create_menu_item("Matrix Mode",
       [this](mxApp &app, Window *, SDL_Event &) {
         dash->setMatrix(app, matrix_texture, !dash->getMatrix());
         return true;
@@ -501,7 +501,7 @@ Dimension::Dimension(mxApp &app)
   term->setVisible(false);
   system_bar->activateDimension(1);
   system_bar->activateDimension(0);
-  term->setIcon(loadTexture(app, "images/term.png"));
+  term->setIcon(loadTexture(app, "images/terminal-modern.png"));
   term->setStartupWindows([this, &app] { createTerminalWindow(app); });
   term->setMatrix(app, matrix_texture, false);
   term->matrixOverWallpaper = true;
@@ -705,10 +705,10 @@ TerminalTabs *Dimension::createTerminalWindow(mxApp &app, DimensionContainer *wo
                    windowHeight);
   termtabs->screenResize(screenWidth, screenHeight);
   workspace->events.addWindow(termtabs);
-  termtabs->setIcon(loadTexture(app, "images/term.png"));
+  termtabs->setIcon(loadTexture(app, "images/terminal-modern.png"));
   Menu_ID term_file = termtabs->menu.addHeader(create_header("File"));
   Menu_ID term_edit = termtabs->menu.addHeader(create_header("Edit"));
-  const auto terminalIcon = termtabs->menu.addIcon(loadTexture(app, "images/term.png"));
+  const auto terminalIcon = termtabs->menu.addIcon(loadTexture(app, "images/terminal-modern.png"));
   termtabs->menu.addItem(
       term_file, terminalIcon,
       create_menu_item("New Tab",
@@ -723,7 +723,7 @@ TerminalTabs *Dimension::createTerminalWindow(mxApp &app, DimensionContainer *wo
                        [this](mxApp &app, Window *, SDL_Event &) {
                          auto *workspace = createDimension(
                              app, "Terminal", false, true, nullptr,
-                             loadTexture(app, "images/term.png"));
+                             loadTexture(app, "images/terminal-modern.png"));
                          const int index = static_cast<int>(dimensions.size()) - 1;
                          if (!workspace)
                            return true;
@@ -793,7 +793,7 @@ TerminalTabs *Dimension::createTerminalWindow(mxApp &app, DimensionContainer *wo
       }));
 #endif
   termtabs->menu.addItem(
-      term_dim, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
+      term_dim, termtabs->menu.addIcon(loadTexture(app, "images/terminal-modern.png")),
       create_menu_item("Increase Size",
                        [](mxApp &app, Window *win, SDL_Event &e) -> bool {
                          if (auto *tt = dynamic_cast<TerminalTabs *>(win))
@@ -801,7 +801,7 @@ TerminalTabs *Dimension::createTerminalWindow(mxApp &app, DimensionContainer *wo
                          return true;
                        }));
   termtabs->menu.addItem(
-      term_dim, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
+      term_dim, termtabs->menu.addIcon(loadTexture(app, "images/terminal-modern.png")),
       create_menu_item("Decrease Size",
                        [](mxApp &app, Window *win, SDL_Event &e) -> bool {
                          if (auto *tt = dynamic_cast<TerminalTabs *>(win))
@@ -891,7 +891,7 @@ TerminalTabs *Dimension::createTerminalWindow(mxApp &app, DimensionContainer *wo
 
   Menu_ID hlp_hte_menu = termtabs->menu.addHeader(create_header("Help"));
   termtabs->menu.addItem(
-      hlp_hte_menu, termtabs->menu.addIcon(loadTexture(app, "images/term.png")),
+      hlp_hte_menu, termtabs->menu.addIcon(loadTexture(app, "images/terminal-modern.png")),
       create_menu_item(
           "About", [](mxApp &app, Window *win, SDL_Event &e) -> bool {
             MX_MessageBox::OkMX_MessageBox(
