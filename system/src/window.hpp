@@ -69,6 +69,7 @@ struct mxApp {
   bool matrix_mode = false;
   bool wallpaperShadersEnabled = true;
   bool randomWallpapersEnabled = true;
+  float wallpaperShaderSpeed = 1.0f;
 };
 
 class Screen {

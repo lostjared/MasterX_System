@@ -159,7 +159,8 @@ void DimensionContainer::draw(mxApp &app) {
       SDL_SetRenderTarget(app.ren, app.tex);
       if (matrixOverWallpaper) {
         if (app.wallpaperShadersEnabled && wallpaperShader) {
-          const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) * 0.001f;
+          const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) *
+                               0.001f * app.wallpaperShaderSpeed;
           app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
         } else {
           SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
@@ -168,7 +169,8 @@ void DimensionContainer::draw(mxApp &app) {
       }
       SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);
     } else if (app.wallpaperShadersEnabled && wallpaperShader) {
-      const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) * 0.001f;
+      const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) *
+                           0.001f * app.wallpaperShaderSpeed;
       app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
     } else {
       SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
@@ -371,6 +373,22 @@ Dimension::Dimension(mxApp &app)
                      app.wallpaperShadersEnabled);
   addWallpaperToggle("Enable Random Wallpapers", "Disable Random Wallpapers", true,
                      app.randomWallpapersEnabled);
+
+  auto shaderSpeedMenu = create_menu_item("Set Shader Speed", nullptr);
+  for (const int percent : {100, 200, 300, 400}) {
+    const auto label = "Speed " + std::to_string(percent) + "%";
+    Menu::addItem(shaderSpeedMenu.children, -1, create_menu_item(label,
+        [this, percent](mxApp &app, Window *, SDL_Event &) {
+          try {
+            app.config.saveDesktopSetting("wallpaper_shader_speed", std::to_string(percent));
+            app.wallpaperShaderSpeed = percent / 100.0f;
+          } catch (const std::exception &error) {
+            MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Set Shader Speed", error.what());
+          }
+          return true;
+        }));
+  }
+  Menu::addItem(wallpaperMenu.children, -1, std::move(shaderSpeedMenu));
 
   const auto autoEnabled = app.config.valueOr("desktop", "shader", "default") == "auto";
   const auto autoItemIndex = static_cast<int>(wallpaperMenu.children.size());
