@@ -180,7 +180,16 @@ std::unique_ptr<Program> read_bytecode(const std::filesystem::path &path, std::s
             const auto directory = std::filesystem::path(module_path) / "modules" / module;
             std::vector<std::filesystem::path> candidates;
 #ifdef _WIN32
-            candidates = {directory / ("mxvm_" + module + ".dll"), directory / ("libmxvm_" + module + ".dll")};
+#ifdef _MSC_VER
+            // MSVC installs the unprefixed runtime DLL.  MinGW/UCRT installs
+            // the GNU-style lib-prefixed DLL; keep the two ABIs separate when
+            // both toolchains have been installed into the same prefix.
+            candidates = {directory / ("mxvm_" + module + ".dll"),
+                          directory / ("libmxvm_" + module + ".dll")};
+#else
+            candidates = {directory / ("libmxvm_" + module + ".dll"),
+                          directory / ("mxvm_" + module + ".dll")};
+#endif
 #elif defined(__APPLE__)
             candidates = {directory / ("libmxvm_" + module + ".dylib"), directory / ("mxvm_" + module + ".dylib")};
 #else
