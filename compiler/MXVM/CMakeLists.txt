@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 project(mxvm LANGUAGES C CXX VERSION 2.1.0)
 
+# Ninja and Makefile generators use one configuration. Release is the useful
+# default for installed compiler tools when callers do not provide a build
+# type explicitly.
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build configuration" FORCE)
+endif()
+
 # CMake 4.3 normalizes runtime-dependency paths before applying the Windows
 # exclusion regexes below.  Set the policy explicitly to keep installs quiet
 # and deterministic while remaining compatible with older CMake releases.

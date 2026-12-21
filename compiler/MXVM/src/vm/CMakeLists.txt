@@ -10,6 +10,13 @@ target_include_directories(mxvmc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vm/include
 )
 target_link_libraries(mxvmc PUBLIC mxvm)
+
+if(MSVC)
+    target_compile_options(mxvmc PRIVATE "$<$<CONFIG:Release>:/O2>")
+else()
+    target_compile_options(mxvmc PRIVATE "$<$<CONFIG:Release>:-O3>")
+endif()
+
 target_compile_definitions(mxvmc PRIVATE
     MXVM_MODULE_PATH="${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
     MXVM_MODULE_INCLUDE_PATH="${CMAKE_INSTALL_PREFIX}/include/mxvm/modules"
