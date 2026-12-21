@@ -82,15 +82,21 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"quit", {"sdl", "void", "void", nullptr}},
     {"create_window", {"sdl", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t, int64_t", "i"}},
     {"create_renderer", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
+    {"get_renderer_output_size", {"sdl", "void", "int64_t, int64_t *, int64_t *", nullptr}},
     {"destroy_window", {"sdl", "void", "int64_t", nullptr}},
     {"destroy_renderer", {"sdl", "void", "int64_t", nullptr}},
     {"destroy_texture", {"sdl", "void", "int64_t", nullptr}},
     {"load_texture", {"sdl", "int64_t", "int64_t, const char *", "i"}},
+    {"load_texture_color_key", {"sdl", "int64_t", "int64_t, const char *", "i"}},
+    {"load_texture_color_key_rgb", {"sdl", "int64_t", "int64_t, const char *, int64_t, int64_t, int64_t", "i"}},
     {"init_text", {"sdl", "int64_t", "void", "i"}},
     {"quit_text", {"sdl", "void", "void", nullptr}},
     {"load_font", {"sdl", "int64_t", "const char *, int64_t", "i"}},
     {"draw_text", {"sdl", "void", "int64_t, int64_t, const char *, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"set_draw_color", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"draw_point", {"sdl", "void", "int64_t, int64_t, int64_t", nullptr}},
+    {"draw_line", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"draw_rect", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"fill_rect", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"render_texture", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"create_render_target", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
@@ -101,12 +107,31 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"present", {"sdl", "void", "int64_t", nullptr}},
     {"get_ticks", {"sdl", "int64_t", "void", "i"}},
     {"delay", {"sdl", "void", "int64_t", nullptr}},
+    {"open_audio", {"sdl", "int64_t", "int64_t, int64_t, int64_t, int64_t", "i"}},
+    {"close_audio", {"sdl", "void", "void", nullptr}},
+    {"pause_audio", {"sdl", "void", "int64_t", nullptr}},
+    {"load_wav", {"sdl", "int64_t", "const char *, int64_t *, int64_t *, int64_t *", "i"}},
+    {"create_rgb_surface", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
+    {"free_surface", {"sdl", "void", "int64_t", nullptr}},
+    {"blit_surface", {"sdl", "int64_t", "int64_t, int64_t, int64_t, int64_t", "i"}},
+    {"get_mouse_buttons", {"sdl", "int64_t", "void", "i"}},
+    {"get_relative_mouse_x", {"sdl", "int64_t", "void", "i"}},
+    {"get_relative_mouse_y", {"sdl", "int64_t", "void", "i"}},
+    {"get_relative_mouse_buttons", {"sdl", "int64_t", "void", "i"}},
+    {"get_num_keys", {"sdl", "int64_t", "void", "i"}},
+    {"set_clipboard_text", {"sdl", "void", "const char *", nullptr}},
+    {"get_clipboard_text", {"sdl", "const char *", "void", "p"}},
+    {"show_cursor", {"sdl", "void", "int64_t", nullptr}},
+    {"create_texture", {"sdl", "int64_t", "int64_t, int64_t, int64_t, int64_t, int64_t", "i"}},
     {"poll_event", {"sdl", "int64_t", "void", "i"}},
     {"get_event_type", {"sdl", "int64_t", "void", "i"}},
     {"get_key_code", {"sdl", "int64_t", "void", "i"}},
     {"get_mouse_button", {"sdl", "int64_t", "void", "i"}},
     {"get_mouse_x", {"sdl", "int64_t", "void", "i"}},
     {"get_mouse_y", {"sdl", "int64_t", "void", "i"}},
+    {"get_mouse_state", {"sdl", "int64_t", "int64_t *, int64_t *", "i"}},
+    {"get_relative_mouse_state", {"sdl", "int64_t", "int64_t *, int64_t *", "i"}},
+    {"get_keyboard_state", {"sdl", "int64_t", "int64_t *", "i"}},
     {"is_key_pressed", {"sdl", "int64_t", "int64_t", "i"}},
     {"mxvk_open_window", {"mxvk", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t", "i"}},
     {"mxvk_close", {"mxvk", "void", "void", nullptr}},
@@ -679,9 +704,12 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
             out << "(void)" << calls.at(entry) << ";\n";
     };
     if (!obj) {
-        out << "\nint main(int mxv_argc, char **mxv_argv) {\n";
-        if (uses_std_module)
+        if (uses_std_module) {
+            out << "\nint main(int mxv_argc, char **mxv_argv) {\n";
             out << "set_program_args(mxv_argc, (const char **)mxv_argv);\n";
+        } else {
+            out << "\nint main(void) {\n";
+        }
         emit_entry(0);
         if (uses_std_module)
             out << "free_program_args();\n";
