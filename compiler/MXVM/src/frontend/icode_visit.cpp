@@ -2017,29 +2017,8 @@ namespace pascal {
                 idx = intIdx;
             }
 
-#ifdef MXVM_BOUNDS_CHECK
-            if (info->isDynamic) {
-                std::string arrName = getArrayNameFromBase(arr->base.get());
-                std::string mangled = findMangledArrayName(arrName);
-                auto lenIt = dynArrayLenSlot.find(mangled);
-                if (lenIt == dynArrayLenSlot.end())
-                    lenIt = dynArrayLenSlot.find(arrName);
-                if (lenIt != dynArrayLenSlot.end())
-                    emitDynArrayBoundsCheck(idx, slotVar(lenIt->second));
-            } else {
-                emitArrayBoundsCheck(idx, info->lowerBound, info->upperBound);
-            }
-#endif
-
-            std::string elemIndex;
-            if (isReg(idx) && !isParmReg(idx)) {
-                elemIndex = idx;
-            } else {
-                elemIndex = allocReg();
-                emit2("mov", elemIndex, idx);
-            }
-            if (info->lowerBound != 0)
-                emit2("sub", elemIndex, std::to_string(info->lowerBound));
+            const auto elemIndex = arrayIndex(idx, *info, getArrayNameFromBase(arr->base.get()),
+                                              dynamic_cast<VariableNode *>(arr->base.get()) != nullptr);
 
             VarType elemType = VarType::INT;
             if (info->elementType == "real")
@@ -2308,25 +2287,7 @@ namespace pascal {
             index = intIndex;
         }
 
-#ifdef MXVM_BOUNDS_CHECK
-        if (info.isDynamic) {
-            auto lenIt = dynArrayLenSlot.find(node.arrayName);
-            if (lenIt != dynArrayLenSlot.end())
-                emitDynArrayBoundsCheck(index, slotVar(lenIt->second));
-        } else {
-            emitArrayBoundsCheck(index, info.lowerBound, info.upperBound);
-        }
-#endif
-
-        std::string elementIndex;
-        if (isReg(index) && !isParmReg(index)) {
-            elementIndex = index;
-        } else {
-            elementIndex = allocReg();
-            emit2("mov", elementIndex, index);
-        }
-        if (info.lowerBound != 0)
-            emit2("sub", elementIndex, std::to_string(info.lowerBound));
+        const auto elementIndex = arrayIndex(index, info, node.arrayName, true);
 
         std::string base = storageSymbolFor(node.arrayName);
         base = ensurePtrBase(base);
@@ -2382,15 +2343,8 @@ namespace pascal {
             idx = intIdx;
         }
 
-        std::string elemIndex;
-        if (isReg(idx) && !isParmReg(idx)) {
-            elemIndex = idx;
-        } else {
-            elemIndex = allocReg();
-            emit2("mov", elemIndex, idx);
-        }
-        if (info->lowerBound != 0)
-            emit2("sub", elemIndex, std::to_string(info->lowerBound));
+        const auto elemIndex = arrayIndex(idx, *info, getArrayNameFromBase(node.base.get()),
+                                          dynamic_cast<VariableNode *>(node.base.get()) != nullptr);
 
         std::string base;
         if (auto var = dynamic_cast<VariableNode *>(node.base.get())) {

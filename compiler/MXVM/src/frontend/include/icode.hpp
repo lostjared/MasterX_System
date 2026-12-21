@@ -1572,55 +1572,55 @@ namespace pascal {
             return VarType::UNKNOWN;
         }
 
-        /**
-         * @brief Emit bounds-check code for a static array access
-         * @param idxReg Register or variable holding the index
-         * @param lower  Compile-time lower bound
-         * @param upper  Compile-time upper bound
-         *
-         * Generates code that exits with code 1 when the index is out
-         * of the static [lower..upper] range.  Gated by MXVM_BOUNDS_CHECK.
-         */
-        void emitArrayBoundsCheck(const std::string &idxReg, int lower, int upper) {
+        // Return a zero-based operand suitable for both load and store.
+        std::string arrayIndex(const std::string &index, const ArrayInfo &info,
+                               const std::string &name, bool simpleBase) {
+            if (!info.isDynamic && isIntegerLiteral(index)) {
+                const auto value = std::stoll(index);
+                if (value >= info.lowerBound && value <= info.upperBound)
+                    return std::to_string(value - info.lowerBound);
 #ifdef MXVM_BOUNDS_CHECK
-            std::string L_ok = newLabel("IDX_OK");
-            std::string L_fail = newLabel("IDX_OOB");
-            emit2("cmp", idxReg, std::to_string(lower));
-            emit1("jl", L_fail);
-            emit2("cmp", idxReg, std::to_string(upper));
-            emit1("jg", L_fail);
-            emit1("jmp", L_ok);
-            emitLabel(L_fail);
-            emit1("exit", "1");
-            emitLabel(L_ok);
+                // Preserve runtime failure even inside a conditional branch.
+                emit1("exit", "1");
+                return "0";
 #endif
-        }
+            }
 
-        /**
-         * @brief Emit bounds-check code for a dynamic array access
-         * @param idxReg Register or variable holding the index
-         * @param lenSym Variable holding the runtime array length
-         *
-         * Generates code that exits with code 1 when the index is
-         * negative or >= the runtime length stored in @p lenSym.
-         * Gated by MXVM_BOUNDS_CHECK.
-         */
-        void emitDynArrayBoundsCheck(const std::string &idxReg, const std::string &lenSym) {
 #ifdef MXVM_BOUNDS_CHECK
-            std::string L_ok = newLabel("IDX_OK");
-            std::string L_fail = newLabel("IDX_OOB");
-            emit2("cmp", idxReg, "0");
-            emit1("jl", L_fail);
-            std::string tmp = allocReg();
-            emit2("mov", tmp, lenSym);
-            emit2("cmp", idxReg, tmp);
-            freeReg(tmp);
-            emit1("jge", L_fail);
-            emit1("jmp", L_ok);
-            emitLabel(L_fail);
-            emit1("exit", "1");
-            emitLabel(L_ok);
+            std::string limit;
+            if (info.isDynamic) {
+                auto length = dynArrayLenSlot.find(findMangledArrayName(name));
+                if (length == dynArrayLenSlot.end())
+                    length = dynArrayLenSlot.find(name);
+                if (length != dynArrayLenSlot.end())
+                    limit = slotVar(length->second);
+            } else {
+                limit = std::to_string(info.upperBound);
+            }
+            if (!limit.empty()) {
+                const auto fail = newLabel("IDX_OOB");
+                const auto ok = newLabel("IDX_OK");
+                emit2("cmp", index, std::to_string(info.lowerBound));
+                emit1("jl", fail);
+                emit2("cmp", index, limit);
+                emit1(info.isDynamic ? "jl" : "jle", ok);
+                emitLabel(fail);
+                emit1("exit", "1");
+                emitLabel(ok);
+            }
 #endif
+            // A nested base expression may call a function that changes the
+            // index variable. Snapshot it before evaluating that base.
+            if (simpleBase && info.lowerBound == 0 && !isReg(index))
+                return index;
+            auto offset = index;
+            if (!isReg(index) || isParmReg(index)) {
+                offset = allocReg();
+                emit2("mov", offset, index);
+            }
+            if (info.lowerBound != 0)
+                emit2("sub", offset, std::to_string(info.lowerBound));
+            return offset;
         }
 
         VarType getExpressionType(ASTNode *node) {

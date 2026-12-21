@@ -550,7 +550,9 @@ namespace pascal {
                     continue;
                 if (m2Src != mDst)
                     continue;
-                if (isRegisterName(m2Dst))
+                // Moving into the destination early would destroy its old
+                // value when it is also the right operand (x := y - x).
+                if (isRegisterName(m2Dst) || m2Dst == a2)
                     continue;
 
                 bool usedAfter = false;
