@@ -182,3 +182,7 @@ char *mxvk_console_line(void) {
     return line;
 }
 
+int mxvk_console_text_equal(const char *left, const char *right) {
+    return left && right && strcmp(left, right) == 0;
+}
+

@@ -37,9 +37,12 @@ To build a native executable through the generic C backend, use
 `mxvmc Mutatris.mxvm --action compile --target generic`. Add `--vc` for an
 MSVC build in a Visual Studio developer shell.
 
-Enter or Space advances the menus. Left and Right select difficulty. In play,
+Enter or Space advances the menus. On the difficulty screen, Left and Right
+select difficulty. The mouse highlights Easy, Medium, or Hard when it moves
+over the choices. Click a choice to select it, then click Press Space to start.
+Enter or Space also starts the selected difficulty. In play,
 the arrows move relative to the highlighted board. W cycles colors, A or Space
 rotates the piece, and S hard-drops it. Escape returns to difficulty selection
-or exits from the menus. F3 opens the console, where `switch_shader` changes the
+or exits from the menus. F3 opens the compact console, where `switch_shader` changes the
 background. F8 toggles the CRT effect. A gamepad can also navigate the menus and
 control the active piece.

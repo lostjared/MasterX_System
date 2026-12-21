@@ -8,9 +8,11 @@
  X(int, mxvk_open_headless, (int width, int height), (width, height)) \
  X(int, mxvk_running, (void), ()) \
  X(int, mxvk_console_attach, (const char *font, int size, const char *prompt), (font, size, prompt)) \
+ X(int, mxvk_console_attach_layout, (const char *font, int size, const char *prompt, int fullscreen), (font, size, prompt, fullscreen)) \
  X(int, mxvk_console_set_font_size, (int size), (size)) \
  X(int, mxvk_console_visible, (void), ()) \
  X(int, mxvk_console_print, (const char *text), (text)) \
+ X(int, mxvk_console_log, (const char *text), (text)) \
  X(int, mxvk_console_read, (void), ()) \
  X(int, mxvk_console_wait_for_source, (const char *source, int continuing, int blank), (source, continuing, blank)) \
  X(int, mxvk_console_eval, (const char *source, int background), (source, background)) \
@@ -148,9 +150,12 @@
  X(mxvk_audio_load) \
  X(mxvk_audio_play) \
  X(mxvk_console_attach) \
+ X(mxvk_console_attach_layout) \
  X(mxvk_console_visible) \
  X(mxvk_console_read) \
  X(mxvk_console_line) \
- X(mxvk_console_print)
+ X(mxvk_console_text_equal) \
+ X(mxvk_console_print) \
+ X(mxvk_console_log)
 
 #endif

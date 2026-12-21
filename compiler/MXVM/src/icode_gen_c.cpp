@@ -146,6 +146,7 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     MXVK_API_VOID(MXVK_SIGNATURE)
 #undef MXVK_SIGNATURE
     {"mxvk_console_line", {"mxvk", "char *", "void", "p"}},
+    {"mxvk_console_text_equal", {"mxvk", "int", "const char *, const char *", "i"}},
 };
 
 VarType operand_type(Program &program, const Operand &operand) {

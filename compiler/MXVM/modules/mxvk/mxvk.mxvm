@@ -43,9 +43,12 @@ module mxvk {
     extern mxvk_audio_load
     extern mxvk_audio_play
     extern mxvk_console_attach
+    extern mxvk_console_attach_layout
     extern mxvk_console_visible
     extern mxvk_console_read
     extern mxvk_console_line
+    extern mxvk_console_text_equal
     extern mxvk_console_print
+    extern mxvk_console_log
     extern mxvk_open_headless
 }

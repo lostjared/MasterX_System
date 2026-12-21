@@ -5,6 +5,16 @@ interface
 const
   MutatrisEffectCount = @effect_count@;
 
+function MutatrisEffectName(Index: integer): string;
+
 implementation
+
+function MutatrisEffectName(Index: integer): string;
+begin
+  result := 'background.frag.spv';
+  case Index of
+    -1: result := 'background.frag.spv';
+@effect_names@  end;
+end;
 
 end.

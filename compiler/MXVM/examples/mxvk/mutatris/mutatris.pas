@@ -21,6 +21,10 @@ const
   KeyUp = 1073741906;
   KeyDown = 1073741905;
   KeyF8 = 1073741889;
+  KeyEnter = 13;
+  KeyKpEnter = 1073741912;
+  KeyReturn2 = 1073741982;
+  KeySpace = 32;
 
 var
   Cells, ClearUntil, Visual: array[0..2799] of integer;
@@ -32,13 +36,62 @@ var
   TitleText, StartText, FontSize: integer;
   PadHeld: array[0..8] of integer;
   PadButtons: array[0..8] of integer;
-  FontPath, SpriteVertex, FadeShader, ConsoleLine: string;
+  FontPath, SpriteVertex, FadeShader, ConsoleLine, BackgroundName: string;
   LogoOne, LogoTwo, TitleArt, DifficultyArt, GameOverArt, HighScoreArt: integer;
   FramePixel, ActivePixel, Background, BackgroundNumber, EffectNumber: integer;
   Music, ClearSound, OpenSound, RenderWidth, RenderHeight: integer;
   Screen, Focus, Difficulty, Score, Clears, DropTime, Level: integer;
   NowTick, StartupTick, LastDrop, NextArrow, NextPadCheck, PadCount: integer;
   Running, Settling, CrtEnabled, ConsoleReady: boolean;
+  CompactConsole, ConsoleOpen: boolean;
+  PreviousScreen, PreviousFocus, PreviousScore, PreviousClears: integer;
+  MouseX, MouseY, HoverDifficulty: integer;
+  ConfirmHeld: boolean;
+
+procedure LogConsole(Message: string);
+begin
+  writeln('mutatris: ', Message);
+  if CompactConsole then mxvk_console_log(Message)
+  else if ConsoleReady then mxvk_console_print(Message);
+end;
+
+function ScreenName(State: integer): string;
+begin
+  case State of
+    Startup: result := 'Startup';
+    TitleScreen: result := 'Title';
+    DifficultyScreen: result := 'Difficulty';
+    Playing: result := 'Playing';
+    GameOver: result := 'GameOver';
+  end;
+end;
+
+procedure LogScreenChange;
+var OldName, NewName: string;
+begin
+  OldName := ScreenName(PreviousScreen);
+  NewName := ScreenName(Screen);
+  LogConsole('Screen changed ' + OldName + ' -> ' + NewName);
+end;
+
+procedure LogFocusChange;
+begin
+  LogConsole('Focus advanced to ' + inttostr(Focus) + '.');
+end;
+
+procedure LogGridChange;
+begin
+  LogConsole('Grid processed. score ' + inttostr(PreviousScore) + ' -> ' + inttostr(Score) +
+             ', clears ' + inttostr(PreviousClears) + ' -> ' + inttostr(Clears));
+end;
+
+procedure LogBackground(LevelChange: boolean);
+var EffectName: string;
+begin
+  EffectName := MutatrisEffectName(EffectNumber);
+  if LevelChange then LogConsole('Level ' + inttostr(Level + 1) + ' selected ' + BackgroundName + ' with shader ' + EffectName)
+  else LogConsole('Switched to ' + BackgroundName + ' with shader ' + EffectName);
+end;
 
 function CellIndex(Side, X, Y: integer): integer;
 begin
@@ -342,12 +395,17 @@ begin
   if Effect < 0 then Fragment := './shaders/background.frag.spv'
   else Fragment := './shaders/effects/' + inttostr(Effect) + '.spv';
   Sprite := mxvk_sprite_load(Path, SpriteVertex, Fragment);
-  if Sprite = 0 then Sprite := mxvk_sprite_load(Path, SpriteVertex, './shaders/background.frag.spv');
+  if Sprite = 0 then
+  begin
+    Effect := -1;
+    Sprite := mxvk_sprite_load(Path, SpriteVertex, './shaders/background.frag.spv');
+  end;
   if Sprite <> 0 then
   begin
     if Background <> 0 then mxvk_sprite_destroy(Background);
     Background := Sprite;
     BackgroundNumber := Number;
+    BackgroundName := Path;
     EffectNumber := Effect;
     mxvk_sprite_effects(Background, 1);
     if not LoadBoardSprites() then
@@ -383,6 +441,8 @@ begin
   LastDrop := NowTick;
   ChangeBackground;
   Screen := Playing;
+  LogConsole('New game started. difficulty=' + inttostr(Difficulty) + ' timeout=' + inttostr(DropTime));
+  LogBackground(true);
   if OpenSound >= 0 then mxvk_audio_play(OpenSound, 0, 0);
 end;
 
@@ -394,6 +454,43 @@ begin
     DifficultyScreen: StartGame;
     GameOver: Screen := TitleScreen;
   end;
+end;
+
+function MouseCanvasX: integer;
+begin
+  if RenderWidth <= 0 then result := 0
+  else result := trunc(mxvk_mouse_x() * CanvasWidth / RenderWidth);
+end;
+
+function MouseCanvasY: integer;
+begin
+  if RenderHeight <= 0 then result := 0
+  else result := trunc(mxvk_mouse_y() * CanvasHeight / RenderHeight);
+end;
+
+function DifficultyAtMouse: integer;
+begin
+  result := -1;
+  if (Screen <> DifficultyScreen) then exit;
+  if (MouseY >= 445) and (MouseY <= 530) then
+  begin
+    if (MouseX >= 390) and (MouseX < 570) then result := 0
+    else if (MouseX >= 570) and (MouseX < 750) then result := 1
+    else if (MouseX >= 750) and (MouseX < 950) then result := 2;
+  end;
+end;
+
+function MouseOnStartButton: boolean;
+begin
+  result := (Screen = DifficultyScreen) and
+            (MouseX >= 510) and (MouseX <= 755) and
+            (MouseY >= 535) and (MouseY <= 635);
+end;
+
+function ConfirmKey(Key: integer): boolean;
+begin
+  result := (Key = KeyEnter) or (Key = KeyKpEnter) or
+            (Key = KeyReturn2) or (Key = KeySpace);
 end;
 
 procedure DirectionKey(Key: integer);
@@ -432,39 +529,99 @@ begin
   end;
 end;
 
-procedure ConsoleCommand;
-var CommandLength, I: integer;
+function ConsoleCommand: integer;
+var Command, Argument, CharacterText: string;
+    I, First, CommandLength: integer;
 begin
-  if ConsoleLine = 'switch_shader' then ChangeBackground
-  else if (ConsoleLine = 'quit') or (ConsoleLine = 'exit') then Running := false
-  else if ConsoleLine = 'help' then mxvk_console_print('help, clear, echo <text>, switch_shader, about, quit, exit')
-  else if ConsoleLine = 'about' then mxvk_console_print('Mutatris for MXVM Pascal and MXVK')
-  else if ConsoleLine = 'clear' then
+  result := 0;
+  CommandLength := length(ConsoleLine);
+  I := 1;
+  while I <= CommandLength do
   begin
-    for I := 1 to 40 do mxvk_console_print(' ');
-  end
-  else
-  begin
-    CommandLength := length(ConsoleLine);
-    if copy(ConsoleLine, 1, 5) = 'echo ' then
-      mxvk_console_print(copy(ConsoleLine, 6, CommandLength - 5))
-    else if CommandLength > 0 then mxvk_console_print('Unknown command. Type help.');
+    CharacterText := copy(ConsoleLine, I, 1);
+    if mxvk_console_text_equal(CharacterText, ' ') = 0 then break;
+    I := I + 1;
   end;
+  First := I;
+  while I <= CommandLength do
+  begin
+    CharacterText := copy(ConsoleLine, I, 1);
+    if mxvk_console_text_equal(CharacterText, ' ') <> 0 then break;
+    I := I + 1;
+  end;
+  Command := copy(ConsoleLine, First, I - First);
+  Argument := '';
+  while I <= CommandLength do
+  begin
+    CharacterText := copy(ConsoleLine, I, 1);
+    if mxvk_console_text_equal(CharacterText, ' ') = 0 then break;
+    I := I + 1;
+  end;
+  if I <= CommandLength then Argument := copy(ConsoleLine, I, CommandLength - I + 1);
+  if mxvk_console_text_equal(Command, 'switch_shader') <> 0 then
+  begin
+    if MutatrisEffectCount = 0 then mxvk_console_print('No shader effects are available.')
+    else result := 1;
+  end
+  else if mxvk_console_text_equal(Command, 'quit') + mxvk_console_text_equal(Command, 'exit') <> 0 then
+  begin
+    mxvk_console_print('Closing Mutatris...');
+    result := 2;
+  end
+  else if mxvk_console_text_equal(Command, 'help') <> 0 then
+  begin
+    mxvk_console_print('Commands:');
+    mxvk_console_print('  help            Show this help message');
+    mxvk_console_print('  clear           Clear the console output');
+    mxvk_console_print('  echo <text>      Print text to the console');
+    mxvk_console_print('  switch_shader   Pick a random background and shader');
+    mxvk_console_print('  about           Show app information');
+    mxvk_console_print('  quit | exit     Close Mutatris');
+  end
+  else if mxvk_console_text_equal(Command, 'about') <> 0 then mxvk_console_print('Mutatris: rotating-grid puzzle game built with MXVK.')
+  else if mxvk_console_text_equal(Command, 'echo') <> 0 then mxvk_console_print(Argument)
+  { MXVK handles clear before forwarding commands. }
+  else if length(Command) > 0 then mxvk_console_print('Unknown command: ' + Command);
   ConsoleLine := '';
 end;
 
 procedure PollInput;
-var Key, Arrow, Click, I, Held, Button, Connected: integer;
+var Key, Arrow, Click, I, Held, Button, Connected, Action: integer;
+    ConfirmNow: boolean;
 begin
   Key := mxvk_key();
   Click := mxvk_mouse_button();
+  ConfirmNow := ConfirmKey(Key) or (mxvk_key_down(KeyEnter) <> 0) or
+                (mxvk_key_down(KeyKpEnter) <> 0) or
+                (mxvk_key_down(KeyReturn2) <> 0) or
+                (mxvk_key_down(KeySpace) <> 0);
+  if not ConfirmNow then ConfirmHeld := false;
+  MouseX := MouseCanvasX();
+  MouseY := MouseCanvasY();
+  HoverDifficulty := DifficultyAtMouse();
   if ConsoleReady then
   begin
     ConsoleLine := mxvk_console_line();
-    if length(ConsoleLine) <> 0 then ConsoleCommand;
+    if length(ConsoleLine) <> 0 then
+    begin
+      Action := ConsoleCommand();
+      if Action = 1 then
+      begin
+        ChangeBackground;
+        LogBackground(false);
+      end
+      else if Action = 2 then Running := false;
+    end;
     if mxvk_console_visible() <> 0 then
     begin
-      LastDrop := NowTick;
+      if not ConsoleOpen then LogConsole('Console opened.');
+      ConsoleOpen := true;
+      exit;
+    end;
+    if ConsoleOpen then
+    begin
+      ConsoleOpen := false;
+      LogConsole('Console closed.');
       exit;
     end;
   end;
@@ -475,13 +632,58 @@ begin
     else Running := false;
   end
   else if Key = KeyF8 then ToggleCrt
-  else if (Screen = Startup) and ((Key <> 0) or (Click <> 0)) then Confirm
-  else if Screen <> Playing then
+  else if Screen = Startup then
   begin
-    if (Key = 13) or (Key = 32) or (Key = 1073741912) or (Click <> 0) then Confirm
-    else if (Key = KeyLeft) or (Key = KeyRight) then DirectionKey(Key);
+    { The title artwork is shown during the final intro fade. Treat that
+      visible title phase as the title screen for menu input. }
+    if ConfirmNow and (not ConfirmHeld) then
+    begin
+      ConfirmHeld := true;
+      if NowTick - StartupTick >= 10980 then Screen := DifficultyScreen
+      else Screen := TitleScreen
+    end
+    else if (Key <> 0) or (Click <> 0) then
+    begin
+      if NowTick - StartupTick >= 10980 then Screen := DifficultyScreen
+      else Screen := TitleScreen;
+    end;
   end
-  else
+  else if Screen = TitleScreen then
+  begin
+    { Keep the keyboard and mouse paths separate. The generic backend
+      miscompiles the combined condition for this transition. }
+    if ConfirmNow and (not ConfirmHeld) then
+    begin
+      ConfirmHeld := true;
+      Screen := DifficultyScreen;
+    end
+    else if Click <> 0 then
+      Screen := DifficultyScreen;
+  end
+  else if Screen = DifficultyScreen then
+  begin
+    if (HoverDifficulty >= 0) then Difficulty := HoverDifficulty;
+    if ConfirmNow and (not ConfirmHeld) then
+    begin
+      ConfirmHeld := true;
+      StartGame
+    end
+    else if (Key = KeyLeft) or (Key = KeyRight) then
+      DirectionKey(Key)
+    else if (Click <> 0) and MouseOnStartButton() then
+      StartGame;
+  end
+  else if Screen = GameOver then
+  begin
+    if ConfirmNow and (not ConfirmHeld) then
+    begin
+      ConfirmHeld := true;
+      Screen := TitleScreen;
+    end
+    else if Click <> 0 then
+      Screen := TitleScreen;
+  end
+  else if Screen = Playing then
   begin
     if Key = 119 then CycleColors;
     if (Key = 97) or (Key = 32) then RotatePiece;
@@ -634,6 +836,7 @@ begin
     Y := PieceY[Focus] + OffsetY(Direction, I);
     DrawCell(ScreenIndex(Focus, X, Y), PieceColor[Focus * 3 + I], 0);
   end;
+  if ConsoleOpen then exit;
   { Keep all text inside the unused corners of the cross. }
   DrawSprite(FramePixel, 12, 12, 416, 116);
   DrawText('Level:', 25, 25, 255, 255, 255, 255);
@@ -738,7 +941,14 @@ begin
   if (TitleText = 0) or (StartText = 0) then exit;
   if (LogoOne = 0) or (LogoTwo = 0) or (TitleArt = 0) or (DifficultyArt = 0) or
      (GameOverArt = 0) or (HighScoreArt = 0) then exit;
-  ConsoleReady := mxvk_console_attach(FontPath, 22, 'mutatris> ') <> 0;
+  CompactConsole := mxvk_console_attach_layout(FontPath, 20, 'mutatris> ', 0) <> 0;
+  ConsoleReady := CompactConsole;
+  if not ConsoleReady then ConsoleReady := mxvk_console_attach(FontPath, 20, 'mutatris> ') <> 0;
+  if ConsoleReady then
+  begin
+    mxvk_console_print('Press F3 to open/close the console.');
+    mxvk_console_print('Type ''help'' for commands.');
+  end;
   Music := -1;
   ClearSound := -1;
   OpenSound := -1;
@@ -747,6 +957,7 @@ begin
     Music := mxvk_audio_load('./data/music.ogg', 1);
     ClearSound := mxvk_audio_load('./data/line.wav', 0);
     OpenSound := mxvk_audio_load('./data/open.wav', 0);
+    if (ClearSound >= 0) and (OpenSound >= 0) then LogConsole('Loaded original Mutatris sound effects.');
     if Music >= 0 then mxvk_audio_play(Music, 1, -1);
   end;
   result := true;
@@ -762,6 +973,7 @@ begin
   begin
     Level := NewLevel;
     ChangeBackground;
+    LogBackground(true);
   end;
   if NowTick - LastDrop >= DropTime then
   begin
@@ -785,14 +997,25 @@ begin
   EffectNumber := -1;
   StartupTick := mxvk_ticks();
   Screen := Startup;
+  LogConsole('Mutatris ready. ' + inttostr(MutatrisEffectCount) + ' shader effect(s) available.');
   Running := true;
   while Running and (mxvk_running() <> 0) do
   begin
     NowTick := mxvk_ticks();
+    PreviousScreen := Screen;
+    PreviousFocus := Focus;
+    PreviousScore := Score;
+    PreviousClears := Clears;
     PollInput;
     if not Running then break;
     if Screen = Playing then UpdateGame;
     DrawScreen;
+    if PreviousScreen <> Screen then LogScreenChange;
+    if (PreviousScreen = Playing) and (Screen = Playing) then
+    begin
+      if PreviousFocus <> Focus then LogFocusChange;
+      if PreviousClears <> Clears then LogGridChange;
+    end;
     if mxvk_present() < 0 then
     begin
       mxvk_close();
