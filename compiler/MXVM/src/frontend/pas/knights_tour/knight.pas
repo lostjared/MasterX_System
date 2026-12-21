@@ -1,4 +1,4 @@
-{ Knight's Tour -- SDL2 game
+{ Knight's Tour -- SDL3 game
   Uses Warnsdorff's heuristic with backtracking to find a
   Hamiltonian path on an 8x8 chess board.  The player watches
   the pre-computed tour unfold one move at a time. }

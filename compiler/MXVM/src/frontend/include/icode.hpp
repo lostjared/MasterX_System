@@ -152,7 +152,7 @@ namespace pascal {
         VarType getReturnType(const std::string &funcName) const override;
     };
 
-    /** @brief Built-in handler for SDL2 bindings */
+    /** @brief Built-in handler for SDL3 bindings */
     class SDLFunctionHandler : public BuiltinFunctionHandler {
       public:
         bool canHandle(const std::string &funcName) const override;

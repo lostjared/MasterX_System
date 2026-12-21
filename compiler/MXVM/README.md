@@ -35,8 +35,18 @@ cd MXVM && mkdir build && cd build
 cmake .. && make -j$(nproc)
 ```
 
-Requires: C++20 compiler, CMake >= 3.10.
-Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
+Requires a C++20 compiler and CMake 3.10 or later. The WebAssembly target uses Emscripten.
+
+To build the optional `sdl` module, install the SDL3 and SDL3_ttf development
+libraries. Configure with `-DWITH_SDL=ON` from the `build` directory.
+
+```bash
+cmake .. -DWITH_SDL=ON
+cmake --build .
+```
+
+On Linux, CMake finds the SDL libraries through `pkg-config`. On macOS and
+Windows, it uses the SDL3 and SDL3_ttf CMake package files.
 
 Release builds use MSVC `/O2` or GCC/Clang `-O3`. Unix GCC/Clang builds
 additionally use link-time optimization through CMake IPO; Windows MinGW

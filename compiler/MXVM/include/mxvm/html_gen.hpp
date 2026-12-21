@@ -37,7 +37,7 @@ namespace mxvm {
      * Supports all keywords, types, and built-ins recognised by the MXVM Pascal
      * compiler (from both the parser and validator keyword sets), plus Pascal
      * comment styles (@c { }, @c (* *), @c //), single-quoted string literals
-     * with @c '' escape, hex literals (@c $FF), and char literals (@c #65 / @c #$41).
+     * with @c '' escape, hex literals (@c $FF), and char literals (`#65` or `#$41`).
      *
      * The generated HTML links to an external stylesheet instead of embedding
      * styles inline, so colours and fonts can be customised by editing that file.

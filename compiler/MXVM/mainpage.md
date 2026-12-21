@@ -2,8 +2,8 @@
 
 **MXVM** is a custom virtual machine and compiler suite written in modern C++20.
 It provides a RISC-style bytecode language with an interpreter, a Pascal-subset
-compiler frontend, and native x86-64 code generators targeting Linux (System V ABI),
-macOS (Darwin), and Windows (Win64).
+compiler frontend, and code generators for portable C, macOS ARM64, and x86-64
+on Linux, macOS, and Windows.
 
 > **Experimental / educational project -- not intended for production use.**
 
@@ -22,8 +22,10 @@ macOS (Darwin), and Windows (Win64).
 | **Frontend** | Validator | Scope-based semantic analysis and type checking |
 | **Middle** | Code Generator | Emits MXVM bytecode from the AST |
 | **Backend** | Interpreter | Stack-based execution engine for bytecode |
+| **Backend** | Generic C Codegen | Portable C source for a C compiler |
+| **Backend** | macOS ARM64 Codegen | Native AArch64 assembly for Apple Silicon |
 | **Backend** | x86-64 Codegen | Native assembly output (System V, Win64, Darwin) |
-| **Backend** | Peephole Optimizer | Post-generation assembly cleanup passes |
+| **Backend** | Peephole Optimizer | Post-generation x86-64 assembly cleanup passes |
 | **Runtime** | Module System | Dynamically loaded C shared libraries (`io`, `std`, `string`, `sdl`) and Pascal unit linking |
 | **Tools** | mxvm-html | Converts `.mxvm` and `.pas` source files to syntax-highlighted HTML (Borland Delphi colour scheme) |
 
@@ -39,16 +41,18 @@ digraph pipeline {
     validator [label="Validator"];
     codegen [label="CodeGen (IR)", fillcolor="#D4EDDA"];
     interp [label="Interpreter", fillcolor="#F8D7DA"];
-    sysv [label="SysV x64", fillcolor="#F8D7DA"];
-    win64 [label="Win64 x64", fillcolor="#F8D7DA"];
+    generic [label="Generic C", fillcolor="#F8D7DA"];
+    arm64 [label="macOS ARM64", fillcolor="#F8D7DA"];
+    x64 [label="x86-64\nLinux / macOS / Windows", fillcolor="#F8D7DA"];
 
     source -> scanner;
     scanner -> parser;
     parser -> validator;
     validator -> codegen;
     codegen -> interp;
-    codegen -> sysv;
-    codegen -> win64;
+    codegen -> generic;
+    codegen -> arm64;
+    codegen -> x64;
 }
 @enddot
 
@@ -62,8 +66,18 @@ cd MXVM && mkdir build && cd build
 cmake .. && make -j$(nproc)
 ```
 
-Requires: C++20 compiler, CMake >= 3.10.\n
-Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
+Requires a C++20 compiler and CMake 3.10 or later. The WebAssembly target uses Emscripten.
+
+To build the optional `sdl` module, install the SDL3 and SDL3_ttf development
+libraries. Configure with `-DWITH_SDL=ON` from the `build` directory.
+
+```bash
+cmake .. -DWITH_SDL=ON
+cmake --build .
+```
+
+On Linux, CMake finds the SDL libraries through `pkg-config`. On macOS and
+Windows, it uses the SDL3 and SDL3_ttf CMake package files.
 
 ---
 
@@ -74,8 +88,14 @@ Optional: SDL3 + SDL3_ttf (for the SDL module), Emscripten (WebAssembly target).
 | Mode | Command |
 |------|---------|
 | **Interpret** | `mxvmc program.mxvm --path /usr/local/lib` |
-| **Compile -> Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate` |
-| **Compile -> Executable** | `mxvmc program.mxvm --path /usr/local/lib --action compile` |
+| **Translate to x86-64 assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate` |
+| **Compile with the default x86-64 target** | `mxvmc program.mxvm --path /usr/local/lib --action compile` |
+| **Translate to portable C** | `mxvmc program.mxvm --action translate --target generic -o program.c` |
+| **Compile via portable C** | `mxvmc program.mxvm --action compile --target generic` |
+| **Translate to macOS ARM64 assembly** | `mxvmc program.mxvm --action translate --target macos-arm` |
+| **Compile for macOS ARM64** | `mxvmc program.mxvm --action compile --target macos-arm` |
+
+See @ref codegen for output filenames, compiler options, and linking requirements.
 
 ### `mxx` Pascal Compiler Arguments
 
@@ -1224,6 +1244,8 @@ String manipulation.
 ## Module: sdl {#mod_sdl}
 
 SDL3 / SDL3_ttf bindings for graphics, events, audio, and text rendering.
+Programs import these bindings as `sdl`. When building a native executable
+that uses the module, `mxvmc` adds the SDL3 and SDL3_ttf libraries to the link command.
 
 ### Core & Window
 
@@ -1317,17 +1339,65 @@ SDL3 / SDL3_ttf bindings for graphics, events, audio, and text rendering.
 
 # Code Generation & Optimisation {#codegen}
 
+`mxvmc --action translate` writes source for the selected `--target`.
+`--action compile` also invokes the target toolchain to build an executable.
+Generated source filenames default to the name declared in the MXVM `program`
+block, with `.c` for `generic` and `.s` for assembly targets. Use `-o` with
+`translate` to choose the output filename. For Pascal input, first use `mxx`
+to generate the `.mxvm` file.
+
+When compiling a program that calls MXVM runtime modules, supply static
+libraries built for the target architecture and toolchain. `--path DIR`
+sets the library root, where `mxvmc` looks under `DIR/modules/<module>`.
+Use `--object-path DIR` to locate separately compiled MXVM objects, including
+Pascal units.
+
+## Generic C Backend {#codegen_generic_c}
+
+Select `--target generic` to emit portable C. The generator lowers MXVM
+instructions and branches to C control flow, represents values with types like
+`int64_t` and `double`, and uses the C ABI to call runtime modules. The selected
+C compiler determines the executable's platform and performs optimisation.
+
+| Compile options | Compiler command |
+|-----------------|------------------|
+| `--target generic` | `gcc -O3` |
+| `--target generic --toolchain x86_64-w64-mingw32` | `x86_64-w64-mingw32-gcc -O3` |
+| `--target generic --vc` | `cl /O2 /MD` |
+
+For `--vc`, run `mxvmc` from an environment with the MSVC compiler and linker
+available, such as an x64 Native Tools Command Prompt. To build the generated C
+yourself, compile the emitted `.c` files together and link any runtime module
+libraries the program uses. The GCC compile command also links the math library
+with `-lm`. See @ref icode_gen_c.cpp for the implementation.
+
+## macOS ARM64 Backend {#codegen_macos_arm64}
+
+Select `--target macos-arm` to emit Mach-O assembly for Apple Silicon. The
+generator uses the Darwin AArch64 calling convention, with integer and pointer
+arguments in `x0`–`x7`, floating-point arguments in `d0`–`d7`, and an
+underscore-prefixed `_main` entry point. It uses `@PAGE` and `@PAGEOFF`
+relocations for symbol addresses.
+
+Translation can run on other hosts. Compiling and linking require a Clang
+toolchain and macOS SDK capable of producing ARM64 Mach-O executables. MXVM
+passes `-target arm64-apple-macos` when assembling and linking. Use
+`--toolchain PREFIX` to select `PREFIX-clang`, or set `CLANG` to override the
+compiler command. See @ref icode_gen_arm64.cpp for the implementation.
+
 ## Native x86-64 Targets
 
-| Platform | ABI | Entry Point | Notes |
-|----------|-----|-------------|-------|
-| **Linux** | System V | `_start` / `main` | Default target. Uses `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9` for args. |
-| **macOS** | System V (Darwin) | `_main` | Underscore-prefixed symbols. PIC relocations. |
-| **Windows** | Win64 | `main` | Uses `rcx`, `rdx`, `r8`, `r9` + shadow space. |
+By default, `mxvmc` selects the x86-64 target for the host operating system.
+
+| `--target` | ABI | Entry Point | Notes |
+|------------|-----|-------------|-------|
+| `linux` | System V | `_start` / `main` | Uses `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9` for args. |
+| `macos` | System V (Darwin) | `_main` | Underscore-prefixed symbols. PIC relocations. |
+| `windows` | Win64 | `main` | Uses `rcx`, `rdx`, `r8`, `r9` + shadow space. |
 
 ## Register Allocation
 
-The code generator performs a register allocation pass that maps
+The x86-64 code generator performs a register allocation pass that maps
 frequently-used variables to callee-saved registers:
 
 - **System V**: `r12`-`r15`, `rbx` (integer); `xmm6`-`xmm15` (float).
@@ -1338,7 +1408,7 @@ and accessed via RIP-relative addressing.
 
 ## Peephole Optimiser
 
-A post-generation pass (`gen_optimize`) applies pattern-based rewrites:
+The x86-64 post-generation pass (`gen_optimize`) applies pattern-based rewrites:
 
 - **Redundant load elimination**: removes `mov reg, [var]` immediately
   followed by `mov [var], reg` (and vice versa).
@@ -1788,10 +1858,10 @@ Output:
 99
 ```
 
-## Pascal -- SDL2 Knight's Tour (Full Game) {#knights_tour}
+## Pascal -- SDL3 Knight's Tour (Full Game) {#knights_tour}
 
 A Knight's Tour game demonstrating Warnsdorff's heuristic with backtracking,
-flat-array board representation, selection sort, SDL2 textures with custom RGB
+flat-array board representation, selection sort, SDL3 textures with custom RGB
 color-key transparency, scancode polling with auto-repeat, and the full
 compile-to-native pipeline.
 
@@ -1958,7 +2028,7 @@ end.
 mxx knight.pas knight.mxvm               # compile Pascal -> bytecode
 mxvmc knight.mxvm                         # interpret
 mxvmc knight.mxvm --action translate      # emit x86-64 assembly
-LDFLAGS="-lSDL3 -lSDL3_ttf" mxvmc knight.mxvm --action compile        # compile to native executable
+mxvmc knight.mxvm --action compile        # compile to native executable
 ```
 
 [Online Source Code](https://github.com/lostjared/MXVM/tree/main/src/frontend/pas/knights_tour)
@@ -1966,9 +2036,9 @@ LDFLAGS="-lSDL3 -lSDL3_ttf" mxvmc knight.mxvm --action compile        # compile 
 
 ---
 
-## Pascal -- SDL2 Space Shooter (Full Game)
+## Pascal -- SDL3 Space Shooter (Full Game)
 
-A complete space-shooter game demonstrating records, arrays, SDL2 textures,
+A complete space-shooter game demonstrating records, arrays, SDL3 textures,
 collision detection, and the full compile-to-native pipeline.
 
 ```pascal
@@ -2833,7 +2903,7 @@ mxvmc space.mxvm                      # run in interpreter
 
 Compile to native x86-64 binary:
 ```bash
-LDFLAGS="-lSDL3 -lSDL3_ttf" mxvmc space.mxvm --action compile
+mxvmc space.mxvm --action compile
 ./SpaceShooter                        # run native binary
 ```
 [Online Source Code](https://github.com/lostjared/MXVM/tree/main/src/frontend/pas/spaceshooter)
@@ -2850,6 +2920,8 @@ MXVM/
 |   |---- frontend/           Pascal parser, validator, AST, codegen
 |   |   `---- include/        Frontend-specific headers
 |   |---- html_gen/           mxvm-html tool (html.cpp, CMakeLists.txt)
+|   |---- icode_gen_c.cpp      Generic C backend
+|   |---- icode_gen_arm64.cpp  macOS ARM64 backend
 |   |---- scanner/            Tokeniser / lexer
 |   |   `---- include/scanner/ Scanner headers
 |   |---- vm/                 Interpreter, argument parsing

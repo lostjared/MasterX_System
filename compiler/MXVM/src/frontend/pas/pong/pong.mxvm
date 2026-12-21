@@ -16,6 +16,8 @@ program Pong {
 		int r10 = 0
 		int r11 = 0
 		int r12 = 0
+		int r13 = 0
+		int r14 = 0
 		ptr _tmpptr0 = null
 		ptr _tmpptr1 = null
 		ptr arg0 = null
@@ -38,6 +40,7 @@ program Pong {
 		int renderer = 0
 		int target_id = 0
 		int font_id = 0
+		int key = 0
 		ptr paddle1 = null
 		ptr paddle2 = null
 		ptr ball = null
@@ -59,6 +62,8 @@ program Pong {
 		int init_yval = 0
 		int init_wval = 0
 		int init_hval = 0
+		int init_result = 0
+		int __funcret_init = 0
 		int aabb_ax = 0
 		int aabb_ay = 0
 		int aabb_aw = 0
@@ -67,6 +72,7 @@ program Pong {
 		int aabb_by = 0
 		int aabb_bw = 0
 		int aabb_bh = 0
+		int __funcret_aabb = 0
 	}
 	section code {
 	start:
@@ -101,22 +107,86 @@ program Pong {
 		jne ELSE_12
 		invoke get_key_code
 		return r9
-		cmp r9, 27
+		mov key, r9
+		cmp key, 27
 		jne ELSE_16
 		mov running, 0
 	ELSE_16:
 	ELSE_12:
 		jmp WHILE_4
 	ENDWHILE_5:
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		call PROC_update_input
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		call PROC_update_ai
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		call PROC_update_ball
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		call PROC_render
-		invoke present_scaled, renderer, target_id, 1280, 720
-		invoke delay, 16
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
+		mov r9, 1280
+		mov r10, 720
+		invoke present_scaled, renderer, target_id, r9, r10
+		mov r9, 16
+		invoke delay, r9
 		jmp WHILE_0
 	ENDWHILE_1:
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		call PROC_cleanup
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 		free paddle1
 		free paddle2
 		free ball
@@ -172,7 +242,8 @@ program Pong {
 	PROC_END_clamp_paddle:
 		ret
 	function PROC_update_input:
-		invoke is_key_pressed, 82
+		mov rcx, 82
+		invoke is_key_pressed, rcx
 		return rbx
 		cmp rbx, 0
 		je ELSE_36
@@ -181,7 +252,8 @@ program Pong {
 		sub rsi, 4
 		store rsi, paddle1, 8, 1
 	ELSE_36:
-		invoke is_key_pressed, 81
+		mov r8, 81
+		invoke is_key_pressed, r8
 		return rdi
 		cmp rdi, 0
 		je ELSE_40
@@ -189,17 +261,31 @@ program Pong {
 		add r9, 4
 		store r9, paddle1, 8, 1
 	ELSE_40:
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		mov arg0, paddle1
 		call PROC_clamp_paddle
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 	PROC_END_update_input:
 		ret
 	function PROC_update_ai:
 		load rbx, ball, 8, 1
-		mov update_ai_center_ball, rbx
-		add update_ai_center_ball, 3
+		mov rcx, rbx
+		add rcx, 3
+		mov update_ai_center_ball, rcx
 		load rdx, paddle2, 8, 1
-		mov update_ai_center_p2, rdx
-		add update_ai_center_p2, 28
+		mov rsi, rdx
+		add rsi, 28
+		mov update_ai_center_p2, rsi
 		mov rdi, update_ai_center_p2
 		sub rdi, 4
 		cmp update_ai_center_ball, rdi
@@ -218,8 +304,24 @@ program Pong {
 		store r9, paddle2, 8, 1
 	ELSE_48:
 	ENDIF_45:
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		mov arg0, paddle2
+		push update_ai_center_ball
+		push update_ai_center_p2
 		call PROC_clamp_paddle
+		pop update_ai_center_p2
+		pop update_ai_center_ball
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 	PROC_END_update_ai:
 		ret
 	function PROC_update_ball:
@@ -249,65 +351,131 @@ program Pong {
 		mov ball_dy, r9
 	ELSE_56:
 		load r9, ball, 0, 1
-		mov rbx, r9
 		load r10, ball, 8, 1
-		mov rcx, r10
+		load r11, paddle1, 0, 1
+		load r12, paddle1, 8, 1
+		mov r13, r9
+		mov r14, r10
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
+		push r9
+		push r10
+		mov rbx, r13
+		mov rcx, r14
 		mov rdx, 6
 		mov rsi, 6
-		load r11, paddle1, 0, 1
 		mov rdi, r11
-		load r12, paddle1, 8, 1
 		mov r8, r12
 		mov r9, 6
 		mov r10, 56
 		call FUNC_aabb
+		pop r10
+		pop r9
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 		cmp rax, 0
 		je ELSE_60
-		load r9, paddle1, 0, 1
-		add r9, 6
-		store r9, ball, 0, 1
-		mov r9, 0
-		sub r9, ball_dx
-		mov ball_dx, r9
+		load r11, paddle1, 0, 1
+		add r11, 6
+		store r11, ball, 0, 1
+		mov r11, 0
+		sub r11, ball_dx
+		mov ball_dx, r11
 	ELSE_60:
-		load r9, ball, 0, 1
-		mov rbx, r9
-		load r10, ball, 8, 1
-		mov rcx, r10
+		load r11, ball, 0, 1
+		load r12, ball, 8, 1
+		load r13, paddle2, 0, 1
+		load r14, paddle2, 8, 1
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
+		push r9
+		push r10
+		mov rbx, r11
+		mov rcx, r12
 		mov rdx, 6
 		mov rsi, 6
-		load r11, paddle2, 0, 1
-		mov rdi, r11
-		load r12, paddle2, 8, 1
-		mov r8, r12
+		mov rdi, r13
+		mov r8, r14
 		mov r9, 6
 		mov r10, 56
 		call FUNC_aabb
+		pop r10
+		pop r9
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 		cmp rax, 0
 		je ELSE_62
-		load r9, paddle2, 0, 1
-		sub r9, 6
-		store r9, ball, 0, 1
-		mov r9, 0
-		sub r9, ball_dx
-		mov ball_dx, r9
+		load r11, paddle2, 0, 1
+		sub r11, 6
+		store r11, ball, 0, 1
+		mov r11, 0
+		sub r11, ball_dx
+		mov ball_dx, r11
 	ELSE_62:
-		load r9, ball, 0, 1
-		add r9, 6
-		cmp r9, 0
+		load r11, ball, 0, 1
+		add r11, 6
+		cmp r11, 0
 		jge ELSE_64
-		mov r9, score_r
-		add r9, 1
-		mov score_r, r9
+		mov r11, score_r
+		add r11, 1
+		mov score_r, r11
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
+		push r9
+		push r10
 		mov rbx, 1
 		call PROC_reset_ball
+		pop r10
+		pop r9
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 	ELSE_64:
-		load r9, ball, 0, 1
-		cmp r9, 640
+		load r11, ball, 0, 1
+		cmp r11, 640
 		jle ELSE_68
 		add score_l, 1
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
+		push r9
+		push r10
 		mov rbx, 0
 		call PROC_reset_ball
+		pop r10
+		pop r9
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 	ELSE_68:
 	PROC_END_update_ball:
 		ret
@@ -316,11 +484,15 @@ program Pong {
 	WHILE_72:
 		cmp render_center_line_yy, 360
 		jge ENDWHILE_73
+		push rbx
 		mov rbx, 319
 		mov rcx, render_center_line_yy
 		mov rdx, 2
 		mov rsi, 8
+		push render_center_line_yy
 		call PROC_draw_box
+		pop render_center_line_yy
+		pop rbx
 		add render_center_line_yy, 16
 		jmp WHILE_72
 	ENDWHILE_73:
@@ -328,9 +500,17 @@ program Pong {
 		ret
 	function PROC_render:
 		invoke set_render_target, renderer, target_id
-		invoke set_draw_color, renderer, 0, 0, 0, 255
+		mov rbx, 0
+		mov rcx, 0
+		mov rdx, 0
+		mov rsi, 255
+		invoke set_draw_color, renderer, rbx, rcx, rdx, rsi
 		invoke clear, renderer
-		invoke set_draw_color, renderer, 255, 255, 255, 255
+		mov rbx, 255
+		mov rcx, 255
+		mov rdx, 255
+		mov rsi, 255
+		invoke set_draw_color, renderer, rbx, rcx, rdx, rsi
 		call PROC_render_center_line
 		load rbx, paddle1, 0, 1
 		load rcx, paddle1, 8, 1
@@ -338,19 +518,41 @@ program Pong {
 		mov rsi, 56
 		call PROC_draw_box
 		load rdx, paddle2, 0, 1
-		mov rbx, rdx
 		load rsi, paddle2, 8, 1
-		mov rcx, rsi
+		mov rdi, rdx
+		mov r8, rsi
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		mov rbx, rdi
+		mov rcx, r8
 		mov rdx, 6
 		mov rsi, 56
 		call PROC_draw_box
-		load rdi, ball, 0, 1
-		mov rbx, rdi
-		load r8, ball, 8, 1
-		mov rcx, r8
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
+		load r9, ball, 0, 1
+		load r10, ball, 8, 1
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
+		mov rbx, r9
+		mov rcx, r10
 		mov rdx, 6
 		mov rsi, 6
 		call PROC_draw_box
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 		invoke inttostr, score_l
 		return _tmpptr0
 		invoke strlen, str_2
@@ -363,7 +565,15 @@ program Pong {
 		alloc _tmpptr1, 1, r11
 		invoke strncpy, _tmpptr1, str_2, r9
 		invoke strncat, _tmpptr1, _tmpptr0, r10
-		invoke draw_text, renderer, font_id, _tmpptr1, 220, 8, 255, 255, 255, 255
+		mov r9, 220
+		mov r10, 8
+		mov r11, 255
+		mov r12, 255
+		mov r13, 255
+		mov r14, 255
+		invoke draw_text, renderer, font_id, _tmpptr1, r9, r10, r11, r12, r13, r14
+		free _tmpptr1
+		free _tmpptr0
 		invoke inttostr, score_r
 		return _tmpptr0
 		invoke strlen, str_2
@@ -376,10 +586,16 @@ program Pong {
 		alloc _tmpptr1, 1, r11
 		invoke strncpy, _tmpptr1, str_2, r9
 		invoke strncat, _tmpptr1, _tmpptr0, r10
-		invoke draw_text, renderer, font_id, _tmpptr1, 340, 8, 255, 255, 255, 255
-	PROC_END_render:
-		free _tmpptr0
+		mov r9, 340
+		mov r10, 8
+		mov r11, 255
+		mov r12, 255
+		mov r13, 255
+		mov r14, 255
+		invoke draw_text, renderer, font_id, _tmpptr1, r9, r10, r11, r12, r13, r14
 		free _tmpptr1
+		free _tmpptr0
+	PROC_END_render:
 		ret
 	function PROC_init:
 		mov init_title, arg0
@@ -389,13 +605,15 @@ program Pong {
 		mov init_hval, rsi
 		invoke init
 		return rbx
-		cmp rbx, 0
+		mov __funcret_init, rbx
+		cmp __funcret_init, 0
 		je ELSE_76
 		print fmt_str, str_3
 		print newline
 		exit 1
 	ELSE_76:
-		invoke create_window, title, init_xval, init_yval, init_wval, init_hval, 4
+		mov rsi, 4
+		invoke create_window, title, init_xval, init_yval, init_wval, init_hval, rsi
 		return rdx
 		mov window_id, rdx
 		mov rsi, 0
@@ -409,7 +627,8 @@ program Pong {
 	ELSE_80:
 		mov r8, 0
 		sub r8, 1
-		invoke create_renderer, window_id, r8, 2
+		mov r10, 2
+		invoke create_renderer, window_id, r8, r10
 		return r9
 		mov renderer, r9
 		mov r8, 0
@@ -422,7 +641,9 @@ program Pong {
 		invoke quit
 		exit 1
 	ELSE_84:
-		invoke create_render_target, renderer, 640, 360
+		mov r10, 640
+		mov r11, 360
+		invoke create_render_target, renderer, r10, r11
 		return r9
 		mov target_id, r9
 		mov r9, 0
@@ -444,7 +665,8 @@ program Pong {
 		print newline
 		exit 1
 	ELSE_92:
-		invoke load_font, filename, 16
+		mov r10, 16
+		invoke load_font, filename, r10
 		return r9
 		mov font_id, r9
 		mov r9, 0
@@ -460,8 +682,32 @@ program Pong {
 		store 152, paddle1, 8, 1
 		store 618, paddle2, 0, 1
 		store 152, paddle2, 8, 1
+		push rbx
+		push rcx
+		push rdx
+		push rsi
+		push rdi
+		push r8
 		mov rbx, 1
+		push init_title
+		push init_xval
+		push init_yval
+		push init_wval
+		push init_hval
+		push init_result
 		call PROC_reset_ball
+		pop init_result
+		pop init_hval
+		pop init_wval
+		pop init_yval
+		pop init_xval
+		pop init_title
+		pop r8
+		pop rdi
+		pop rsi
+		pop rdx
+		pop rcx
+		pop rbx
 		mov score_l, 0
 		mov score_r, 0
 	PROC_END_init:
@@ -519,8 +765,9 @@ program Pong {
 		mov r9, 1
 	OR_END_113:
 		not r9
-		mov rax, r9
+		mov __funcret_aabb, r9
 	FUNC_END_aabb:
+		mov rax, __funcret_aabb
 		ret
 	}
 }

@@ -68,9 +68,9 @@ namespace scan {
 
         /** @brief Check if a string is a recognized C-style symbol */
         bool is_c_sym(const StringType &str);
-        /** @brief Parse a #line directive line number */
+        /** @brief Parse a `#line` directive line number */
         uint64_t parseLineNumber();
-        /** @brief Parse a #line directive filename */
+        /** @brief Parse a `#line` directive filename */
         std::string parseFileName();
     };
 

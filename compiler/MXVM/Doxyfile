@@ -142,7 +142,6 @@ INCLUDE_PATH           = include \
 # Configuration options related to the dot tool
 #---------------------------------------------------------------------------
 HAVE_DOT               = YES
-CLASS_DIAGRAMS         = YES
 CLASS_GRAPH            = YES
 COLLABORATION_GRAPH    = NO
 INCLUDE_GRAPH          = YES

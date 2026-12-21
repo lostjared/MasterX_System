@@ -21,7 +21,7 @@ namespace scan {
          *
          * Wraps a source string and provides sequential character access
          * with automatic line and column tracking for error reporting.
-         * Supports #line directive processing.
+         * Supports `#line` directive processing.
          */
         template <typename Ch = char, typename String = std::basic_string<Ch, std::char_traits<Ch>>>
         class StringBuffer {
@@ -60,7 +60,7 @@ namespace scan {
             /** @brief Get the current source filename */
             std::string cur_file() const;
             /**
-             * @brief Process a #line directive to update position tracking
+             * @brief Process a `#line` directive to update position tracking
              * @param newLine New line number
              * @param newFile New filename
              */

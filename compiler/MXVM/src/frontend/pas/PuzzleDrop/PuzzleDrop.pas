@@ -1,4 +1,4 @@
-{ PuzzleDrop - SDL2 MXVM Pascal port }
+{ PuzzleDrop - SDL3 MXVM Pascal port }
 program PuzzleDrop;
 
 uses BlockTypes, PieceUnit, GridUnit;

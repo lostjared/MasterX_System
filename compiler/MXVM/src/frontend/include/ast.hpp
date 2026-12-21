@@ -596,7 +596,7 @@ namespace pascal {
         std::string toString() const override { return "PointerDeref"; }
     };
 
-    /** @brief AST node for an address-of expression (@operand) */
+    /** @brief AST node for an address-of expression (`@operand`) */
     class AddressOfNode : public ASTNode {
       public:
         std::unique_ptr<ASTNode> operand; ///< operand whose address is taken
@@ -712,7 +712,7 @@ namespace pascal {
         void accept(ASTVisitor &visitor) override;
         std::string toString() const override { return "SetLiteral"; }
     };
-    /** @brief AST node for a set type declaration (set of <base type>) */
+    /** @brief AST node for a set type declaration (`set of <base type>`) */
     class SetTypeNode : public ASTNode {
       public:
         std::string baseTypeName; ///< the ordinal base type of the set

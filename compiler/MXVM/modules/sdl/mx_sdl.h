@@ -48,6 +48,7 @@ void set_window_title(int64_t window_id, const char *title);
 void set_window_position(int64_t window_id, int64_t x, int64_t y);
 
 /** @brief Get the size of a window
+ * @param window_id Window handle
  * @param[out] w Receives width
  * @param[out] h Receives height
  */
@@ -83,6 +84,7 @@ void clear(int64_t renderer_id);
 void present(int64_t renderer_id);
 
 /** @brief Get the renderer output size
+ * @param renderer_id Renderer handle
  * @param[out] w Receives width
  * @param[out] h Receives height
  */
@@ -226,10 +228,11 @@ int64_t create_texture(int64_t renderer_id, int64_t format, int64_t access, int6
 /** @brief Destroy a texture */
 void destroy_texture(int64_t texture_id);
 
-/** @brief Load a texture from an image file
+/** @brief Load a BMP file as a texture
  * @param renderer_id Renderer handle
- * @param file_path Path to the image file
- * @return Texture ID handle
+ * @param file_path Path to the BMP file
+ * @return Texture ID on success, -1 on invalid renderer or allocation failure,
+ *         -2 on BMP load failure, or -3 on texture creation failure.
  */
 int64_t load_texture(int64_t renderer_id, const char *file_path);
 
@@ -302,6 +305,7 @@ int64_t fill_noise_texture(int64_t texture_id);
 int64_t update_texture(int64_t texture_id, const void *pixels, int64_t pitch);
 
 /** @brief Lock a texture for direct pixel access
+ * @param texture_id Texture handle
  * @param[out] pixels Receives pointer to pixel data
  * @param[out] pitch Receives row pitch in bytes
  */
