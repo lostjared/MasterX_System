@@ -189,6 +189,7 @@ private:
   void createWelcomeWindows(mxApp &app);
   void createAboutWindows(mxApp &app);
   void createTerminalWindow(mxApp &app);
+  TerminalTabs *createTerminalWindow(mxApp &app, DimensionContainer *workspace);
   void createMasterPieceWindow(mxApp &app, DimensionContainer *workspace);
   void createAsteroidsWindow(mxApp &app);
   void createTetrisWindow(mxApp &app);

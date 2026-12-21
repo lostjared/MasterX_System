@@ -679,8 +679,13 @@ void Dimension::createAboutWindows(mxApp &app) {
 }
 
 void Dimension::createTerminalWindow(mxApp &app) {
-  term->objects.push_back(std::make_unique<TerminalTabs>(app));
-  termtabs = dynamic_cast<TerminalTabs *>(term->objects[0].get());
+  termtabs = createTerminalWindow(app, term);
+}
+
+TerminalTabs *Dimension::createTerminalWindow(mxApp &app, DimensionContainer *workspace) {
+  auto window = std::make_unique<TerminalTabs>(app);
+  auto *termtabs = window.get();
+  workspace->objects.push_back(std::move(window));
   if (!termtabs) {
     mx::system_err << "MasterX System: Bad cast..\n";
     mx::system_err.flush();
@@ -696,10 +701,10 @@ void Dimension::createTerminalWindow(mxApp &app) {
   int windowHeight = static_cast<int>(505 * scaleY);
   int windowPosX = (screenWidth - windowWidth) / 2;
   int windowPosY = (screenHeight - windowHeight) / 2;
-  termtabs->create(term, "mXTerm", windowPosX, windowPosY, windowWidth,
+  termtabs->create(workspace, "mXTerm", windowPosX, windowPosY, windowWidth,
                    windowHeight);
   termtabs->screenResize(screenWidth, screenHeight);
-  term->events.addWindow(termtabs);
+  workspace->events.addWindow(termtabs);
   termtabs->setIcon(loadTexture(app, "images/term.png"));
   Menu_ID term_file = termtabs->menu.addHeader(create_header("File"));
   Menu_ID term_edit = termtabs->menu.addHeader(create_header("Edit"));
@@ -710,6 +715,27 @@ void Dimension::createTerminalWindow(mxApp &app) {
                        [](mxApp &app, Window *win, SDL_Event &e) -> bool {
                          if (auto *tt = dynamic_cast<TerminalTabs *>(win))
                            tt->newTab(app);
+                         return true;
+                       }));
+  termtabs->menu.addItem(
+      term_file, terminalIcon,
+      create_menu_item("New Dimension",
+                       [this](mxApp &app, Window *, SDL_Event &) {
+                         auto *workspace = createDimension(
+                             app, "Terminal", false, true, nullptr,
+                             loadTexture(app, "images/term.png"));
+                         const int index = static_cast<int>(dimensions.size()) - 1;
+                         if (!workspace)
+                           return true;
+                         workspace->setMatrix(app, matrix_texture, false);
+                         workspace->matrixOverWallpaper = true;
+                         workspace->setStartupWindows([this, &app, workspace] {
+                           createTerminalWindow(app, workspace);
+                         });
+                         if (system_bar) {
+                           system_bar->activateDimension(index);
+                           system_bar->loadDimension(index);
+                         }
                          return true;
                        }));
   termtabs->menu.addItem(
@@ -760,8 +786,8 @@ void Dimension::createTerminalWindow(mxApp &app) {
   Menu_ID term_dim = termtabs->menu.addHeader(create_header("Font"));
 #ifdef MASTERX_LSC
   termtabs->menu.addItem(term_dim, -1, create_menu_item("Set Text Color",
-      [this](mxApp &, Window *, SDL_Event &) {
-        if (auto *tab = termtabs->activeTab())
+      [](mxApp &, Window *win, SDL_Event &) {
+        if (auto *tab = static_cast<TerminalTabs *>(win)->activeTab())
           tab->runScript(desktopInstallRoot() / "examples/masterx/terminal-color.c", {}, false);
         return true;
       }));
@@ -875,8 +901,10 @@ void Dimension::createTerminalWindow(mxApp &app) {
           }));
 
   termtabs->setSystemBar(system_bar);
-  termtabs->setWallpaper(term->wallpaper);
+  termtabs->setWallpaper(workspace->wallpaper);
   termtabs->show(true);
+  workspace->events.setFocus(termtabs);
+  return termtabs;
 }
 
 void Dimension::createMasterPieceWindow(mxApp &app, DimensionContainer *piece_cont) {
