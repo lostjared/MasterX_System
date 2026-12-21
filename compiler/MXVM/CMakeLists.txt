@@ -208,6 +208,11 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
 if(WITH_MXVK)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/darkside.pas
         DESTINATION examples/mxvk)
+    install(FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/mutatris.pas
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/MutatrisAssets.pas.in
+        ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/README.md
+        DESTINATION examples/mxvk/mutatris)
     # Keep the Pascal Darkside example runnable from an installed SDK on all
     # supported platforms.  The program resolves its assets from ./data.
     install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/data/
