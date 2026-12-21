@@ -835,6 +835,8 @@ int action_run_bytecode(const Args &args) {
         std::cerr << Col("MXVM: Exception: ", mx::Color::RED) << error << "\n";
         return EXIT_FAILURE;
     }
+    if (args.only_test)
+        return EXIT_SUCCESS;
     program->setArgs(args.argv);
     program->setMainBase(program.get());
     // The standard module uses this hook to expose command-line arguments.

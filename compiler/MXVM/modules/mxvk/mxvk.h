@@ -14,6 +14,9 @@ MXVK_API_RET(MXVK_DECLARE)
 MXVK_API_VOID(MXVK_DECLARE)
 #undef MXVK_DECLARE
 
+/* Read one queued command. The returned text is valid until the next call. */
+char *mxvk_console_line(void);
+
 #ifdef __cplusplus
 }
 #endif

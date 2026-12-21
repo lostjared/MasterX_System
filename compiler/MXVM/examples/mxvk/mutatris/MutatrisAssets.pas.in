@@ -1,0 +1,10 @@
+unit MutatrisAssets;
+
+interface
+
+const
+  MutatrisEffectCount = @effect_count@;
+
+implementation
+
+end.

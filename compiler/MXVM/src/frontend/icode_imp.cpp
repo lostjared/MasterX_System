@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "icode.hpp"
+#include "../../modules/mxvk/mxvk_api.h"
 #include <algorithm>
 
 namespace pascal {
@@ -39,12 +40,10 @@ namespace pascal {
         "sdl_destroy_render_target", "sdl_present_scaled", "sdl_present_stretched"};
 
     std::unordered_set<std::string> mxvkFunctions = {
-        "mxvk_open_window", "mxvk_close", "mxvk_running", "mxvk_clear_color",
-        "mxvk_present", "mxvk_width", "mxvk_font", "mxvk_text_width", "mxvk_model_load_ex",
-        "mxvk_model_params", "mxvk_model_draw", "mxvk_post_shader",
-        "mxvk_post_time", "mxvk_camera", "mxvk_text", "mxvk_mouse_x",
-        "mxvk_mouse_y", "mxvk_mouse_wheel_y", "mxvk_mouse_button_down",
-        "mxvk_ticks"};
+#define MXVK_NAME(name) #name,
+        MXVK_VM_FUNCTIONS(MXVK_NAME)
+#undef MXVK_NAME
+    };
 
     std::unordered_set<std::string> stdFunctions = {
         "argc", "argv", "set_program_args", "free_program_args", "abs", "fabs",
@@ -934,12 +933,15 @@ namespace pascal {
         args.reserve(arguments.size());
         for (const auto &arg : arguments)
             args.push_back(visitor.eval(arg.get()));
-        std::string result = (funcName == "mxvk_mouse_x" ||
-                              funcName == "mxvk_mouse_y" ||
-                              funcName == "mxvk_mouse_wheel_y")
-                                 ? visitor.allocFloatReg()
-                                 : visitor.allocReg();
-        visitor.emit_invoke(funcName, args);
+        const auto returnType = getReturnType(funcName);
+        std::string result;
+        if (returnType == VarType::DOUBLE)
+            result = visitor.allocFloatReg();
+        else if (returnType == VarType::STRING)
+            result = visitor.allocTempPtr();
+        else
+            result = visitor.allocReg();
+        visitor.emit_invoke(toLower(funcName), args);
         visitor.emit("return " + result);
         for (const auto &arg : args)
             if (visitor.isReg(arg) && !visitor.isParmReg(arg))
@@ -950,6 +952,8 @@ namespace pascal {
 
     VarType MXVKFunctionHandler::getReturnType(const std::string &funcName) const {
         const auto f = toLower(funcName);
+        if (f == "mxvk_console_line")
+            return VarType::STRING;
         if (f == "mxvk_mouse_x" || f == "mxvk_mouse_y" || f == "mxvk_mouse_wheel_y")
             return VarType::DOUBLE;
         return VarType::INT;

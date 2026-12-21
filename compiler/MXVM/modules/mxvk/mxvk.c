@@ -170,3 +170,15 @@ MXVK_API_RET(MXVK_DEFINE)
 MXVK_API_VOID(MXVK_DEFINE)
 #undef MXVK_DEFINE
 
+char *mxvk_console_line(void) {
+    static char line[256];
+    size_t length = 0;
+    int ch;
+    while ((ch = mxvk_console_read()) > 0) {
+        if (length + 1 < sizeof(line))
+            line[length++] = (char)ch;
+    }
+    line[ch == 0 ? length : 0] = '\0';
+    return line;
+}
+

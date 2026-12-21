@@ -5,6 +5,7 @@ module mxvk {
     extern mxvk_clear_color
     extern mxvk_present
     extern mxvk_width
+    extern mxvk_height
     extern mxvk_font
     extern mxvk_text_width
     extern mxvk_model_load_ex
@@ -19,4 +20,32 @@ module mxvk {
     extern mxvk_mouse_wheel_y
     extern mxvk_mouse_button_down
     extern mxvk_ticks
+    extern mxvk_key
+    extern mxvk_key_down
+    extern mxvk_mouse_button
+    extern mxvk_gamepads
+    extern mxvk_gamepad_open
+    extern mxvk_gamepad_button
+    extern mxvk_gamepad_close
+    extern mxvk_sprite_load
+    extern mxvk_sprite_destroy
+    extern mxvk_sprite_draw
+    extern mxvk_sprite_create
+    extern mxvk_sprite_fill
+    extern mxvk_sprite_params
+    extern mxvk_sprite_effects
+    extern mxvk_sprite_rotate
+    extern mxvk_sprite_width
+    extern mxvk_sprite_height
+    extern mxvk_post_params
+    extern mxvk_post_clear
+    extern mxvk_has_audio
+    extern mxvk_audio_load
+    extern mxvk_audio_play
+    extern mxvk_console_attach
+    extern mxvk_console_visible
+    extern mxvk_console_read
+    extern mxvk_console_line
+    extern mxvk_console_print
+    extern mxvk_open_headless
 }

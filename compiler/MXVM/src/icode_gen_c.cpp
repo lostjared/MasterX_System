@@ -7,12 +7,14 @@
  * libraries (std, io, string, and sdl) can be linked without a second runtime.
  */
 #include "mxvm/icode.hpp"
+#include "../modules/mxvk/mxvk_api.h"
 
 #include <algorithm>
 #include <cctype>
 #include <iomanip>
 #include <set>
 #include <sstream>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -73,11 +75,15 @@ struct NativeSignature {
     const char *return_slot;
 };
 
-// Signatures of the native helpers used by the SDL rendering and input path.
+template <typename T>
+constexpr const char *mxvk_return_slot = std::is_floating_point_v<T> ? "f" : "i";
+
+// Native helpers with fixed C ABI signatures.
 const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"seed_random", {"io", "int64_t", "void", "i"}},
     {"rand_number", {"io", "int64_t", "int64_t", "i"}},
     {"inttostr", {"string", "char *", "int64_t", "p"}},
+    {"copy", {"string", "char *", "const char *, int64_t, int64_t", "p"}},
     {"init", {"sdl", "int64_t", "void", "i"}},
     {"quit", {"sdl", "void", "void", nullptr}},
     {"create_window", {"sdl", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t, int64_t", "i"}},
@@ -133,26 +139,13 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"get_relative_mouse_state", {"sdl", "int64_t", "int64_t *, int64_t *", "i"}},
     {"get_keyboard_state", {"sdl", "int64_t", "int64_t *", "i"}},
     {"is_key_pressed", {"sdl", "int64_t", "int64_t", "i"}},
-    {"mxvk_open_window", {"mxvk", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t", "i"}},
-    {"mxvk_close", {"mxvk", "void", "void", nullptr}},
-    {"mxvk_running", {"mxvk", "int64_t", "void", "i"}},
-    {"mxvk_clear_color", {"mxvk", "int64_t", "int64_t, int64_t, int64_t, int64_t", "i"}},
-    {"mxvk_present", {"mxvk", "int64_t", "void", "i"}},
-    {"mxvk_width", {"mxvk", "int64_t", "void", "i"}},
-    {"mxvk_font", {"mxvk", "int64_t", "const char *, int64_t", "i"}},
-    {"mxvk_text_width", {"mxvk", "int64_t", "const char *", "i"}},
-    {"mxvk_model_load_ex", {"mxvk", "int64_t", "const char *, const char *, const char *, const char *, const char *, int64_t, int64_t", "i"}},
-    {"mxvk_model_params", {"mxvk", "int64_t", "int64_t, float, float, float, float", "i"}},
-    {"mxvk_model_draw", {"mxvk", "int64_t", "int64_t, float, float, float, float, float, float, float", "i"}},
-    {"mxvk_post_shader", {"mxvk", "int64_t", "const char *", "i"}},
-    {"mxvk_post_time", {"mxvk", "int64_t", "int64_t", "i"}},
-    {"mxvk_camera", {"mxvk", "int64_t", "float, float, float, float, float, float, float, float, float", "i"}},
-    {"mxvk_text", {"mxvk", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", "i"}},
-    {"mxvk_mouse_x", {"mxvk", "float", "void", "f"}},
-    {"mxvk_mouse_y", {"mxvk", "float", "void", "f"}},
-    {"mxvk_mouse_wheel_y", {"mxvk", "float", "void", "f"}},
-    {"mxvk_mouse_button_down", {"mxvk", "int64_t", "int64_t", "i"}},
-    {"mxvk_ticks", {"mxvk", "uint64_t", "void", "i"}},
+#define MXVK_SIGNATURE(ret, name, args, call_args) {#name, {"mxvk", #ret, #args, mxvk_return_slot<ret>}},
+    MXVK_API_RET(MXVK_SIGNATURE)
+#undef MXVK_SIGNATURE
+#define MXVK_SIGNATURE(name, args, call_args) {#name, {"mxvk", "void", #args, nullptr}},
+    MXVK_API_VOID(MXVK_SIGNATURE)
+#undef MXVK_SIGNATURE
+    {"mxvk_console_line", {"mxvk", "char *", "void", "p"}},
 };
 
 VarType operand_type(Program &program, const Operand &operand) {
@@ -243,8 +236,13 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
                                     const NativeSignature *signature) {
         if (!declared_functions.insert(function).second)
             return;
-        out << "extern " << signature->result << " " << function
-            << "(" << signature->parameters << ");\n";
+        const std::string_view parameters = signature->parameters;
+        out << "extern " << signature->result << " " << function;
+        if (parameters.starts_with('('))
+            out << parameters;
+        else
+            out << "(" << parameters << ")";
+        out << ";\n";
     };
 
     for (const auto &external_function : external) {

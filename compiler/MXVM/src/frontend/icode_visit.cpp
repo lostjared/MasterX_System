@@ -1205,7 +1205,7 @@ namespace pascal {
                 case UnaryOpNode::PLUS:
                     return true;
                 case UnaryOpNode::NOT:
-                    result = ~result;
+                    result = !result;
                     return true;
                 }
                 return false;
@@ -1552,7 +1552,7 @@ namespace pascal {
                 case UnaryOpNode::PLUS:
                     return true;
                 case UnaryOpNode::NOT:
-                    result = ~result;
+                    result = !result;
                     return true;
                 }
                 return false;
@@ -1591,8 +1591,14 @@ namespace pascal {
             break;
         }
         case UnaryOpNode::NOT: {
-            emit("not " + v);
-            pushValue(v);
+            // The MXVM instruction updates its destination in place. Pascal
+            // expressions must leave the original variable or parameter alone.
+            const auto result = allocReg();
+            emit2("mov", result, v);
+            emit1("not", result);
+            if (isReg(v) && !isParmReg(v))
+                freeReg(v);
+            pushValue(result);
             break;
         }
         }

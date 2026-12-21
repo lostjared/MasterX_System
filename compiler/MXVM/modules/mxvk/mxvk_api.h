@@ -101,4 +101,56 @@
  X(mxvk_delay, (unsigned int milliseconds), (milliseconds)) \
  X(mxvk_gamepad_close, (void), ())
 
+/* Functions exposed to the MXVM interpreter and Pascal frontend. */
+#define MXVK_VM_FUNCTIONS(X) \
+ X(mxvk_open_window) \
+ X(mxvk_open_headless) \
+ X(mxvk_close) \
+ X(mxvk_running) \
+ X(mxvk_clear_color) \
+ X(mxvk_present) \
+ X(mxvk_width) \
+ X(mxvk_height) \
+ X(mxvk_font) \
+ X(mxvk_text_width) \
+ X(mxvk_model_load_ex) \
+ X(mxvk_model_params) \
+ X(mxvk_model_draw) \
+ X(mxvk_post_shader) \
+ X(mxvk_post_time) \
+ X(mxvk_camera) \
+ X(mxvk_text) \
+ X(mxvk_mouse_x) \
+ X(mxvk_mouse_y) \
+ X(mxvk_mouse_wheel_y) \
+ X(mxvk_mouse_button_down) \
+ X(mxvk_ticks) \
+ X(mxvk_key) \
+ X(mxvk_key_down) \
+ X(mxvk_mouse_button) \
+ X(mxvk_gamepads) \
+ X(mxvk_gamepad_open) \
+ X(mxvk_gamepad_button) \
+ X(mxvk_gamepad_close) \
+ X(mxvk_sprite_load) \
+ X(mxvk_sprite_destroy) \
+ X(mxvk_sprite_draw) \
+ X(mxvk_sprite_create) \
+ X(mxvk_sprite_fill) \
+ X(mxvk_sprite_params) \
+ X(mxvk_sprite_effects) \
+ X(mxvk_sprite_rotate) \
+ X(mxvk_sprite_width) \
+ X(mxvk_sprite_height) \
+ X(mxvk_post_params) \
+ X(mxvk_post_clear) \
+ X(mxvk_has_audio) \
+ X(mxvk_audio_load) \
+ X(mxvk_audio_play) \
+ X(mxvk_console_attach) \
+ X(mxvk_console_visible) \
+ X(mxvk_console_read) \
+ X(mxvk_console_line) \
+ X(mxvk_console_print)
+
 #endif
