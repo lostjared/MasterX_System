@@ -82,7 +82,7 @@ namespace mxvm {
         RuntimeFunction() : func(nullptr), handle(nullptr) {}
 
         /** @brief Copy constructor */
-        RuntimeFunction(const RuntimeFunction &r) : func(r.func), handle(r.handle), mod_name(r.mod_name), fname(r.fname) {}
+        RuntimeFunction(const RuntimeFunction &r) : func(r.func), handle(r.handle), mod_name(r.mod_name), fname(r.fname), library_name(r.library_name) {}
 
         /** @brief Copy-assignment operator */
         RuntimeFunction &operator=(const RuntimeFunction &r) {
@@ -90,6 +90,7 @@ namespace mxvm {
             handle = r.handle;
             mod_name = r.mod_name;
             fname = r.fname;
+            library_name = r.library_name;
             return *this;
         }
         ~RuntimeFunction() = default;
@@ -109,6 +110,7 @@ namespace mxvm {
         void *handle = nullptr;  ///< dlopen handle
         std::string mod_name;    ///< module name
         std::string fname;       ///< function symbol name
+        std::string library_name; ///< shared-library path/name
         static MXVM_DATA_API std::unordered_map<std::string, void *> handles; ///< cached library handles
     };
 

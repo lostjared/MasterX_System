@@ -12,6 +12,7 @@
 #include <iostream>
 #include <memory>
 #include <mxvm/mxvm.hpp>
+#include <mxvm/bytecode.hpp>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -32,6 +33,7 @@ enum class vm_action {
 };
 enum class vm_target {
     generic,
+    bytecode,
     x86_64_linux,
     x86_64_macos,
     x86_64_windows,
@@ -66,6 +68,9 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
         break;
     case vm_target::generic:
         out << "generic";
+        break;
+    case vm_target::bytecode:
+        out << "bytecode";
         break;
     case vm_target::x86_64_macos:
         out << "macos";
@@ -104,6 +109,7 @@ struct Args {
     bool only_test = false;
     std::string toolchain;
     bool vc = false;
+    bool run_bytecode = false;
 };
 
 template <typename T>
@@ -117,6 +123,7 @@ void print_help(T &type) {
 int process_arguments(Args *args);
 int action_translate(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program> &program, Args *args);
 int action_interpret(bool only_test, std::string_view include_path, std::string_view object_path, const std::vector<std::string> &argv, std::string_view input, std::string_view mod_path);
+int action_run_bytecode(const Args &args);
 int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program> &program, Args *args);
 void collectAndRegisterAllExterns(std::unique_ptr<mxvm::Program> &program);
 void createMakefile(Args *args);
@@ -270,7 +277,7 @@ Args proc_args(int argc, char **argv) {
         .addOptionSingleValue('a', "action")
         .addOptionDoubleValue(128, "action", "action to take [translate,  interpret]")
         .addOptionSingleValue('t', "target")
-        .addOptionDoubleValue(129, "target", "output target: [generic, linux, macos, macos-arm, windows]")
+        .addOptionDoubleValue(129, "target", "output target: [generic, bytecode, linux, macos, macos-arm, windows]")
         .addOptionSingle('d', "debug mode")
         .addOptionDouble(130, "debug", "debug mode")
         .addOptionSingle('i', "instruction trace mode")
@@ -290,7 +297,8 @@ Args proc_args(int argc, char **argv) {
         .addOptionDouble(141, "dry-run", "check for correctness do not execute")
         .addOptionSingleValue('T', "toolchain prefix")
         .addOptionDoubleValue(142, "toolchain", "cross-compilation toolchain prefix (e.g. x86_64-w64-mingw32)")
-        .addOptionDouble(143, "vc", "compile generic C with MSVC cl.exe");
+        .addOptionDouble(143, "vc", "compile generic C with MSVC cl.exe")
+        .addOptionDouble(144, "run", "run a binary MXVM bytecode file (.mx)");
 
     if (argc == 1) {
         print_help(argz);
@@ -305,6 +313,10 @@ Args proc_args(int argc, char **argv) {
                 break;
             case 143:
                 args.vc = true;
+                break;
+            case 144:
+                args.run_bytecode = true;
+                args.action = vm_action::interpret;
                 break;
             case 'T':
             case 142:
@@ -366,6 +378,8 @@ Args proc_args(int argc, char **argv) {
                     // static module archives as the existing compiler path.
                     args.target = vm_target::generic;
                     args.platform = mxvm::Platform::LINUX;
+                } else if (arg.arg_value == "bytecode") {
+                    args.target = vm_target::bytecode;
                 } else if (arg.arg_value == "macos" || arg.arg_value == "macos-arm") {
                     args.platform = mxvm::Platform::DARWIN;
                     args.target = arg.arg_value == "macos-arm" ? vm_target::arm64_macos : vm_target::x86_64_macos;
@@ -418,10 +432,14 @@ Args proc_args(int argc, char **argv) {
         }
     }
     if (!args.source_file.empty()) {
-        constexpr std::string_view ext = ".mxvm";
-        if (args.source_file.size() < ext.size() ||
-            std::string_view(args.source_file).substr(args.source_file.size() - ext.size()) != ext) {
-            args.source_file += ext;
+        constexpr std::string_view ir_ext = ".mxvm";
+        constexpr std::string_view bytecode_ext = ".mx";
+        const bool is_ir = args.source_file.size() >= ir_ext.size() &&
+            std::string_view(args.source_file).substr(args.source_file.size() - ir_ext.size()) == ir_ext;
+        const bool is_bytecode = args.source_file.size() >= bytecode_ext.size() &&
+            std::string_view(args.source_file).substr(args.source_file.size() - bytecode_ext.size()) == bytecode_ext;
+        if (!is_ir && !is_bytecode) {
+            args.source_file += ir_ext;
         }
     }
     if (args.source_file.empty()) {
@@ -456,6 +474,9 @@ int process_arguments(Args *args) {
         std::cerr << Col("MXVM: Error: ", mx::Color::RED) << "input file: " << args->source_file << " does not exist or is not regular file.\n";
         return EXIT_FAILURE;
     }
+
+    if (args->run_bytecode)
+        return action_run_bytecode(*args);
 
     std::unique_ptr<mxvm::Program> program(new mxvm::Program());
     program->setMainBase(program.get());
@@ -711,7 +732,30 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
         parser.module_path = std::string(mod_path);
         parser.object_path = std::string(object_path);
         parser.include_path = include_path;
-        if (parser.generateProgramCode(mxvm::Mode::MODE_COMPILE, program)) {
+        const auto mode = args->target == vm_target::bytecode ? mxvm::Mode::MODE_INTERPRET : mxvm::Mode::MODE_COMPILE;
+        if (parser.generateProgramCode(mode, program)) {
+            if (args->target == vm_target::bytecode) {
+                program->flatten(program.get());
+                std::function<void(mxvm::Program *)> copy_variables = [&](mxvm::Program *object) {
+                    for (const auto &[name, variable] : object->vars) {
+                        if (program->vars.find(name) == program->vars.end())
+                            program->vars.emplace(name, variable);
+                    }
+                    for (const auto &child : object->objects)
+                        copy_variables(child.get());
+                };
+                copy_variables(program.get());
+                const std::filesystem::path output_file = args->output_file.empty()
+                    ? std::filesystem::path(program->name + ".mx")
+                    : std::filesystem::path(args->output_file);
+                std::string error;
+                if (!mxvm::write_bytecode(*program, output_file, error)) {
+                    std::cerr << Col("MXVM: Exception: ", mx::Color::RED) << error << "\n";
+                    return EXIT_FAILURE;
+                }
+                std::cout << Col("MXVM: Generated bytecode: ", mx::Color::BRIGHT_GREEN) << output_file.string() << "\n";
+                return EXIT_SUCCESS;
+            }
             collectAndRegisterAllExterns(program);
             std::string output_file(output);
             const bool generic = args->target == vm_target::generic;
@@ -782,6 +826,39 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
+}
+
+int action_run_bytecode(const Args &args) {
+    std::string error;
+    auto program = mxvm::read_bytecode(args.source_file, error, args.module_path);
+    if (!program) {
+        std::cerr << Col("MXVM: Exception: ", mx::Color::RED) << error << "\n";
+        return EXIT_FAILURE;
+    }
+    program->setArgs(args.argv);
+    program->setMainBase(program.get());
+    // The standard module uses this hook to expose command-line arguments.
+    for (const auto &[name, runtime] : program->external_functions) {
+        (void)name;
+        if (runtime.handle == nullptr)
+            continue;
+        void *symbol = mxvm::dynamic_library::symbol(runtime.handle, "set_program_args");
+        if (symbol == nullptr)
+            continue;
+        std::vector<const char *> c_args;
+        c_args.push_back("mxvmc");
+        for (const auto &arg : args.argv)
+            c_args.push_back(arg.c_str());
+        using set_args_t = void (*)(int, const char **);
+        reinterpret_cast<set_args_t>(symbol)(static_cast<int>(c_args.size()), c_args.data());
+        break;
+    }
+    try {
+        return program->exec();
+    } catch (const std::exception &exception) {
+        std::cerr << Col("MXVM: Exception: ", mx::Color::RED) << exception.what() << "\n";
+        return EXIT_FAILURE;
+    }
 }
 
 mxvm::Program *signal_program = nullptr;

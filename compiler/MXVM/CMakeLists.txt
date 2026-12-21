@@ -144,6 +144,7 @@ add_library(mxvm SHARED
     src/icode_gen_x64.cpp
     src/icode_gen_arm64.cpp
     src/icode_exec.cpp
+    src/bytecode.cpp
     src/icode_opt.cpp
     src/ast.cpp
     src/valid.cpp

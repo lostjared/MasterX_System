@@ -161,7 +161,7 @@ namespace mxvm {
         std::string label;      ///< label target for jump/call operands
         std::string op;         ///< textual operand value
         int op_value = 0;       ///< numeric operand value
-        OperandType type;
+        OperandType type = OperandType::OP_CONSTANT;
         std::string object;     ///< owning object name for member access
     };
 

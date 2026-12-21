@@ -195,6 +195,7 @@ namespace mxvm {
     std::string Base::root_name;
 
     RuntimeFunction::RuntimeFunction(const std::string &mod, const std::string &name) {
+        library_name = mod;
         fname = name;
         auto &module_handle = handles[mod];
         if (module_handle == nullptr) {
