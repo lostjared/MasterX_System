@@ -84,8 +84,31 @@ if(MXVK_RUNTIME_LIBRARY)
     set(MXVM_MXVK_DEFAULT ON)
 endif()
 option(WITH_MXVK "Build the MXVK compatibility module" ${MXVM_MXVK_DEFAULT})
-set(MXVM_MUTATRIS_ASSET_DIR "" CACHE PATH
-    "Built Mutatris asset directory containing MutatrisAssets.pas, data/, and shaders/")
+option(WITH_MUTATRIS "Install the MXVM Pascal Mutatris example and resources" OFF)
+set(MXVM_MUTATRIS_ASSET_DEFAULT
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris")
+if(NOT DEFINED MXVM_MUTATRIS_ASSET_DIR OR
+   "${MXVM_MUTATRIS_ASSET_DIR}" STREQUAL "")
+    set(MXVM_MUTATRIS_ASSET_DIR "${MXVM_MUTATRIS_ASSET_DEFAULT}" CACHE PATH
+        "Built Mutatris asset directory containing MutatrisAssets.pas, data/, and shaders/"
+        FORCE)
+else()
+    set(MXVM_MUTATRIS_ASSET_DIR "${MXVM_MUTATRIS_ASSET_DIR}" CACHE PATH
+        "Built Mutatris asset directory containing MutatrisAssets.pas, data/, and shaders/")
+endif()
+if(WITH_MUTATRIS AND NOT WITH_MXVK)
+    message(FATAL_ERROR "WITH_MUTATRIS requires WITH_MXVK=ON")
+endif()
+if(WITH_MUTATRIS)
+    if(NOT MXVM_MUTATRIS_ASSET_DIR OR
+       NOT EXISTS "${MXVM_MUTATRIS_ASSET_DIR}/MutatrisAssets.pas" OR
+       NOT EXISTS "${MXVM_MUTATRIS_ASSET_DIR}/data" OR
+       NOT EXISTS "${MXVM_MUTATRIS_ASSET_DIR}/shaders")
+        message(FATAL_ERROR
+            "WITH_MUTATRIS requires MXVM_MUTATRIS_ASSET_DIR to point to the "
+            "built Mutatris asset directory containing MutatrisAssets.pas, data/, and shaders/")
+    endif()
+endif()
 if(WITH_MXVK AND NOT MXVK_RUNTIME_LIBRARY)
     message(STATUS "MXVK compatibility module enabled; runtime DLL will be resolved at launch")
 elseif(MXVK_RUNTIME_LIBRARY)
@@ -210,13 +233,12 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/
 if(WITH_MXVK)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/darkside.pas
         DESTINATION examples/mxvk)
-    install(FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/mutatris.pas
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/MutatrisAssets.pas.in
-        ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/README.md
-        DESTINATION examples/mxvk/mutatris)
-    if(MXVM_MUTATRIS_ASSET_DIR AND
-       EXISTS "${MXVM_MUTATRIS_ASSET_DIR}/MutatrisAssets.pas")
+    if(WITH_MUTATRIS)
+        install(FILES
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/mutatris.pas
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/MutatrisAssets.pas.in
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris/README.md
+            DESTINATION examples/mxvk/mutatris)
         install(FILES "${MXVM_MUTATRIS_ASSET_DIR}/MutatrisAssets.pas"
             DESTINATION examples/mxvk/mutatris)
         install(DIRECTORY "${MXVM_MUTATRIS_ASSET_DIR}/data/"

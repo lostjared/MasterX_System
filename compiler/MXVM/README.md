@@ -91,6 +91,14 @@ MXVK support is optional. CMake enables `WITH_MXVK` automatically when an
 `ls-mxvk` runtime is found; otherwise it is disabled. Override detection with
 `-DWITH_MXVK=ON` or `-DWITH_MXVK=OFF`.
 
+The Pascal Mutatris example is optional. Enable it with
+`-DWITH_MUTATRIS=ON`. Its generated `MutatrisAssets.pas`, `data/`, and
+compiled `shaders/` are kept beside the Pascal source in
+`examples/mxvk/mutatris` and are used by default. To use a separately built
+asset directory, override it with
+`-DMXVM_MUTATRIS_ASSET_DIR=/path/to/mutatris-assets`. The install copies the
+Pascal source and selected assets into `examples/mxvk/mutatris`.
+
 When MXVK is enabled, Linux and macOS installs include the Darkside Pascal
 demo assets under `examples/mxvk/data`.
 

@@ -28,6 +28,16 @@ namespace mxvm {
             return index >= 1 && index <= 4;
         if (name == "mxvk_model_draw")
             return index >= 1 && index <= 7;
+        if (name == "mxvk_sprite_rotate")
+            return index >= 3 && index <= 5;
+        if (name == "mxvk_sprite_params")
+            return index >= 1 && index <= 4;
+        if (name == "mxvk_video_shader_frame")
+            return index >= 1 && index <= 3;
+        if (name == "mxvk_sprite3d_draw")
+            return index >= 1 && index <= 6;
+        if (name == "mxvk_console_background_draw")
+            return index == 1;
         if (name == "mxvk_post_params")
             return index < 4;
         if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
@@ -38,6 +48,19 @@ namespace mxvm {
     static bool mxvk_float_return(const std::string &name) {
         return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
                name == "mxvk_mouse_wheel_y";
+    }
+
+    // MXVK returns ordinary status, handle, and size values as signed int.
+    // Win64 defines the 32-bit result in EAX, but the upper half of RAX is
+    // not a signed extension. MXVM stores integer values as 64-bit values,
+    // so extend EAX before code compares or saves the result.
+    static bool mxvk_int_return(const std::string &name) {
+        if (name.rfind("mxvk_", 0) != 0)
+            return false;
+        return name != "mxvk_ticks" && name != "mxvk_pixel" &&
+               name != "mxvk_capture_get" && name != "mxvk_console_line" &&
+               name != "mxvk_close" && name != "mxvk_delay" &&
+               name != "mxvk_gamepad_close" && !mxvk_float_return(name);
     }
 
     std::string Program::x64_getRegisterByIndex(int index, VarType type) {
@@ -292,8 +315,13 @@ namespace mxvm {
         } else {
             if (op.type == OperandType::OP_CONSTANT && type == VarType::VAR_INTEGER)
                 out << "\tmovq $" << op.op << ", " << reg << "\n";
-            else if (op.type == OperandType::OP_CONSTANT && type == VarType::VAR_FLOAT)
-                throw mx::Exception("Constant to float not supported");
+            else if (op.type == OperandType::OP_CONSTANT && type == VarType::VAR_FLOAT) {
+                double value = std::stod(op.op);
+                std::uint64_t bits = 0;
+                std::memcpy(&bits, &value, sizeof(bits));
+                out << "\tmovabsq $0x" << std::hex << bits << std::dec << ", %rax\n";
+                out << "\tmovq %rax, " << reg << "\n";
+            }
         }
         return count;
     }
@@ -401,6 +429,8 @@ namespace mxvm {
         out << "\tcall " << name << "\n";
         if (mxvk_float_return(name))
             out << "\tcvtss2sd %xmm0, %xmm0\n";
+        if (mxvk_int_return(name))
+            out << "\tmovslq %eax, %rax\n";
         x64_release_call_area(out, frame);
     }
 

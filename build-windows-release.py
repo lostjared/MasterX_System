@@ -96,6 +96,7 @@ def stage_builds(options, projects, sdk, package):
         if name == "mxvm":
             settings = dict(settings)
             settings["WITH_MXVK"] = "ON"
+            settings["WITH_MUTATRIS"] = "ON"
             settings["MXVM_MUTATRIS_ASSET_DIR"] = mutatris_assets
         configure_install(source, options.work_dir / name, destination, common | settings, options.jobs, env)
         if name == "mxparser":

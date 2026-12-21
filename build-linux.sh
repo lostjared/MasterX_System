@@ -99,7 +99,8 @@ fi
 cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DCMAKE_INSTALL_LIBDIR=lib -DWITH_SDL=ON -DBUILD_TESTING=OFF \
-  -DWITH_MXVK="$with_mxvk" -DMXVM_MUTATRIS_ASSET_DIR="$mutatris_asset_dir"
+  -DWITH_MXVK="$with_mxvk" -DWITH_MUTATRIS="$with_mxvk" \
+  -DMXVM_MUTATRIS_ASSET_DIR="$mutatris_asset_dir"
 cmake --build "$mxvm_build" --parallel "$jobs"
 cmake --install "$mxvm_build"
 
