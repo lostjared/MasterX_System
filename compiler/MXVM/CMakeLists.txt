@@ -62,8 +62,21 @@ endif()
 if(IS_ABSOLUTE "${mxvk_data_dir}")
     set(mxvk_user_modules "${mxvk_data_dir}/applications/MasterX/modules")
 endif()
+if(WIN32)
+    set(mxvk_runtime_names ls-mxvk.dll)
+else()
+    # Never let a Windows runtime satisfy a Linux/macOS configure.  Besides
+    # being unusable by the native loader, a stale CMake cache can otherwise
+    # make a WSL build silently select a DLL from a mounted Windows install.
+    if(APPLE)
+        set(mxvk_runtime_names libls-mxvk.dylib)
+    else()
+        set(mxvk_runtime_names libls-mxvk.so)
+    endif()
+endif()
+unset(MXVK_RUNTIME_LIBRARY CACHE)
 find_file(MXVK_RUNTIME_LIBRARY
-    NAMES ls-mxvk.dll libls-mxvk.so libls-mxvk.dylib
+    NAMES ${mxvk_runtime_names}
     PATHS
         "${CMAKE_INSTALL_PREFIX}/bin"
         "${CMAKE_INSTALL_PREFIX}/lib"
@@ -74,8 +87,6 @@ find_file(MXVK_RUNTIME_LIBRARY
         ${mxvk_user_modules}
         "$ENV{MXVK_ROOT}/bin"
         "$ENV{MXVK_ROOT}/lib"
-        "C:/acmx/MasterX/bin"
-        "C:/acmx/MasterX/modules"
         "/usr/local/lib"
         "/usr/lib"
 )
