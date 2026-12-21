@@ -64,16 +64,11 @@ cmake -S "$siblings/MXParser" -B "$build/mxparser" "${common[@]}" \
   -DBUILD_TESTING=OFF -DMXLex_DIR="$sdk/lib/cmake/MXLex" \
   -DWITH_NATIVE_MODULES=ON -DWITH_SDL3_DEMO=ON -DWITH_MXVK_DEMO=ON \
   -DMXVK_SOURCE_DIR="$siblings/MXVK" -DWITH_CUDA=OFF -DWITH_EIGEN=OFF \
-  -DWITH_MXWRITE=OFF -DWITH_MIXER=OFF "${ffi[@]}" "${readline[@]}"
+  -DWITH_MXWRITE=OFF -DWITH_MIXER=ON "${ffi[@]}" "${readline[@]}"
 cmake --build "$build/mxparser" --parallel "$jobs"
 cmake --build "$build/mxparser" --parallel "$jobs" --target \
   ls-mxvk-image-assets ls-mxvk-console-assets ls-mxvk-darkside-assets
 cmake --install "$build/mxparser"
-cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
-  -DCMAKE_INSTALL_PREFIX="$install_prefix" \
-  -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DMASTERX_MXPARSER_ROOT="$sdk" \
-  -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples"
-cmake --build "$build/masterx" --parallel "$jobs"
 cmake -S "$project_root/compiler/MXVM/examples/mxvk/mutatris" -B "$build/mutatris-assets" \
   "${common[@]}" -DMXVK_SOURCE_DIR="$siblings/MXVK"
 cmake --build "$build/mutatris-assets" --parallel "$jobs"
@@ -86,6 +81,17 @@ cmake -S "$project_root/compiler/MXVM" -B "$build/mxvm" -G Ninja \
   -DMXVM_MUTATRIS_ASSET_DIR="$build/mutatris-assets"
 cmake --build "$build/mxvm" --parallel "$jobs"
 cmake --install "$build/mxvm" --prefix "$build/mxvm-install"
+# Build Mutatris with this checkout's tools and generated assets.  Looking
+# them up on PATH can select an older installed compiler during a fresh build.
+cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
+  -DCMAKE_INSTALL_PREFIX="$install_prefix" \
+  -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DMASTERX_MXPARSER_ROOT="$sdk" \
+  -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples" \
+  -DMASTERX_MXX_EXECUTABLE="$build/mxvm-install/bin/mxx" \
+  -DMASTERX_MXVMC_EXECUTABLE="$build/mxvm-install/bin/mxvmc" \
+  -DMASTERX_MUTATRIS_RESOURCE_DIR="$build/mutatris-assets" \
+  -DMASTERX_MUTATRIS_BYTECODE=
+cmake --build "$build/masterx" --parallel "$jobs"
 python3 "$root/bundle-macos.py" "$project_root" "$siblings" "$build" "$sdk"
 if "$install_masterx"; then
   cmake --install "$build/masterx"

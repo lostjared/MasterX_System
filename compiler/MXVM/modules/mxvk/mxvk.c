@@ -42,6 +42,23 @@ static void *mxvk_symbol(const char *name) {
 }
 #endif
 
+#ifdef __APPLE__
+/* Metal drawables are autoreleased. A command-line VM has no AppKit event
+   loop to drain a pool between frames, so drain one after presentation. */
+static void *mxvk_frame_pool_push(void) {
+    typedef void *(*push_fn)(void);
+    push_fn push = (push_fn)dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPush");
+    return push ? push() : NULL;
+}
+
+static void mxvk_frame_pool_pop(void *pool) {
+    typedef void (*pop_fn)(void *);
+    pop_fn pop = (pop_fn)dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPop");
+    if (pool && pop)
+        pop(pool);
+}
+#endif
+
 static int mxvk_load(void) {
     if (mxvk_library)
         return 1;
@@ -149,12 +166,24 @@ static int mxvk_load(void) {
             function = (function_type)mxvk_symbol(#name); \
             if (!function) fprintf(stderr, "MXVM MXVK: missing runtime symbol %s\n", #name); \
         } \
-        if (function) \
-            return function call_args; \
+        if (function) { \
+            MXVK_CALL_WITH_FRAME_POOL(ret, name, function, call_args) \
+        } \
         return (ret)0; \
     }
+#ifdef __APPLE__
+#define MXVK_CALL_WITH_FRAME_POOL(ret, name, function, call_args) \
+    void *pool = strcmp(#name, "mxvk_present") == 0 ? mxvk_frame_pool_push() : NULL; \
+    ret result = function call_args; \
+    if (pool) mxvk_frame_pool_pop(pool); \
+    return result;
+#else
+#define MXVK_CALL_WITH_FRAME_POOL(ret, name, function, call_args) \
+    return function call_args;
+#endif
 MXVK_API_RET(MXVK_DEFINE)
 #undef MXVK_DEFINE
+#undef MXVK_CALL_WITH_FRAME_POOL
 
 #define MXVK_DEFINE(name, args, call_args) \
     void name args { \

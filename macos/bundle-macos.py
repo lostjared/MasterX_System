@@ -42,6 +42,13 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     copy_tree(build / "mxparser/console-demo", resources / "console-demo")
     copy_tree(build / "mxparser/darkside", resources / "darkside")
     copy_tree(build / "mxparser/circuit-stack", resources / "circuit-stack")
+    # The dashboard resolves Mutatris relative to the bundle resource root.
+    mutatris = resources / "examples/mxvk/Mutatris"
+    mutatris.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build / "masterx/mutatris-pascal/Mutatris.mx", mutatris / "Mutatris.mx")
+    for directory in ("data", "shaders"):
+        shutil.copytree(build / "mutatris-assets" / directory, mutatris / directory,
+                        dirs_exist_ok=True)
     modules = resources / "modules"
     modules.mkdir()
     originals = {}
@@ -79,6 +86,9 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
         if not candidates:
             raise RuntimeError(f"Missing installed module: {pattern}")
         add(candidates[0], modules / pattern)
+        if pattern == "libls-mxvk.dylib":
+            # MXVM searches its own lib directory for the MXVK runtime.
+            add(candidates[0], vm_bundle / "lib" / pattern)
     for header in (sdk / "share/ls-c").glob("*.ls-h"):
         shutil.copy2(header, modules / header.name)
 
