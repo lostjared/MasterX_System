@@ -21,6 +21,16 @@ namespace mxvm {
             return index >= 1 && index <= 4;
         if (name == "mxvk_model_draw")
             return index >= 1 && index <= 7;
+        if (name == "mxvk_sprite_rotate")
+            return index >= 3 && index <= 5;
+        if (name == "mxvk_sprite_params")
+            return index >= 1 && index <= 4;
+        if (name == "mxvk_video_shader_frame")
+            return index >= 1 && index <= 3;
+        if (name == "mxvk_sprite3d_draw")
+            return index >= 1 && index <= 6;
+        if (name == "mxvk_console_background_draw")
+            return index == 1;
         if (name == "mxvk_post_params")
             return index < 4;
         if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
@@ -31,6 +41,19 @@ namespace mxvm {
     static bool mxvk_float_return(const std::string &name) {
         return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
                name == "mxvk_mouse_wheel_y";
+    }
+
+    // The MXVK C API returns int for its ordinary status, handle and size
+    // functions.  On System V only EAX is defined for an int result; the upper
+    // half of RAX may contain data from an earlier call.  MXVM stores integers
+    // as 64-bit values, so extend the result before RETURN can use it.
+    static bool mxvk_int_return(const std::string &name) {
+        if (name.rfind("mxvk_", 0) != 0)
+            return false;
+        return name != "mxvk_ticks" && name != "mxvk_pixel" &&
+               name != "mxvk_capture_get" && name != "mxvk_console_line" &&
+               name != "mxvk_close" && name != "mxvk_delay" &&
+               name != "mxvk_gamepad_close" && !mxvk_float_return(name);
     }
 
     std::string Program::getPlatformSymbolName(const std::string &name) {
@@ -745,6 +768,8 @@ namespace mxvm {
         out << "\tcall " << getPlatformSymbolName(name) << "\n";
         if (mxvk_float_return(name))
             out << "\tcvtss2sd %xmm0, %xmm0\n";
+        if (mxvk_int_return(name))
+            out << "\tmovslq %eax, %rax\n";
         out << "\tmovq %rbx, %rsp\n";
     }
 
