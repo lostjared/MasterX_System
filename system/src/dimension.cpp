@@ -735,10 +735,6 @@ void Dimension::createAboutWindows(mxApp &app) {
                                   25, 25);
   about_window_info->loadFont(app.system_font, 36);
   about_window_info->linkMode(false);
-  about_window->children.push_back(std::make_unique<Hyperlink>(app));
-  auto *about_link = dynamic_cast<Hyperlink *>(about_window->getControl());
-  about_link->create(about_window, "https://lostsidedead.biz",
-                     "https://lostsidedead.biz", 25, 25 + 3 * 42);
   about_window->setCanResize(false);
   about_window->setSystemBar(system_bar);
 }
