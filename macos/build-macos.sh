@@ -86,6 +86,7 @@ cmake --install "$build/mxvm" --prefix "$build/mxvm-install"
 cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
   -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DMASTERX_MXPARSER_ROOT="$sdk" \
+  -DMASTERX_LSC_EXECUTABLE="$sdk/bin/ls-c" \
   -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples" \
   -DMASTERX_MXX_EXECUTABLE="$build/mxvm-install/bin/mxx" \
   -DMASTERX_MXVMC_EXECUTABLE="$build/mxvm-install/bin/mxvmc" \

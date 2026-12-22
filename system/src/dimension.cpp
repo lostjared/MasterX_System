@@ -1175,7 +1175,8 @@ std::optional<Dimension::Application> Dimension::configuredApplication(
     return std::nullopt;
 #endif
   return Application{section, std::move(executable),
-                     launcherPath(root, config.valueOr(section, "path", "."))};
+                     launcherPath(root, config.valueOr(section, "path", ".")),
+                     config.valueOr(section, "runner") == "ls-c"};
 }
 
 void Dimension::loadDesktopApplications(mxApp &app) {
@@ -1223,7 +1224,8 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
 
 #ifdef _WIN32
     const auto extension = application.program.extension().native();
-    if (_wcsicmp(extension.c_str(), L".c") == 0) {
+    const bool script = _wcsicmp(extension.c_str(), L".c") == 0;
+    if (script && !application.externalScript) {
       app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
@@ -1231,15 +1233,21 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
       app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
-    if (_wcsicmp(extension.c_str(), L".exe") != 0)
+    if (!script && _wcsicmp(extension.c_str(), L".exe") != 0)
       throw std::runtime_error("The launcher needs a Windows executable or an ls-C .c script.");
 
+    const auto executable = script ? desktopInstallRoot() / "modules/ls-c.exe" : application.program;
+    if (script && !std::filesystem::is_regular_file(executable))
+      throw std::runtime_error("The bundled ls-c.exe interpreter is missing.");
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    auto command = L"\"" + application.program.native() + L"\"";
-    if (!CreateProcessW(application.program.c_str(), command.data(), nullptr, nullptr,
-                        FALSE, 0, nullptr, application.directory.c_str(), &startup, &process)) {
+    auto command = L"\"" + executable.native() + L"\"";
+    if (script)
+      command += L" -r -f \"" + application.program.native() + L"\"";
+    if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr,
+                        FALSE, script ? CREATE_NO_WINDOW : 0, nullptr,
+                        application.directory.c_str(), &startup, &process)) {
       const auto error = GetLastError();
       throw std::runtime_error("Windows could not start the executable (error " +
                                std::to_string(error) + ").");
@@ -1247,8 +1255,9 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
 #else
+    const bool script = application.program.extension() == ".c";
 #ifdef MASTERX_LSC
-    if (application.program.extension() == ".c") {
+    if (script && !application.externalScript) {
       app.scriptDesktop.launch(application.program, application.directory, application.name);
       return;
     }
@@ -1257,7 +1266,11 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
       return;
     }
 #endif
-    const char *argv[] = {application.program.c_str(), nullptr};
+    const auto executable = script ? desktopInstallRoot() / "modules/ls-c" : application.program;
+    if (script && !std::filesystem::is_regular_file(executable))
+      throw std::runtime_error("The bundled ls-c interpreter is missing.");
+    const char *argv[] = {executable.c_str(), script ? "-r" : nullptr, "-f",
+                          application.program.c_str(), nullptr};
     posix_spawn_file_actions_t actions;
     int error = posix_spawn_file_actions_init(&actions);
     if (error)
@@ -1265,7 +1278,7 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     error = posix_spawn_file_actions_addchdir_np(&actions, application.directory.c_str());
     pid_t child = 0;
     if (!error)
-      error = posix_spawn(&child, application.program.c_str(), &actions, nullptr,
+      error = posix_spawn(&child, executable.c_str(), &actions, nullptr,
                           const_cast<char *const *>(argv), environ);
     posix_spawn_file_actions_destroy(&actions);
     if (error)

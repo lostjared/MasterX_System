@@ -108,6 +108,7 @@ cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON \
   -DMASTERX_MXPARSER_ROOT="$sdk_prefix" \
+  -DMASTERX_LSC_EXECUTABLE="$sdk_prefix/bin/ls-c" \
   -DMASTERX_LSC_EXAMPLES_DIR="$mxparser_source/examples"
 cmake --build "$masterx_build" --parallel "$jobs"
 

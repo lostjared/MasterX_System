@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21...4.3)
 project(MasterX LANGUAGES CXX VERSION 1.8.0)
 
 include(GNUInstallDirs)
+set(MASTERX_LSC_EXECUTABLE "" CACHE FILEPATH "Standalone ls-C interpreter from the MXParser SDK")
 
 # Ship compiler examples alongside the desktop installation.  The example
 # projects include companion assets such as fonts and bitmaps, so copy each
@@ -169,15 +170,31 @@ if(WIN32)
   )
   if(NOT MASTERX_USE_SDL2)
     list(FILTER mxparser_modules EXCLUDE REGEX "/SDL3(_ttf)?\\.dll$")
+    list(APPEND mxparser_modules "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE:SDL3_ttf::SDL3_ttf>")
+  endif()
+  if(NOT MASTERX_LSC_EXECUTABLE)
+    set(MASTERX_LSC_EXECUTABLE "${MASTERX_MXPARSER_ROOT}/bin/ls-c.exe")
+  endif()
+  if(NOT EXISTS "${MASTERX_LSC_EXECUTABLE}")
+    message(FATAL_ERROR "Missing standalone ls-C interpreter: ${MASTERX_LSC_EXECUTABLE}")
   endif()
   add_custom_target(MasterXModules
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MasterX>/modules"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       ${mxparser_modules} "$<TARGET_FILE_DIR:MasterX>/modules"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MASTERX_LSC_EXECUTABLE}"
+      "$<TARGET_FILE_DIR:MasterX>/modules/ls-c.exe"
     VERBATIM
   )
+  if(IS_DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/data")
+    add_custom_command(TARGET MasterXModules POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${MASTERX_MXPARSER_ROOT}/bin/data"
+        "$<TARGET_FILE_DIR:MasterX>/modules/data" VERBATIM)
+  endif()
   add_dependencies(MasterX MasterXModules)
   install(FILES ${mxparser_modules} DESTINATION modules)
+  install(PROGRAMS "${MASTERX_LSC_EXECUTABLE}" DESTINATION modules RENAME ls-c.exe)
+  install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/data" DESTINATION modules OPTIONAL)
   # Keep module declarations synchronized with the example sources.  Newer
   # examples can use APIs added after an older MXParser install was produced.
   if(EXISTS "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h")
@@ -340,9 +357,17 @@ else()
             "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/examples" ABSOLUTE)
         endif()
         set(MASTERX_LSC_EXAMPLES_DIR "${mxparser_examples}" CACHE PATH "Path to the ls-C examples")
+        if(NOT MASTERX_LSC_EXECUTABLE)
+          set(MASTERX_LSC_EXECUTABLE "${mxparser_prefix}/bin/ls-c")
+        endif()
+        if(NOT EXISTS "${MASTERX_LSC_EXECUTABLE}")
+          message(FATAL_ERROR "Missing standalone ls-C interpreter: ${MASTERX_LSC_EXECUTABLE}")
+        endif()
         add_custom_target(MasterXLinuxModules
           COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MasterX>/modules"
           COMMAND ${CMAKE_COMMAND} -E copy_if_different ${mxparser_modules} "$<TARGET_FILE_DIR:MasterX>/modules"
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MASTERX_LSC_EXECUTABLE}"
+            "$<TARGET_FILE_DIR:MasterX>/modules/ls-c"
           COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/examples/masterx"
             "$<TARGET_FILE_DIR:MasterX>/examples/masterx"
           VERBATIM)
@@ -350,9 +375,14 @@ else()
         if(IS_DIRECTORY "${mxparser_prefix}/bin/data")
           add_custom_command(TARGET MasterXLinuxModules POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${mxparser_prefix}/bin/data"
-              "$<TARGET_FILE_DIR:MasterX>/data" VERBATIM)
+              "$<TARGET_FILE_DIR:MasterX>/data"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${mxparser_prefix}/bin/data"
+              "$<TARGET_FILE_DIR:MasterX>/modules/data" VERBATIM)
         endif()
         install(FILES ${mxparser_modules} DESTINATION "${masterx_data_dir}/modules")
+        install(PROGRAMS "${MASTERX_LSC_EXECUTABLE}"
+          DESTINATION "${masterx_data_dir}/modules" RENAME ls-c)
+        install(DIRECTORY "${mxparser_prefix}/bin/data" DESTINATION "${masterx_data_dir}/modules" OPTIONAL)
         install(DIRECTORY "${mxparser_prefix}/bin/data" DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
         if(IS_DIRECTORY "${MASTERX_LSC_EXAMPLES_DIR}")
           install(DIRECTORY "${MASTERX_LSC_EXAMPLES_DIR}/" DESTINATION "${masterx_data_dir}/examples"

@@ -73,6 +73,7 @@ def stage_builds(options, projects, sdk, package):
         (projects["MXLex"], "mxlex", sdk, {"BUILD_TESTING": "OFF"}),
         (projects["MXParser"], "mxparser", sdk, {
             "MXLex_DIR": sdk / "lib/cmake/MXLex", "MXVK_SOURCE_DIR": projects["MXVK"],
+            "CMAKE_PROJECT_INCLUDE": REPO / "system/windows/ls-c-icon.cmake",
             "BUILD_TESTING": "OFF", "WITH_NATIVE_MODULES": "ON", "WITH_SDL3_DEMO": "ON",
             "WITH_MXVK_DEMO": "ON", "WITH_CUDA": "OFF", "CV": "OFF", "WITH_EIGEN": "OFF",
             "CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit": "TRUE", "WITH_MXWRITE": "ON", "WITH_MIXER": "ON",

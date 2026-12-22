@@ -60,6 +60,8 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
         originals[dst] = src.resolve()
 
     add(build / "masterx/MasterX", macos / "MasterX")
+    add(sdk / "bin/ls-c", modules / "ls-c")
+    copy_tree(sdk / "bin/data", modules / "data")
     # Preserve the layout used by MXVM for module libraries and declarations.
     vm_install = build / "mxvm-install"
     vm_bundle = resources / "mxvm"

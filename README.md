@@ -135,6 +135,9 @@ and runs a separate interpreter in each tab. Use an x64 Release installation
 of MXParser and MXLex built with the same MSVC toolchain. MXParser must provide
 `Interpreter::set_console_io` and `Interpreter::register_variadic_function`.
 Build and install MXParser's `cstd`, `mxvk`, and `graphics` modules in that SDK.
+When configuring MXParser manually, point `CMAKE_PROJECT_INCLUDE` to the
+absolute path of `system/windows/ls-c-icon.cmake` to give its `ls-c.exe`
+the MasterX icon. The Windows release script sets this automatically.
 By default CMake looks
 for the sibling `MXParser/build_release/install` directory.
 
@@ -275,8 +278,14 @@ shipped Notepad, File Browser, and Columns entries use this mode. When shown, th
 appear in the taskbar without adding Dashboard icons. MasterX releases the
 dimensions when the scripts exit.
 
+Set `runner=ls-c` on an ls-C launcher to run it in a separate process with
+the bundled interpreter. Darkside, Circuit Stack, Puzzle Drop, and Tetris
+use this mode. The interpreter lives in the desktop's `modules` directory
+alongside its native libraries. On macOS this is
+`MasterX.app/Contents/Resources/modules`.
+
 The Launch menu includes Notepad and File Browser by default. Add sections to
-`assets/launch.cfg` using the same `program` and optional `path` keys.
+`assets/launch.cfg` using the same launcher keys.
 The section name is the menu label, and items appear in file order before
 Shutdown. Restart MasterX to load changes. Scroll over the menu if it has
 more entries than can fit.
