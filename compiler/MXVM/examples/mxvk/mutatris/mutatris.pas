@@ -190,7 +190,12 @@ begin
   begin
     Col := X + OffsetX(Direction, I);
     Row := Y + OffsetY(Direction, I);
-    if (Col < 0) or (Col >= Columns[Side]) or (Row < 0) or (Row >= Rows[Side]) then exit;
+    { Check each boundary before indexing. Compound OR expressions can
+      bypass an earlier check in the Pascal frontend. }
+    if Col < 0 then exit;
+    if Col >= Columns[Side] then exit;
+    if Row < 0 then exit;
+    if Row >= Rows[Side] then exit;
     Cell := CellIndex(Side, Col, Row);
     if Cells[Cell] <> 0 then exit;
   end;
@@ -231,7 +236,10 @@ function ColorAt(X, Y: integer): integer;
 var Cell: integer;
 begin
   result := 0;
-  if (X < 0) or (X >= ScreenColumns) or (Y < 0) or (Y >= ScreenRows) then exit;
+  if X < 0 then exit;
+  if X >= ScreenColumns then exit;
+  if Y < 0 then exit;
+  if Y >= ScreenRows then exit;
   Cell := Logical[Y * ScreenColumns + X];
   if Cell >= 0 then result := Cells[Cell];
 end;

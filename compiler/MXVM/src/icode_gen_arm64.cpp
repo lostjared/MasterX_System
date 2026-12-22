@@ -13,9 +13,47 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <utility>
 
 namespace mxvm {
 namespace {
+
+// MXVK uses C int and float results, whereas MXVM stores integers and
+// reals in 64 bits. Keep these rules in sync with the x64 backends.
+bool mxvk_float_return(const std::string &name) {
+    return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
+           name == "mxvk_mouse_wheel_y";
+}
+
+bool mxvk_int_return(const std::string &name) {
+    return name.rfind("mxvk_", 0) == 0 &&
+           name != "mxvk_ticks" && name != "mxvk_pixel" &&
+           name != "mxvk_capture_get" && name != "mxvk_console_line" &&
+           name != "mxvk_close" && name != "mxvk_delay" &&
+           name != "mxvk_gamepad_close" && !mxvk_float_return(name);
+}
+
+bool mxvk_float_argument(const std::string &name, size_t index) {
+    if (name == "mxvk_camera") return index < 9;
+    if (name == "mxvk_model_params" || name == "mxvk_sprite_params")
+        return index >= 1 && index <= 4;
+    if (name == "mxvk_model_draw") return index >= 1 && index <= 7;
+    if (name == "mxvk_sprite_rotate") return index >= 3 && index <= 5;
+    if (name == "mxvk_video_shader_frame") return index >= 1 && index <= 3;
+    if (name == "mxvk_sprite3d_draw") return index >= 1 && index <= 6;
+    if (name == "mxvk_console_background_draw") return index == 1;
+    if (name == "mxvk_post_params") return index < 4;
+    if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
+        return index == 1;
+    return false;
+}
+
+void emit_call_result(std::ostream &out, const std::string &name) {
+    if (mxvk_float_return(name))
+        out << "\tfcvt d0, s0\n";
+    else if (mxvk_int_return(name))
+        out << "\tsxtw x0, w0\n";
+}
 
 std::string arm_symbol(Program &program, const Operand &operand) {
     return program.getPlatformSymbolName(program.getMangledName(operand));
@@ -100,6 +138,17 @@ void emit_float_store(Program &program, std::ostream &out, const std::string &re
         throw mx::Exception("ARM64: floating-point destination must be a variable");
     emit_address(out, "x16", arm_symbol(program, operand));
     out << "\tstr " << reg << ", [x16]\n";
+}
+
+void emit_mxvk_float_argument(Program &program, std::ostream &out, size_t reg, const Operand &operand) {
+    const std::string n = std::to_string(reg);
+    if (!program.isVariable(operand.op) || program.getVariable(operand.op).type == VarType::VAR_FLOAT) {
+        emit_float_load(program, out, "d" + n, operand);
+    } else {
+        emit_load(program, out, "x17", operand);
+        out << "\tscvtf d" << n << ", x17\n";
+    }
+    out << "\tfcvt s" << n << ", d" << n << "\n";
 }
 
 unsigned stride_shift(const Operand &operand) {
@@ -360,6 +409,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             if (!isFunctionValid(instruction.op1.op))
                 throw mx::Exception("ARM64: function not found: " + instruction.op1.op);
             out << "\tbl " << getPlatformSymbolName(getMangledName(instruction.op1)) << "\n";
+            emit_call_result(out, instruction.op1.op);
             if (isVariable("rax")) {
                 Operand result;
                 result.op = "rax";
@@ -377,19 +427,26 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             if (!instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
-            std::vector<Operand> stack_args;
+            std::vector<std::pair<Operand, bool>> stack_args;
             size_t integer_register = 0;
             size_t float_register = 0;
-            for (const Operand &arg : args) {
-                if (isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT) {
-                    if (float_register < 8)
-                        emit_float_load(*this, out, "d" + std::to_string(float_register++), arg);
-                    else
-                        stack_args.push_back(arg);
+            for (size_t index = 0; index < args.size(); ++index) {
+                const Operand &arg = args[index];
+                const bool single = mxvk_float_argument(instruction.op1.op, index);
+                if (single || (isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT)) {
+                    if (float_register < 8) {
+                        if (single) {
+                            emit_mxvk_float_argument(*this, out, float_register++, arg);
+                        } else {
+                            emit_float_load(*this, out, "d" + std::to_string(float_register++), arg);
+                        }
+                    } else {
+                        stack_args.emplace_back(arg, single);
+                    }
                 } else if (integer_register < 8) {
                     emit_load(*this, out, "x" + std::to_string(integer_register++), arg);
                 } else {
-                    stack_args.push_back(arg);
+                    stack_args.emplace_back(arg, false);
                 }
             }
             const size_t stack_bytes = (stack_args.size() * 8 + 15) & ~size_t(15);
@@ -397,12 +454,17 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
                 out << "\tsub sp, sp, x16\n";
                 for (size_t i = 0; i < stack_args.size(); ++i) {
-                    // Store the raw 64-bit value, including doubles, in its stack slot.
-                    emit_load(*this, out, "x17", stack_args[i]);
-                    out << "\tstr x17, [sp, #" << i * 8 << "]\n";
+                    if (stack_args[i].second) {
+                        emit_mxvk_float_argument(*this, out, 16, stack_args[i].first);
+                        out << "\tstr s16, [sp, #" << i * 8 << "]\n";
+                    } else {
+                        emit_load(*this, out, "x17", stack_args[i].first);
+                        out << "\tstr x17, [sp, #" << i * 8 << "]\n";
+                    }
                 }
             }
             out << "\tbl " << getPlatformSymbolName(instruction.op1.op) << "\n";
+            emit_call_result(out, instruction.op1.op);
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
                 out << "\tadd sp, sp, x16\n";

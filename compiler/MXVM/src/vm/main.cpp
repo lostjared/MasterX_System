@@ -144,6 +144,32 @@ static std::optional<std::filesystem::path> find_module_archive(const Args &args
     return std::nullopt;
 }
 
+// Prefer the runtime beside the selected MXVM libraries. A build tree also
+// keeps the SDK in a sibling directory of the MXVM install prefix.
+static std::optional<std::filesystem::path> find_macos_mxvk_runtime_dir(const Args &args) {
+    std::error_code error;
+    const auto libraries = std::filesystem::weakly_canonical(args.module_path, error);
+    if (error)
+        return std::nullopt;
+    const auto build_sdk = libraries.parent_path().parent_path() / "sdk" / "lib";
+    for (const auto &directory : {libraries, module_directory(args, "mxvk"), build_sdk}) {
+        if (std::filesystem::is_regular_file(directory / "libls-mxvk.dylib", error))
+            return std::filesystem::absolute(directory);
+    }
+    return std::nullopt;
+}
+
+static std::string shell_quote_path(const std::filesystem::path &path) {
+    std::string quoted = "'";
+    for (char ch : path.string()) {
+        if (ch == '\'')
+            quoted += "'\\''";
+        else
+            quoted += ch;
+    }
+    return quoted + "'";
+}
+
 static void append_module_link_flags(std::ostringstream &command, const Args &args,
                                      const std::set<std::string> &modules, bool msvc,
                                      bool include_sdl_dependencies) {
@@ -654,6 +680,10 @@ int process_arguments(Args *args) {
                         }
                     }
                     append_module_link_flags(modules_archives, *args, arch, false, true);
+                    if (arch.contains("mxvk")) {
+                        if (const auto runtime = find_macos_mxvk_runtime_dir(*args))
+                            ldflags += " -Xlinker -rpath -Xlinker " + shell_quote_path(*runtime);
+                    }
 #ifdef __APPLE__
                     if (arch.count("sdl") && (!ldf || !*ldf)) {
                         const auto frameworks = std::filesystem::weakly_canonical(args->module_path)

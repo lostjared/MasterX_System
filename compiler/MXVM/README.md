@@ -121,7 +121,10 @@ MXParser/ls-C MXVK module. Add `mxvk` to a program's module section:
 section module { mxvk }
 ```
 
-The MXVM wrapper forwards calls to the existing ls-C library at runtime. Set
+The MXVM wrapper forwards calls to the existing ls-C library at runtime. On
+macOS, compiling with the bundled MXVM libraries records the runtime directory
+in the executable's search path. The wrapper also checks the standard
+MasterX app locations. For a custom installation, set
 `MXVM_MXVK_LIBRARY` to its full library path when it is not on the system
 library path (for example, `C:\path\to\ls-mxvk.dll` on Windows or
 `/path/to/libls-mxvk.so` on Linux).

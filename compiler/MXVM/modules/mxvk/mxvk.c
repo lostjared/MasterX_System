@@ -103,6 +103,10 @@ static int mxvk_load(void) {
             fprintf(stderr, "MXVM MXVK: could not load '%s': %s\n", requested, dlerror());
         return mxvk_library != NULL;
     }
+#ifdef __APPLE__
+    /* The compiler records the selected runtime directory as an rpath. */
+    mxvk_library = dlopen("@rpath/libls-mxvk.dylib", RTLD_NOW | RTLD_LOCAL);
+#endif
     const char *names[] = {"libls-mxvk.so", "ls-mxvk.so", "libmxvk.so", "libls-mxvk.dylib", NULL};
     for (size_t i = 0; names[i] && !mxvk_library; ++i)
         mxvk_library = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
@@ -141,6 +145,17 @@ static int mxvk_load(void) {
             }
         }
     }
+#ifdef __APPLE__
+    if (!mxvk_library) {
+        const char *home = getenv("HOME");
+        const char *suffix = "/Applications/MasterX.app/Contents/Resources/mxvm/lib/libls-mxvk.dylib";
+        if (home && home[0] == '/')
+            mxvk_library = mxvk_load_path(home, suffix);
+        if (!mxvk_library)
+            mxvk_library = dlopen("/Applications/MasterX.app/Contents/Resources/mxvm/lib/libls-mxvk.dylib",
+                                  RTLD_NOW | RTLD_LOCAL);
+    }
+#endif
 #ifdef __linux__
     if (!mxvk_library) {
         const char *data_home = getenv("XDG_DATA_HOME");
