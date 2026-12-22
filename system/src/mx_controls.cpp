@@ -165,6 +165,19 @@ void Label::setGeometry(int xx, int yy) {
   y = yy;
 }
 
+int Label::nextLineY() const {
+  if (!font_)
+    return y;
+  const int height = mx::fontHeight(font_);
+  if (!multi_lined)
+    return y + height;
+  const auto lineCount = std::ranges::count_if(multi_text, [](const std::string &line) {
+    return !line.empty();
+  });
+  // Multiline labels place their first line one line height below y.
+  return y + (static_cast<int>(lineCount) + 1) * height;
+}
+
 Button::Button(mxApp &app)
     : x(0), y(0), w(0), h(0), wx(0), wy(0), hover(false), pressed(false) {
   fgColor = {200, 200, 200, 255};
@@ -272,6 +285,67 @@ void Button::setGeometry(int xx, int yy, int ww, int hh) {
   y = yy;
   w = ww;
   h = hh;
+}
+
+Hyperlink::Hyperlink(mxApp &app) : app_(app) { parent = nullptr; }
+Hyperlink::~Hyperlink() { if (font_) app_.closeFont(font_); }
+void Hyperlink::create(Window *window, std::string text, std::string url, int x, int y) {
+  parent = window; text_ = std::move(text); url_ = std::move(url); x_ = x; y_ = y;
+  if (font_) app_.closeFont(font_);
+  font_ = app_.loadFont(app_.system_font, 16);
+}
+void Hyperlink::setFontSize(int size) {
+  if (font_) app_.closeFont(font_);
+  font_ = app_.loadFont(app_.system_font, size);
+}
+void Hyperlink::setWindowPos(int x, int y) { windowX_ = x; windowY_ = y; }
+
+SDL_Rect Hyperlink::bounds() const {
+  const auto point = position();
+  int left = point.x + windowX_;
+  if (centered_ && parent) {
+    SDL_Rect client{};
+    parent->getDrawRect(client);
+    left = client.x + (client.w - width_) / 2;
+  }
+  return {left, point.y + windowY_ + kTitleBarHeight, width_, height_};
+}
+
+void Hyperlink::draw(mxApp &app) {
+  if (!show || !font_ || text_.empty()) return;
+  TTF_SetFontStyle(font_, hovered_ ? TTF_STYLE_UNDERLINE : TTF_STYLE_NORMAL);
+  SDL_Surface *surface = mx::blendedText(font_, text_.c_str(), {0, 78, 160, 255});
+  if (!surface) return;
+  width_ = surface->w; height_ = surface->h;
+  SDL_Texture *texture = SDL_CreateTextureFromSurface(app.ren, surface);
+  SDL_FreeSurface(surface);
+  if (texture) {
+    const SDL_Rect rect = bounds();
+    SDL_SetRenderTarget(app.ren, app.tex); SDL_RenderCopy(app.ren, texture, nullptr, &rect);
+    SDL_DestroyTexture(texture);
+  }
+}
+bool Hyperlink::event(mxApp &, SDL_Event &event) {
+  if (!show) return false;
+  const SDL_Rect rect = bounds();
+  if (event.type == SDL_MOUSEMOTION) {
+    SDL_Point point{static_cast<int>(event.motion.x), static_cast<int>(event.motion.y)};
+    hovered_ = SDL_PointInRect(&point, &rect);
+    if (hovered_) {
+      static SDL_Cursor *hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+      if (hand) SDL_SetCursor(hand);
+      cursor_shown = true; cursor_handled = true;
+    }
+    return hovered_;
+  }
+  if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+    SDL_Point point{static_cast<int>(event.button.x), static_cast<int>(event.button.y)};
+    if (SDL_PointInRect(&point, &rect)) {
+      if (SDL_OpenURL(url_.c_str()) != 0) mx::system_err << "MasterX: Could not open URL: " << SDL_GetError() << "\n";
+      return true;
+    }
+  }
+  return false;
 }
 
 namespace {

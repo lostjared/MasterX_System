@@ -140,6 +140,7 @@ to another dimension, leave that selection in place.
 int mx_label_create(int window, const char *text, int x, int y);
 int mx_button_create(int window, const char *text,
                      int x, int y, int width, int height);
+int mx_hyperlink_create(int window, const char *text, const char *url, int x, int y);
 int mx_control_set_text(int window, int control, const char *text);
 int mx_control_set_anchors(int window, int control, int anchors);
 int mx_button_clicked(int window, int button);
@@ -149,6 +150,7 @@ int mx_button_clicked(int window, int button);
 | --- | --- |
 | `mx_label_create` | Adds a label using MasterX's system font. Returns the label handle. |
 | `mx_button_create` | Adds a button at the requested position and size. Returns the button handle. Width and height must be positive. |
+| `mx_hyperlink_create` | Adds a blue hyperlink at the requested position. Hovering underlines it and shows a hand cursor; clicking opens the URL in the system browser. Returns the control handle. |
 | `mx_control_set_text` | Updates the text of a label, button, or checkbox and returns 1. Returns 0 if the window was closed. |
 | `mx_control_set_anchors` | Anchors a label, button, ListBox, TreeView, or positioned TextView to window edges. Returns 1, or 0 if the window was closed. |
 | `mx_button_clicked` | Consumes one queued click and returns 1. Returns 0 if the window is gone or the button has no pending clicks. |

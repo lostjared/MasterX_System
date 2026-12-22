@@ -21,6 +21,20 @@ bool EventHandler::pumpEvent(SDL_Event &e) {
 
   Window *win = currentWindow();
 
+  // Pointer interaction follows the window under the cursor. Keep keyboard
+  // focus unchanged so hover and clicks work like links in a browser.
+  if (e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEBUTTONUP) {
+    const int x = e.type == SDL_MOUSEMOTION ? static_cast<int>(e.motion.x)
+                                             : static_cast<int>(e.button.x);
+    const int y = e.type == SDL_MOUSEMOTION ? static_cast<int>(e.motion.y)
+                                             : static_cast<int>(e.button.y);
+    if (auto *underPointer = checkWindowClick(x, y)) {
+      if (underPointer->menu.event(app_, e))
+        return true;
+      return underPointer->event(app_, e);
+    }
+  }
+
   if (win && win->menu.event(app_, e))
     return true;
   if (chk && chk != win) {

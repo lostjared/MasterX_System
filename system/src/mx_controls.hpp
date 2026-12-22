@@ -29,6 +29,7 @@ public:
   void setMultiLine(std::vector<std::string> &v);
   void setGeometry(int xx, int yy);
   SDL_Point position() const { return {x, y}; }
+  int nextLineY() const;
   void linkMode(bool m);
   void setCentered(bool centered) { centered_ = centered; }
 
@@ -74,6 +75,32 @@ private:
   SDL_Color pressed_fg = {0};
   SDL_Color pressed_bg = {0};
   SDL_Color textColor = {0};
+};
+
+class Hyperlink final : public Control {
+public:
+  explicit Hyperlink(mxApp &app);
+  ~Hyperlink() override;
+  void create(Window *parent, std::string text, std::string url, int x, int y);
+  void setFontSize(int size);
+  void draw(mxApp &app) override;
+  void setWindowPos(int x, int y) override;
+  bool event(mxApp &app, SDL_Event &event) override;
+  SDL_Point position() const { return {x_, precedingLabel_ ? precedingLabel_->nextLineY() : y_}; }
+  void setCentered(bool centered) { centered_ = centered; }
+  // The label and link are owned by the same window.
+  void placeAfter(const Label &label) { precedingLabel_ = &label; }
+
+private:
+  SDL_Rect bounds() const;
+  mxApp &app_;
+  const Label *precedingLabel_ = nullptr;
+  TTF_Font *font_ = nullptr;
+  std::string text_;
+  std::string url_;
+  int x_ = 0, y_ = 0, windowX_ = 0, windowY_ = 0, width_ = 0, height_ = 0;
+  bool hovered_ = false;
+  bool centered_ = false;
 };
 
 class ValueControl : public Control {

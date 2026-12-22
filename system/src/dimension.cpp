@@ -656,23 +656,39 @@ void Dimension::createWelcomeWindows(mxApp &app) {
     welcome_image->setWindowPos(rc.x, rc.y);
   });
 
+  constexpr int infoWidth = 360;
+  constexpr int infoHeight = 240;
+  constexpr int infoPadding = 16;
+  constexpr int infoIconSize = 32;
+  constexpr int infoTextX = infoPadding + infoIconSize + 12;
   auto *welcome_help = welcome->createWindow(app);
-  welcome_help->create(welcome, "Info", app.width - 360, 25, 320, 240);
+  welcome_help->create(welcome, "Info", std::max(0, app.width - infoWidth - 40),
+                       25, infoWidth, infoHeight);
   welcome_help->show(true);
   welcome_help->setCanResize(false);
-  welcome_help->setOpacity(190);
   welcome_help->removeAtClose(true);
+
+  auto infoIcon = std::make_unique<Image>(app);
+  infoIcon->create(app, welcome_help, "images/xicon.bmp", infoPadding, infoPadding);
+  infoIcon->setGeometry(infoPadding, infoPadding, infoIconSize, infoIconSize);
+  welcome_help->children.push_back(std::move(infoIcon));
 
   welcome_help->children.push_back(std::make_unique<Label>(app));
   auto *welcome_help_info = dynamic_cast<Label *>(welcome_help->getControl());
   std::vector<std::string> info_help{
       "MasterX System v" + app.version, "Created by Jared Bruni",
-      "Virtual Environment", "written in C++23", "https://lostsidedead.biz"};
-  welcome_help_info->create_multi(welcome_help, info_help, {0, 0, 0, 255}, 25,
-                                  25);
-  welcome_help_info->loadFont(app.system_font, 16);
+      "Virtual Environment", "written in C++23"};
+  welcome_help_info->create_multi(welcome_help, info_help, {0, 0, 0, 255},
+                                  infoTextX, 0);
+  constexpr int infoFontSize = 16;
+  welcome_help_info->loadFont(app.system_font, infoFontSize);
   welcome_help_info->linkMode(false);
-  welcome_help_info->setCentered(true);
+  welcome_help->children.push_back(std::make_unique<Hyperlink>(app));
+  auto *welcome_link = dynamic_cast<Hyperlink *>(welcome_help->getControl());
+  welcome_link->create(welcome_help, "https://lostsidedead.biz",
+                       "https://lostsidedead.biz", infoTextX, 0);
+  welcome_link->setFontSize(infoFontSize);
+  welcome_link->placeAfter(*welcome_help_info);
   welcome->events.setFocus(welcome_window);
   welcome_window->setSystemBar(system_bar);
   welcome_help->setSystemBar(system_bar);
@@ -712,12 +728,16 @@ void Dimension::createAboutWindows(mxApp &app) {
   auto *about_window_info = dynamic_cast<Label *>(about_window->getControl());
   std::vector<std::string> info_text{
       "MasterX System v" + app.version, "written by Jared Bruni",
-      "(C) 2026 LostSideDead Software", "https://lostsidedead.biz",
+      "(C) 2026 LostSideDead Software",
       "\"Open Source, Open Mind\""};
   about_window_info->create_multi(about_window, info_text, {255, 255, 255, 255},
                                   25, 25);
   about_window_info->loadFont(app.system_font, 36);
   about_window_info->linkMode(false);
+  about_window->children.push_back(std::make_unique<Hyperlink>(app));
+  auto *about_link = dynamic_cast<Hyperlink *>(about_window->getControl());
+  about_link->create(about_window, "https://lostsidedead.biz",
+                     "https://lostsidedead.biz", 25, 25 + 3 * 42);
   about_window->setCanResize(false);
   about_window->setSystemBar(system_bar);
 }

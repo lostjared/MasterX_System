@@ -1614,6 +1614,16 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         window.children.push_back(std::move(button));
         return static_cast<int>(window.children.size());
       });
+  bindCommand("mx_hyperlink_create", "int window, const char *text, const char *url, int x, int y",
+      +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, std::string text,
+          std::string url, int x, int y) {
+        auto &window = getWindow(desktop, id);
+        checkPosition(x, y);
+        auto link = std::make_unique<Hyperlink>(app);
+        link->create(&window, std::move(text), std::move(url), x + 1, y + 1);
+        window.children.push_back(std::move(link));
+        return static_cast<int>(window.children.size());
+      });
   interpreter.submit("enum { MX_ANCHOR_LEFT = 1, MX_ANCHOR_TOP = 2,"
                      " MX_ANCHOR_RIGHT = 4, MX_ANCHOR_BOTTOM = 8 };");
   bindCommand("mx_control_set_anchors", "int window, int control, int anchors",
