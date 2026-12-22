@@ -1,3 +1,7 @@
+﻿/**
+ * @file wallpaper_shader.hpp
+ * @brief Declares wallpaper shader functionality for the MasterX project.
+ */
 #pragma once
 
 #include "gl_context.hpp"
@@ -12,6 +16,7 @@
 
 namespace mx {
 
+/** @brief Loads glslsource. */
 inline std::string loadGLSLSource(const std::filesystem::path &path) {
   std::ifstream file(path, std::ios::binary | std::ios::ate);
   const auto size = file.tellg();
@@ -27,6 +32,7 @@ inline std::string loadGLSLSource(const std::filesystem::path &path) {
   return source;
 }
 
+/** @brief Reports whether this action changes the wallpaper. */
 inline bool changesWallpaper(GLContext &renderer, Texture *wallpaper,
                              unsigned int program) {
   if (!wallpaper)
@@ -65,6 +71,7 @@ void main() { gl_FragColor = texture2D(uTex, vUV); }
   return difference >= static_cast<uint64_t>(size * size * 3);
 }
 
+/** @brief Builds random wallpaper shader. */
 inline unsigned int buildRandomWallpaperShader(GLContext &renderer,
                                                const std::filesystem::path &assets,
                                                std::mt19937 &random,

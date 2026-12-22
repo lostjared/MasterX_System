@@ -1,3 +1,7 @@
+﻿/**
+ * @file sdl_compat.hpp
+ * @brief Declares sdl compat functionality for the MasterX project.
+ */
 #pragma once
 
 #include <memory>
@@ -53,6 +57,7 @@ namespace mx {
 
 using TickCount = decltype(SDL_GetTicks());
 
+/** @brief Opens font. */
 inline TTF_Font *openFont(const char *path, int points) {
 #ifdef MASTERX_SDL3
   return TTF_OpenFont(path, static_cast<float>(points));
@@ -61,6 +66,7 @@ inline TTF_Font *openFont(const char *path, int points) {
 #endif
 }
 
+/** @brief Returns the key code associated with this input event. */
 inline SDL_Keycode eventKey(const SDL_Event &event) {
 #ifdef MASTERX_SDL3
   return event.key.key;
@@ -69,6 +75,7 @@ inline SDL_Keycode eventKey(const SDL_Event &event) {
 #endif
 }
 
+/** @brief Returns the modifier flags associated with this key event. */
 inline Uint16 eventKeyModifiers(const SDL_Event &event) {
 #ifdef MASTERX_SDL3
   return event.key.mod;
@@ -77,6 +84,7 @@ inline Uint16 eventKeyModifiers(const SDL_Event &event) {
 #endif
 }
 
+/** @brief Handles an SDL window resize event. */
 inline bool windowResized(const SDL_Event &event) {
 #ifdef MASTERX_SDL3
   return event.type == SDL_EVENT_WINDOW_RESIZED;
@@ -87,6 +95,7 @@ inline bool windowResized(const SDL_Event &event) {
 #endif
 }
 
+/** @brief Clears hover state when the pointer leaves the window. */
 inline bool mouseLeftWindow(const SDL_Event &event) {
 #ifdef MASTERX_SDL3
   return event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE;
@@ -95,6 +104,7 @@ inline bool mouseLeftWindow(const SDL_Event &event) {
 #endif
 }
 
+/** @brief Returns mouse position. */
 inline void getMousePosition(int *x, int *y) {
 #ifdef MASTERX_SDL3
   float mouseX = 0, mouseY = 0;
@@ -106,6 +116,7 @@ inline void getMousePosition(int *x, int *y) {
 #endif
 }
 
+/** @brief Returns the directory containing the running executable. */
 inline std::string executableDirectory() {
 #ifdef MASTERX_SDL3
   const char *base = SDL_GetBasePath();
@@ -116,6 +127,7 @@ inline std::string executableDirectory() {
 #endif
 }
 
+/** @brief Shows cursor. */
 inline void showCursor() {
 #ifdef MASTERX_SDL3
   SDL_ShowCursor();
@@ -126,31 +138,45 @@ inline void showCursor() {
 
 #ifdef MASTERX_SDL3
 using IOStream = SDL_IOStream;
+/** @brief Opens file. */
 inline IOStream *openFile(const char *file, const char *mode) { return SDL_IOFromFile(file, mode); }
+/** @brief Reads file. */
 inline size_t readFile(IOStream *file, void *buffer, size_t size) { return SDL_ReadIO(file, buffer, size); }
+/** @brief Closes file. */
 inline void closeFile(IOStream *file) { SDL_CloseIO(file); }
+/** @brief Returns the rendered line height of the active font. */
 inline int fontHeight(TTF_Font *font) { return TTF_GetFontHeight(font); }
+/** @brief Measures the rendered dimensions of the given text. */
 inline void textSize(TTF_Font *font, const char *text, int *width, int *height) {
   TTF_GetStringSize(font, text, 0, width, height);
 }
+/** @brief Creates antialiased text using the requested color. */
 inline SDL_Surface *blendedText(TTF_Font *font, const char *text, SDL_Color color) {
   return TTF_RenderText_Blended(font, text, 0, color);
 }
+/** @brief Creates text without antialiasing. */
 inline SDL_Surface *solidText(TTF_Font *font, const char *text, SDL_Color color) {
   return TTF_RenderText_Solid(font, text, 0, color);
 }
 #else
 using IOStream = SDL_RWops;
+/** @brief Opens file. */
 inline IOStream *openFile(const char *file, const char *mode) { return SDL_RWFromFile(file, mode); }
+/** @brief Reads file. */
 inline size_t readFile(IOStream *file, void *buffer, size_t size) { return SDL_RWread(file, buffer, 1, size); }
+/** @brief Closes file. */
 inline void closeFile(IOStream *file) { SDL_RWclose(file); }
+/** @brief Returns the rendered line height of the active font. */
 inline int fontHeight(TTF_Font *font) { return TTF_FontHeight(font); }
+/** @brief Measures the rendered dimensions of the given text. */
 inline void textSize(TTF_Font *font, const char *text, int *width, int *height) {
   TTF_SizeUTF8(font, text, width, height);
 }
+/** @brief Creates antialiased text using the requested color. */
 inline SDL_Surface *blendedText(TTF_Font *font, const char *text, SDL_Color color) {
   return TTF_RenderUTF8_Blended(font, text, color);
 }
+/** @brief Creates text without antialiasing. */
 inline SDL_Surface *solidText(TTF_Font *font, const char *text, SDL_Color color) {
   return TTF_RenderText_Solid(font, text, color);
 }

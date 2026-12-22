@@ -643,5 +643,8 @@ void Image::setGeometry(int x, int y, int w, int h) {
   this->h = h;
 }
 
-void Image::resizeWindow(int w, int h) { setGeometry(x, y, w, h); }
+void Image::resizeWindow(int w, int h) {
+  if (resizeWithWindow_)
+    setGeometry(x, y, w, h);
+}
 } // namespace mx

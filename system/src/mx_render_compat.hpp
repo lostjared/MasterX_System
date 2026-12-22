@@ -1,3 +1,7 @@
+﻿/**
+ * @file mx_render_compat.hpp
+ * @brief Declares mx render compat functionality for the MasterX project.
+ */
 #ifndef MX_RENDER_COMPAT_HPP
 #define MX_RENDER_COMPAT_HPP
 
@@ -14,37 +18,60 @@
 namespace mx {
 
 // Renderer / texture lifecycle
+/** @brief Releases the underlying renderer resources. */
 void DestroyRenderer(GLContext *r);
+/** @brief Releases a texture created by the renderer. */
 void DestroyTexture(Texture *t);
 
 // Frame
+/** @brief Clears the current render target. */
 int RenderClear(GLContext *r);
+/** @brief Presents the completed frame. */
 void RenderPresent(GLContext *r);
+/** @brief Renders flush for this component. */
 int RenderFlush(GLContext *r);
 
 // State
+/** @brief Sets render draw color for this component. */
 int SetRenderDrawColor(GLContext *r, Uint8 R, Uint8 G, Uint8 B, Uint8 A);
+/** @brief Sets render draw blend mode for this component. */
 int SetRenderDrawBlendMode(GLContext *r, SDL_BlendMode m);
+/** @brief Renders set clip rect for this component. */
 int RenderSetClipRect(GLContext *r, const SDL_Rect *rect);
+/** @brief Renders set logical size for this component. */
 int RenderSetLogicalSize(GLContext *r, int w, int h);
+/** @brief Returns renderer output size for this component. */
 int GetRendererOutputSize(GLContext *r, int *w, int *h);
+/** @brief Selects the texture receiving subsequent draw commands. */
 int SetRenderTarget(GLContext *r, Texture *t);
+/** @brief Returns the current renderer target texture. */
 Texture *GetRenderTarget(GLContext *r);
 
 // Primitives
+/** @brief Renders fill rect for this component. */
 int RenderFillRect(GLContext *r, const SDL_Rect *rect);
+/** @brief Renders draw rect for this component. */
 int RenderDrawRect(GLContext *r, const SDL_Rect *rect);
+/** @brief Renders draw line for this component. */
 int RenderDrawLine(GLContext *r, int x1, int y1, int x2, int y2);
+/** @brief Renders draw point for this component. */
 int RenderDrawPoint(GLContext *r, int x, int y);
+/** @brief Copies a texture to the current render target. */
 int RenderCopy(GLContext *r, Texture *t, const SDL_Rect *src,
                const SDL_Rect *dst);
 
 // Texture
+/** @brief Creates an SDL texture from a surface owned by the caller. */
 Texture *CreateTextureFromSurface(GLContext *r, SDL_Surface *s);
+/** @brief Allocates a texture for the active renderer. */
 Texture *CreateTexture(GLContext *r, Uint32 fmt, int access, int w, int h);
+/** @brief Reads the dimensions and properties of a texture. */
 int QueryTexture(Texture *t, Uint32 *fmt, int *access, int *w, int *h);
+/** @brief Sets texture blend mode for this component. */
 int SetTextureBlendMode(Texture *t, SDL_BlendMode m);
+/** @brief Sets texture alpha mod for this component. */
 int SetTextureAlphaMod(Texture *t, Uint8 a);
+/** @brief Sets texture color mod for this component. */
 int SetTextureColorMod(Texture *t, Uint8 R, Uint8 G, Uint8 B);
 
 } // namespace mx

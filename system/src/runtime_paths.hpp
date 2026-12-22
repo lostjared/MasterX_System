@@ -1,3 +1,7 @@
+﻿/**
+ * @file runtime_paths.hpp
+ * @brief Declares runtime paths functionality for the MasterX project.
+ */
 #pragma once
 
 #include "sdl_compat.hpp"
@@ -7,10 +11,12 @@
 #include <vector>
 
 namespace mx {
+/** @brief Converts a filesystem path to a UTF-8 string. */
 inline std::filesystem::path utf8Path(std::string_view path) {
   return std::filesystem::path(std::u8string(path.begin(), path.end()));
 }
 
+/** @brief Returns the candidate paths for bundled system shaders. */
 inline std::vector<std::filesystem::path> systemShaderPaths(const std::filesystem::path &assets) {
   std::vector<std::filesystem::path> paths;
   for (const auto *directory : {"system_shaders", "../system_shaders"}) {
@@ -30,6 +36,7 @@ inline std::vector<std::filesystem::path> systemShaderPaths(const std::filesyste
   return paths;
 }
 
+/** @brief Returns shader paths from the current configuration. */
 inline std::vector<std::filesystem::path> configuredShaderPaths(
     const std::filesystem::path &assets, const std::string &selection) {
   if (selection == "off")
@@ -44,6 +51,7 @@ inline std::vector<std::filesystem::path> configuredShaderPaths(
   return paths;
 }
 
+/** @brief Returns the installation directory containing desktop assets. */
 inline std::filesystem::path desktopInstallRoot() {
   const auto base = utf8Path(executableDirectory());
 #ifdef MASTERX_DATA_FROM_BIN

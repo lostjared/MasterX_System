@@ -1,0 +1,9 @@
+/* Keep screenshots embedded from the README and API guide readable on the
+   documentation home page without letting their source dimensions dominate it. */
+#doc-content .contents img.inline[src^="https://github.com/user-attachments/assets/"] {
+  display: block;
+  width: 800px;
+  max-width: 100%;
+  height: auto;
+  margin: 1rem 0;
+}

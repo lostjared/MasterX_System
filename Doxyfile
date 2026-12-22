@@ -1,0 +1,39 @@
+# Doxyfile for the MasterX desktop system
+PROJECT_NAME           = "MasterX System"
+PROJECT_BRIEF          = "SDL desktop environment and system applications"
+OUTPUT_DIRECTORY       = build/doxygen-system
+OUTPUT_LANGUAGE        = English
+INPUT                  = mainpage.dox README.md MasterX_API.md \
+                         system/src system/examples system/tests
+FILE_PATTERNS          = *.h *.hpp *.c *.cpp *.dox *.md
+RECURSIVE              = YES
+EXCLUDE_PATTERNS       = */build/* */build-*/* */compile/* */compile-*/* \
+                         */CMakeFiles/* */_deps/* */doxygen_output/*
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+HTML_COLORSTYLE        = DARK
+HTML_EXTRA_STYLESHEET  = doxygen-custom.css
+GENERATE_LATEX         = NO
+QUIET                  = NO
+
+# Graphviz diagrams (requires the dot executable from Graphviz).
+HAVE_DOT               = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+GRAPHICAL_HIERARCHY    = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+DIRECTORY_GRAPH        = YES
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES

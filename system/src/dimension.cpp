@@ -671,6 +671,7 @@ void Dimension::createWelcomeWindows(mxApp &app) {
   auto infoIcon = std::make_unique<Image>(app);
   infoIcon->create(app, welcome_help, "images/xicon.bmp", infoPadding, infoPadding);
   infoIcon->setGeometry(infoPadding, infoPadding, infoIconSize, infoIconSize);
+  infoIcon->setResizeWithWindow(false);
   welcome_help->children.push_back(std::move(infoIcon));
 
   welcome_help->children.push_back(std::make_unique<Label>(app));
