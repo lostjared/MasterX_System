@@ -78,7 +78,7 @@ private:
   int minHeight = kMinH;
   int hitTestEdges(int mx, int my) const;
   void applyEdgeCursor(int edges) const;
-  const int menuBarHeight_;
+  const mxApp &windowApp_;
   int x, y, w, h;
   int dim_w = 0, dim_h = 0;
   bool shown = false;

@@ -4,7 +4,10 @@
 
 namespace mx {
 
-PacWindow::PacWindow(mxApp &app) : Window(app), playerX(5), playerY(5) {
+PacWindow::PacWindow(mxApp &app)
+    : Window(app), playerX(5), playerY(5),
+      game_over_font(app.loadFont("fonts/Nunito-ExtraBold.ttf", 44), {&app}),
+      game_score_font(app.loadFont("fonts/Nunito-ExtraBold.ttf", 24), {&app}) {
   draw_tex = SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_RGBA8888,
                                SDL_TEXTUREACCESS_TARGET, 875, 640);
   if (!draw_tex) {
@@ -12,8 +15,6 @@ PacWindow::PacWindow(mxApp &app) : Window(app), playerX(5), playerY(5) {
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-  game_over_font = app.loadFont("fonts/Nunito-ExtraBold.ttf", 44);
-  game_score_font = app.loadFont("fonts/Nunito-ExtraBold.ttf", 24);
   game_over_tex = loadTexture(app, "images/pacgameover.png");
   lives = 3;
   newGame();
@@ -23,12 +24,6 @@ PacWindow::~PacWindow() {
   SDL_DestroyTexture(game_over_tex);
   if (draw_tex != nullptr)
     SDL_DestroyTexture(draw_tex);
-  if (game_over_font != nullptr) {
-    TTF_CloseFont(game_over_font);
-  }
-  if (game_score_font != nullptr) {
-    TTF_CloseFont(game_score_font);
-  }
 }
 
 void PacWindow::initializeGame() {
@@ -193,11 +188,11 @@ void PacWindow::draw(mxApp &app) {
   else {
     SDL_RenderCopy(app.ren, game_over_tex, nullptr, nullptr);
     int w = 0, h = 0;
-    mx::textSize(game_over_font, "Game Over you Lose", &w, &h);
-    app.font_printText_Solid(game_over_font, (875 / 2) - (w / 2),
+    mx::textSize(game_over_font.get(), "Game Over you Lose", &w, &h);
+    app.font_printText_Solid(game_over_font.get(), (875 / 2) - (w / 2),
                              (640 / 2) - (h / 2), "Game Over you Lose",
                              {255, 255, 255, 255});
-    app.font_printText_Solid(game_over_font, ((875 / 2) - (w / 2)) + 3,
+    app.font_printText_Solid(game_over_font.get(), ((875 / 2) - (w / 2)) + 3,
                              ((640 / 2) - (h / 2)) + 3, "Game Over you Lose",
                              {175, 0, 175, 255});
   }
@@ -279,7 +274,7 @@ void PacWindow::drawGrid(mxApp &app) {
       time_remaining--;
   }
   checkColide();
-  app.font_printText_Solid(game_score_font, 15, 15,
+  app.font_printText_Solid(game_score_font.get(), 15, 15,
                            "Lives: " + std::to_string(lives) +
                                " Score: " + std::to_string(score) +
                                " Level: " + std::to_string(level),

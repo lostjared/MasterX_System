@@ -32,8 +32,8 @@ public:
 private:
   static void createWindow(mxApp &app, DimensionContainer &workspace);
   TickCount last = SDL_GetTicks();
-  TTF_Font *game_over_font = nullptr;
-  TTF_Font *game_score_font = nullptr;
+  mxApp::FontPtr game_over_font;
+  mxApp::FontPtr game_score_font;
   SDL_Texture *game_over_tex = nullptr;
   bool game_over = false;
   int playerX = 0, playerY = 0;

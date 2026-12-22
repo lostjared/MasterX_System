@@ -71,7 +71,7 @@ SDL_Cursor *getResizeCursor(ResizeCursorKind k) {
 } // namespace
 
 Window::Window(mxApp &app)
-    : dim(nullptr), minimized(false), dragging(false), menuBarHeight_(menuBarHeight(app)),
+    : dim(nullptr), minimized(false), dragging(false), windowApp_(app),
       x(0), y(0), w(0), h(0),
       dim_w(0), dim_h(0), shown(false), remove_on(false), maximized(false),
       dragOffsetX(0), dragOffsetY(0), oldX(0), oldY(0), oldW(0), oldH(0),
@@ -103,7 +103,7 @@ void Window::create(DimensionContainer *dim, const std::string &n, const int xx,
                     const int yy, const int ww, const int hh) {
   title = n;
   x = xx;
-  y = std::max(menuBarHeight_, yy + 25);
+  y = std::max(menuBarHeight(windowApp_), yy + 25);
   w = ww;
   h = hh;
   orig_x = x;
@@ -573,7 +573,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
       // maximize()).
       const int screenW = dim_w > 0 ? dim_w : nw;
       const int screenH = dim_h > 0 ? dim_h : nh;
-      const int topLimit = menuBarHeight_;
+      const int topLimit = menuBarHeight(windowApp_);
       const int bottomLimit = screenH - kTaskbarHeight;
       if (resizeEdges_ & 1) {
         if (nx < 0) {
@@ -620,7 +620,7 @@ bool Window::event(mxApp &app, SDL_Event &e) {
         x = static_cast<int>(e.motion.x - dragOffsetX);
         y = static_cast<int>(e.motion.y - dragOffsetY);
         // Clamp so the title bar never slides under the menu bar.
-        const int topLimit = menuBarHeight_;
+        const int topLimit = menuBarHeight(windowApp_);
         if (y < topLimit)
           y = topLimit;
         return true;
@@ -826,7 +826,8 @@ void Window::screenResize(int width, int height) {
   dim_w = width;
   dim_h = height;
   if (maximized) {
-    setRect({0, menuBarHeight_, width, std::max(1, height - menuBarHeight_ - kTaskbarHeight)});
+    const int top = menuBarHeight(windowApp_);
+    setRect({0, top, width, std::max(1, height - top - kTaskbarHeight)});
     for (auto &child : children) {
       child->setWindowPos(x, y);
       child->resizeWindow(w, h);
@@ -845,9 +846,9 @@ void Window::maximize(bool m) {
     oldW = w;
     oldH = h;
     x = 0;
-    y = menuBarHeight_;
+    y = menuBarHeight(windowApp_);
     w = (dim_w > 0) ? dim_w : w;
-    h = (dim_h > 0) ? std::max(1, dim_h - menuBarHeight_ - kTaskbarHeight) : h;
+    h = (dim_h > 0) ? std::max(1, dim_h - y - kTaskbarHeight) : h;
     dragging = false;
     changed = true;
   } else if (!m && maximized) {

@@ -12,7 +12,7 @@ namespace mx {
 
 class ScriptTextView final : public Control {
 private:
-  std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font;
+  mxApp::FontPtr font;
 
 public:
   ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode,

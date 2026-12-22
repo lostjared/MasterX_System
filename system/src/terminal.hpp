@@ -194,7 +194,8 @@ private:
   SDL_Color text_color;
   bool isMaximized = false;
   TTF_Font *font;
-  const mxApp &fontApp_;
+  mxApp &fontApp_;
+  int layoutFontScale_ = 0;
   std::string font_name_;
   int font_size_ = 18;
   static constexpr int kMinFontSize = 8;

@@ -71,7 +71,9 @@ void drawArrow(SDL_Renderer *renderer, const SDL_Rect &rect, bool left, bool ena
 }
 } // namespace
 
-SystemBar::SystemBar(mxApp &app) : launchMenu(app) {
+SystemBar::SystemBar(mxApp &app)
+    : font(app.loadFont(app.system_font, 14), {&app}),
+      launchFont(app.loadFont(app.system_font, 20), {&app}), launchMenu(app) {
   launchMenu.addHeader(create_header("Launch"));
   for (const auto *label : {"Programs", "Editors", "Games"}) {
     auto item = create_menu_item(label, nullptr);
@@ -98,17 +100,9 @@ SystemBar::SystemBar(mxApp &app) : launchMenu(app) {
     target.shutdown();
     return true;
   }));
-  font = app.loadFont(app.system_font, 14);
-  launchFont.reset(app.loadFont(app.system_font, 20));
-  int labelWidth = 0;
-  mx::textSize(launchFont.get(), launchLabel, &labelWidth, nullptr);
-  launchButtonWidth = std::max(minimumLaunchWidth, labelWidth + launchIconSize + 3 * launchPadding);
 }
 
-SystemBar::~SystemBar() {
-  if (font != nullptr)
-    TTF_CloseFont(font);
-}
+SystemBar::~SystemBar() = default;
 
 void SystemBar::addMinimizedWindow(Window *window) {
   DimensionContainer *con =
@@ -156,7 +150,7 @@ SDL_Rect SystemBar::minimizedMenuBounds(const Layout &layout) const {
       int width = std::max(button.bounds.w, kMinimumMenuWidth);
       for (const auto *window : dimension->mini_win) {
         int textWidth = 0;
-        mx::textSize(font, window->title.c_str(), &textWidth, nullptr);
+        mx::textSize(font.get(), window->title.c_str(), &textWidth, nullptr);
         width = std::max(width, textWidth + 36);
       }
       width = std::min(width, layout.bar.w);
@@ -183,7 +177,7 @@ void SystemBar::drawMinimizedMenu(mxApp &app, const SDL_Rect &panel) {
     const SDL_Rect icon{row.x + 5, row.y + (row.h - 16) / 2, 16, 16};
     SDL_RenderCopy(app.ren, window->icon ? window->icon : app.icon, nullptr, &icon);
     const SDL_Rect text{icon.x + icon.w + 6, row.y, row.w - 32, row.h};
-    drawText(app.ren, font, window->title.c_str(), {25, 25, 25, 255}, text, false);
+    drawText(app.ren, font.get(), window->title.c_str(), {25, 25, 25, 255}, text, false);
   }
 }
 
@@ -230,6 +224,9 @@ SystemBar::Layout SystemBar::layoutFor(const mxApp &app) {
   const int height = std::min(kTaskbarHeight, app.height);
   Layout layout;
   layout.bar = {0, animationComplete ? app.height - height : yPos, app.width, height};
+  int labelWidth = 0;
+  mx::textSize(launchFont.get(), launchLabel, &labelWidth, nullptr);
+  const int launchButtonWidth = std::max(minimumLaunchWidth, labelWidth + launchIconSize + 3 * launchPadding);
   layout.launch = launchBounds(layout.bar, launchButtonWidth);
   if (!animationComplete || !dimensions)
     return layout;
@@ -294,7 +291,7 @@ void SystemBar::drawDimensions(mxApp &app, const Layout &layout) {
     const int textX = icon.x + icon.w + 4;
     const int textRight = button.close.w ? button.close.x : button.bounds.x + button.bounds.w;
     const SDL_Color ink = selected ? SDL_Color{255, 255, 255, 255} : SDL_Color{0, 0, 0, 255};
-    drawText(app.ren, font, dimension->name.c_str(), ink,
+    drawText(app.ren, font.get(), dimension->name.c_str(), ink,
              {textX, button.bounds.y, textRight - textX - 5, button.bounds.h}, false);
 
     if (button.close.w) {
@@ -303,7 +300,7 @@ void SystemBar::drawDimensions(mxApp &app, const Layout &layout) {
       SDL_RenderFillRect(app.ren, &button.close);
       drawBevelFrame(app.ren, button.close);
       const SDL_Color ink = hovered ? SDL_Color{255, 255, 255, 255} : SDL_Color{0, 0, 0, 255};
-      drawText(app.ren, font, "X", ink, button.close, true);
+      drawText(app.ren, font.get(), "X", ink, button.close, true);
     }
   }
   drawArrow(app.ren, layout.leftArrow, true, layout.canScrollLeft);

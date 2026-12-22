@@ -2,6 +2,7 @@
 #include "matrix.hpp"
 #include <algorithm>
 #include <charconv>
+#include <stdexcept>
 #include <string_view>
 
 #ifdef _WIN32
@@ -375,9 +376,13 @@ void mxApp::printText_Solid(int x, int y, const std::string &text,
   font_printText_Solid(font, x, y, text, col);
 }
 
-TTF_Font *mxApp::tryLoadFont(const std::string &font, int size) const {
+TTF_Font *mxApp::tryLoadFont(const std::string &font, int size) {
   const int points = (size * fontScalePercent + 50) / 100;
-  return mx::openFont(getPath(font).c_str(), points);
+  std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> loaded(
+      mx::openFont(getPath(font).c_str(), points), TTF_CloseFont);
+  if (loaded)
+    liveFonts.emplace(loaded.get(), size);
+  return loaded.release();
 }
 
 TTF_Font *mxApp::loadFont(const std::string &font, int size) {
@@ -391,12 +396,49 @@ TTF_Font *mxApp::loadFont(const std::string &font, int size) {
   return fnt;
 }
 
+void mxApp::closeFont(TTF_Font *loaded) {
+  if (loaded) {
+    liveFonts.erase(loaded);
+    TTF_CloseFont(loaded);
+  }
+}
+
+void mxApp::saveFontScale(int percent) {
+  if (percent == fontScalePercent)
+    return;
+
+  const auto resizeFont = [](TTF_Font *loaded, int baseSize, int scale) {
+    const int points = (baseSize * scale + 50) / 100;
+#ifdef MASTERX_SDL3
+    return TTF_SetFontSize(loaded, static_cast<float>(points));
+#else
+    return TTF_SetFontSize(loaded, points) == 0;
+#endif
+  };
+  auto resized = liveFonts.begin();
+  try {
+    for (; resized != liveFonts.end(); ++resized) {
+      if (!resizeFont(resized->first, resized->second, percent))
+        throw std::runtime_error(std::string("Could not resize a desktop font: ") + SDL_GetError());
+    }
+    config.saveDesktopSetting("font_scale", std::to_string(percent));
+  } catch (...) {
+    for (auto it = liveFonts.begin(); it != resized; ++it) {
+      if (!resizeFont(it->first, it->second, fontScalePercent))
+        system_err << "MasterX: Could not restore a desktop font: " << SDL_GetError() << '\n';
+    }
+    throw;
+  }
+  fontScalePercent = percent;
+  releaseMatrix();
+}
+
 mxApp::~mxApp() {
 #ifdef MASTERX_LSC
   scriptDesktop.shutdown();
 #endif
   release();
-  TTF_CloseFont(font);
-  TTF_CloseFont(matrix_font_);
+  closeFont(font);
+  closeFont(matrix_font_);
 }
 } // namespace mx

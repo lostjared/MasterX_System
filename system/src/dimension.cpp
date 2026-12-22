@@ -424,14 +424,14 @@ Dimension::Dimension(mxApp &app)
   for (const int percent : {100, 115, 130}) {
     const auto value = std::to_string(percent);
     Menu::addItem(fontSizeMenu.children, -1, create_menu_item(value + "%",
-        [this, value](mxApp &app, Window *, SDL_Event &) {
-          auto *workspace = currentWorkspace();
+        [this, percent](mxApp &app, Window *, SDL_Event &) {
           try {
-            app.config.saveDesktopSetting("font_scale", value);
-            const auto message = "Saved " + value + "% text size. Restart MasterX to apply it.";
-            MX_MessageBox::OkMX_MessageBox(app, workspace, "Font Size", message);
+            if (percent != app.fontScalePercent) {
+              app.saveFontScale(percent);
+              resizeEvent(app.width, app.height);
+            }
           } catch (const std::exception &error) {
-            MX_MessageBox::OkMX_MessageBox(app, workspace, "Font Size", error.what());
+            MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Font Size", error.what());
           }
           return true;
         }));

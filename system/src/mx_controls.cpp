@@ -16,7 +16,7 @@ Label::Label(mxApp &app)
 
 Label::~Label() {
   if (font_ != nullptr)
-    TTF_CloseFont(font_);
+    app_.closeFont(font_);
 }
 
 void Label::setWindowPos(int xx, int yy) {
@@ -151,7 +151,7 @@ void Label::setMultiLine(std::vector<std::string> &v) {
 void Label::loadFont(const std::string &name, int sizex) {
   auto *replacement = app_.loadFont(name, sizex);
   if (font_)
-    TTF_CloseFont(font_);
+    app_.closeFont(font_);
   font_ = replacement;
 }
 

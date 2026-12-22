@@ -38,7 +38,7 @@ HWND hostWindow(SDL_Window *window) {
 
 ScriptTextView::ScriptTextView(mxApp &app, Window &window, TextEditor::Mode mode,
                                std::optional<SDL_Rect> bounds)
-    : font(app.loadFont(app.term_font, defaultFontSize), TTF_CloseFont),
+    : font(app.loadFont(app.term_font, defaultFontSize), {&app}),
       editor(font.get(), SDL_Color{20, 20, 20, 255}, mode), fontSize(defaultFontSize), bounds(bounds) {
   parent = &window;
 }

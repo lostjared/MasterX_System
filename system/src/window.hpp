@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 extern std::string getPath(const std::string &name);
@@ -58,7 +59,14 @@ struct mxApp {
                        const SDL_Color col);
   void resize(int w, int h);
   TTF_Font *loadFont(const std::string &font, int size);
-  TTF_Font *tryLoadFont(const std::string &font, int size) const;
+  TTF_Font *tryLoadFont(const std::string &font, int size);
+  void closeFont(TTF_Font *font);
+  struct FontDeleter {
+    mxApp *app;
+    void operator()(TTF_Font *font) const { app->closeFont(font); }
+  };
+  using FontPtr = std::unique_ptr<TTF_Font, FontDeleter>;
+  void saveFontScale(int percent);
   int fontScalePercent = 100;
   ConfigFile config;
   std::string version;
@@ -70,6 +78,9 @@ struct mxApp {
   bool wallpaperShadersEnabled = true;
   bool randomWallpapersEnabled = true;
   float wallpaperShaderSpeed = 1.0f;
+
+private:
+  std::unordered_map<TTF_Font *, int> liveFonts;
 };
 
 class Screen {

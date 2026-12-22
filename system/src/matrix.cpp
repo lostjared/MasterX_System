@@ -15,6 +15,7 @@ void releaseMatrix() {
       SDL_DestroyTexture(i.second);
     }
   }
+  char_textures.clear();
 }
 // Utility function to convert a Unicode code point to a UTF-8 string
 std::string unicodeToUTF8(int codepoint) {
@@ -63,16 +64,25 @@ void createMatrixRainTexture(SDL_Renderer *renderer, SDL_Texture *texture,
   int char_height = 0;
   mx::textSize(font, unicodeToUTF8(hiragana_range[0]).c_str(), &char_width,
                &char_height);
-  int num_columns = screen_width / char_width;
-  int num_rows = screen_height / char_height;
+  if (char_width <= 0 || char_height <= 0)
+    return;
+  const int num_columns = screen_width / char_width;
+  const int num_rows = screen_height / char_height;
+  if (num_columns == 0 || num_rows == 0)
+    return;
 
-  static std::vector<float> fall_positions(num_columns, 0.0f);
-  static std::vector<int> fall_speeds(num_columns, 0);
-  static std::vector<int> trail_lengths(num_columns, 0);
+  static std::vector<float> fall_positions;
+  static std::vector<int> fall_speeds;
+  static std::vector<int> trail_lengths;
+  static int previous_rows = 0;
   static TickCount last_time = 0;
   constexpr int speed_multiplier = 2;
 
-  if (fall_positions[0] == 0.0f) {
+  if (fall_positions.size() != static_cast<size_t>(num_columns) || previous_rows != num_rows) {
+    fall_positions.resize(num_columns);
+    fall_speeds.resize(num_columns);
+    trail_lengths.resize(num_columns);
+    previous_rows = num_rows;
     for (int col = 0; col < num_columns; ++col) {
       fall_positions[col] = static_cast<float>(rand() % num_rows);
       fall_speeds[col] = (rand() % 7 + 3) * speed_multiplier;

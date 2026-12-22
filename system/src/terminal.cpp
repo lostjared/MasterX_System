@@ -167,10 +167,17 @@ int Terminal::is_echo_enabled() {
 
 void Terminal::screenResize(int w, int h) {
   Window::screenResize(w, h);
+  const bool fontScaleChanged = layoutFontScale_ != fontApp_.fontScalePercent;
+  if (fontScaleChanged) {
+    layoutFontScale_ = fontApp_.fontScalePercent;
+    clearRunCache();
+  }
   if (embedded_) {
     // The owning TerminalTabs controls the rect; only update the
     // PTY size so the running shell sees the new cell grid.
     updatePtySize();
+    if (fontScaleChanged)
+      scroll();
     return;
   }
   SDL_Rect rc;
@@ -527,6 +534,7 @@ Terminal::Terminal(mxApp &app) : Window(app), fontApp_(app)
 
   font_name_ = app.term_font;
   font_size_ = 18;
+  layoutFontScale_ = app.fontScalePercent;
   font = app.tryLoadFont(font_name_, font_size_);
   if (!font) {
     mx::system_err << "MasterX System Error: could not load system font.\n";
@@ -764,7 +772,7 @@ bool Terminal::setFontSize(int size) {
   }
 
   if (font) {
-    TTF_CloseFont(font);
+    fontApp_.closeFont(font);
   }
   font = newFont;
   font_size_ = size;
@@ -2326,7 +2334,7 @@ Terminal::~Terminal() {
   }
 #endif
   if (font != nullptr)
-    TTF_CloseFont(font);
+    fontApp_.closeFont(font);
   clearRunCache();
 }
 

@@ -321,9 +321,9 @@ shader output at the selected size. Animation starts at 3x speed when enabled,
 and the speed slider reaches 8x.
 
 In the Dashboard, **Settings > Font Size** offers 100%, 115%, and 130%.
-MasterX saves the choice as `[desktop] font_scale` in `assets/mx.cfg` and uses it
-on restart for menus, window titles, controls, Terminal, and editor text. The top
-menu bar grows with the selected font size.
+MasterX applies the change immediately to menus, window titles, controls,
+Terminal, and editor text. It saves the choice as `[desktop] font_scale` in
+`assets/mx.cfg`. The top menu bar grows with the selected font size.
 
 ## Terminal and scripting
 

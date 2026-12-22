@@ -43,8 +43,7 @@ Splash::Splash(mxApp &app) {
     }
   }
 
-  const std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font(
-      app.loadFont("fonts/Nunito-ExtraBold.ttf", 120), TTF_CloseFont);
+  const mxApp::FontPtr font(app.loadFont("fonts/Nunito-ExtraBold.ttf", 120), {&app});
   image.reset(mx::blendedText(font.get(), "MasterX", {0xBD, 0, 0, 255}));
   if (image)
     title = SDL_CreateTextureFromSurface(app.ren, image.get());

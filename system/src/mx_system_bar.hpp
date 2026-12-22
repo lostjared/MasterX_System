@@ -56,9 +56,8 @@ private:
   bool showMinimizedMenu = false;
   int yPos = 0;
   bool animationComplete = false;
-  TTF_Font *font = 0;
-  std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> launchFont{nullptr, TTF_CloseFont};
-  int launchButtonWidth = 0;
+  mxApp::FontPtr font;
+  mxApp::FontPtr launchFont;
   std::vector<std::unique_ptr<Screen>> *dimensions = nullptr;
   Menu launchMenu;
   int cur_dim = 0;
