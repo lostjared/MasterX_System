@@ -10,6 +10,7 @@
 #include <sstream>
 #include <streambuf>
 #include <string>
+#include <string_view>
 
 namespace mx {
 
@@ -38,16 +39,14 @@ protected:
     if (c == EOF) {
       return !EOF;
     } else {
+      std::lock_guard lock(mutex);
       const auto first = buf1->sputc(c);
       const auto second = buf2->sputc(c);
-      {
-        std::lock_guard lock(mutex);
-        recent.push_back(static_cast<char>(c));
-        if (recent.size() > 4 * 1024 * 1024) {
-          const auto remove = static_cast<size_t>(64 * 1024);
-          recent.erase(0, remove);
-          firstByte += static_cast<long long>(remove);
-        }
+      recent.push_back(static_cast<char>(c));
+      if (recent.size() > 4 * 1024 * 1024) {
+        const auto remove = static_cast<size_t>(64 * 1024);
+        recent.erase(0, remove);
+        firstByte += static_cast<long long>(remove);
       }
       if (first == EOF && second == EOF) {
         return EOF;
@@ -56,6 +55,7 @@ protected:
     }
   }
   virtual int sync() override {
+    std::lock_guard lock(mutex);
     const int first = buf1->pubsync();
     const int second = buf2->pubsync();
     if (first == 0 || second == 0) {
@@ -88,6 +88,14 @@ inline std::ofstream file("system.log.txt", std::ios::app);
 inline std::ofstream file_err("error.log.txt", std::ios::app);
 inline TeeStream system_out(std::cout, file);
 inline TeeStream system_err(std::cerr, file_err);
+inline std::mutex systemLogWriteMutex;
+
+inline void logProcessOutput(std::string_view text, bool isError = false) {
+  std::lock_guard lock(systemLogWriteMutex);
+  auto &stream = isError ? system_err : system_out;
+  stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+  stream.flush();
+}
 } // namespace mx
 
 #endif

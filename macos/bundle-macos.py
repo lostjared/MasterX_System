@@ -41,7 +41,12 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     copy_tree(build / "mxparser/data", resources / "data")
     copy_tree(build / "mxparser/console-demo", resources / "console-demo")
     copy_tree(build / "mxparser/darkside", resources / "darkside")
-    copy_tree(build / "mxparser/circuit-stack", resources / "circuit-stack")
+    circuit_stack_assets = build / "mxparser/circuit-stack"
+    if not (circuit_stack_assets / "field.frag.spv").is_file():
+        raise RuntimeError(f"Missing Circuit Stack shader: {circuit_stack_assets / 'field.frag.spv'}")
+    # The launcher runs from examples/mxvk, where circuit-stack.c opens this path.
+    copy_tree(circuit_stack_assets, resources / "examples/mxvk/circuit-stack")
+    copy_tree(circuit_stack_assets, resources / "circuit-stack")
     # The dashboard resolves Mutatris relative to the bundle resource root.
     mutatris = resources / "examples/mxvk/Mutatris"
     mutatris.mkdir(parents=True, exist_ok=True)
@@ -125,13 +130,15 @@ int main(int argc, char **argv) {
         snprintf(exe, sizeof(exe), "%s/MasterX", dir) >= sizeof(exe)) return 1;
     setenv("VK_DRIVER_FILES", manifest, 1);
     setenv("VK_ICD_FILENAMES", manifest, 1);
-    char vm_bin[PATH_MAX];
-    if (snprintf(vm_bin, sizeof(vm_bin), "%s/../Resources/mxvm/bin", dir) >= sizeof(vm_bin)) return 1;
+    char vm_bin[PATH_MAX], modules[PATH_MAX];
+    if (snprintf(vm_bin, sizeof(vm_bin), "%s/../Resources/mxvm/bin", dir) >= sizeof(vm_bin) ||
+        snprintf(modules, sizeof(modules), "%s/../Resources/modules", dir) >= sizeof(modules)) return 1;
     const char *old_path = getenv("PATH");
-    size_t path_size = strlen(vm_bin) + (old_path ? strlen(old_path) : 0) + 2;
+    size_t path_size = strlen(modules) + strlen(vm_bin) + (old_path ? strlen(old_path) : 0) + 3;
     char *new_path = malloc(path_size);
     if (!new_path) return 1;
-    snprintf(new_path, path_size, "%s:%s", vm_bin, old_path ? old_path : "/usr/bin:/bin");
+    snprintf(new_path, path_size, "%s:%s:%s", modules, vm_bin,
+             old_path ? old_path : "/usr/bin:/bin");
     if (setenv("PATH", new_path, 1) != 0) return 1;
     free(new_path);
     argv[0] = exe;

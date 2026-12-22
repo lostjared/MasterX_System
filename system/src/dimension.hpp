@@ -167,6 +167,7 @@ private:
     std::filesystem::path program;
     std::filesystem::path directory;
     bool externalScript = false;
+    bool restoreDimension = false;
   };
   struct DesktopApplication : Application {
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> icon{nullptr, SDL_DestroyTexture};

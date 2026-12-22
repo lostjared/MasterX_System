@@ -125,6 +125,13 @@ The SDK must contain an MXLex installation and be built with MXParser's
 `WITH_NATIVE_MODULES=ON`. Enable `WITH_SDL3_DEMO=ON` when building MXParser if
 the ls-C SDL graphics module is needed.
 
+The full macOS bundle build in `macos/build-macos.sh` places system shaders at
+`MasterX.app/Contents/Resources/assets/system_shaders` and adds the bundled
+`Resources/modules` and `Resources/mxvm/bin` directories to the app's runtime
+`PATH`. mXTerm inherits that path, so `ls-c`, `mxvmc`, `mxx`, and `mxvm-html`
+are available inside the app without adding them to a system or user path.
+`--install` installs MasterX itself.
+
 ## Build on Windows
 
 Build the MasterX desktop program from an x64 Visual Studio Developer
@@ -269,6 +276,11 @@ installation prefix on Linux. Absolute paths also work.
 `path` sets the program's working directory and defaults to the install
 data directory. A relative `icon` names a PNG inside that directory. MasterX uses
 its default icon when the PNG is missing.
+
+Script launchers can set `dimension=new` (the default) to create a fresh
+dimension each time, or `dimension=restore` to switch back to that launcher's
+existing dimension when it is already running. This setting works for ls-C
+scripts and MXVM bytecode entries in both `assets/mx.cfg` and `assets/launch.cfg`.
 
 Icons appear in config order, from the top down, then in the next column.
 Click an icon to launch it. Scroll over the desktop

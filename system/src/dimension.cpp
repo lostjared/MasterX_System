@@ -13,6 +13,7 @@
 #include "pong_window.hpp"
 #include "terminal.hpp"
 #include "terminal_tabs.hpp"
+#include "tee_stream.hpp"
 #include "tetris_window.hpp"
 #include "wallpaper_shader.hpp"
 #include "window.hpp"
@@ -21,14 +22,18 @@
 #include "loadpng.hpp"
 #endif
 #include <algorithm>
+#include <cerrno>
 #include <random>
+#include <thread>
 #include <unordered_set>
 #ifdef MASTERX_DESKTOP_LAUNCHERS
 #include "loadpng.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <spawn.h>
+#include <unistd.h>
 #include <sys/wait.h>
 #include <system_error>
 extern char **environ;
@@ -1174,9 +1179,16 @@ std::optional<Dimension::Application> Dimension::configuredApplication(
   if (executable.extension() == ".c")
     return std::nullopt;
 #endif
+  const auto dimensionPolicy = config.valueOr(section, "dimension", "new");
+  if (dimensionPolicy != "new" && dimensionPolicy != "restore") {
+    system_err << "MasterX: invalid dimension policy in launcher [" << section
+               << "]: " << dimensionPolicy << '\n';
+    return std::nullopt;
+  }
   return Application{section, std::move(executable),
                      launcherPath(root, config.valueOr(section, "path", ".")),
-                     config.valueOr(section, "runner") == "ls-c"};
+                     config.valueOr(section, "runner") == "ls-c",
+                     dimensionPolicy == "restore"};
 }
 
 void Dimension::loadDesktopApplications(mxApp &app) {
@@ -1222,6 +1234,12 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     if (!std::filesystem::is_directory(application.directory))
       throw std::runtime_error("The configured resource directory does not exist.");
 
+    if (application.restoreDimension &&
+        ((application.program.extension() == ".c" && !application.externalScript) ||
+         application.program.extension() == ".mx") &&
+        app.scriptDesktop.restore(application.program, *this))
+      return;
+
 #ifdef _WIN32
     const auto extension = application.program.extension().native();
     const bool script = _wcsicmp(extension.c_str(), L".c") == 0;
@@ -1241,19 +1259,56 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
       throw std::runtime_error("The bundled ls-c.exe interpreter is missing.");
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
+    SECURITY_ATTRIBUTES pipeSecurity{sizeof(pipeSecurity), nullptr, TRUE};
+    HANDLE outputRead = nullptr, outputWrite = nullptr;
+    if (!CreatePipe(&outputRead, &outputWrite, &pipeSecurity, 0))
+      throw std::system_error(static_cast<int>(GetLastError()), std::system_category(),
+                              "Create application log pipe");
+    if (!SetHandleInformation(outputRead, HANDLE_FLAG_INHERIT, 0)) {
+      const auto error = GetLastError();
+      CloseHandle(outputRead);
+      CloseHandle(outputWrite);
+      throw std::system_error(static_cast<int>(error), std::system_category(),
+                              "Configure application log pipe");
+    }
+    HANDLE nullInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   &pipeSecurity, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (nullInput == INVALID_HANDLE_VALUE) {
+      const auto error = GetLastError();
+      CloseHandle(outputRead);
+      CloseHandle(outputWrite);
+      throw std::system_error(static_cast<int>(error), std::system_category(),
+                              "Open application input");
+    }
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = nullInput;
+    startup.hStdOutput = outputWrite;
+    startup.hStdError = outputWrite;
     PROCESS_INFORMATION process{};
     auto command = L"\"" + executable.native() + L"\"";
     if (script)
       command += L" -r -f \"" + application.program.native() + L"\"";
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr,
-                        FALSE, script ? CREATE_NO_WINDOW : 0, nullptr,
+                        TRUE, script ? CREATE_NO_WINDOW : 0, nullptr,
                         application.directory.c_str(), &startup, &process)) {
       const auto error = GetLastError();
+      CloseHandle(nullInput);
+      CloseHandle(outputRead);
+      CloseHandle(outputWrite);
       throw std::runtime_error("Windows could not start the executable (error " +
                                std::to_string(error) + ").");
     }
+    CloseHandle(nullInput);
+    CloseHandle(outputWrite);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    std::thread([outputRead] {
+      char buffer[4096];
+      DWORD count = 0;
+      while (ReadFile(outputRead, buffer, sizeof(buffer), &count, nullptr) && count)
+        logProcessOutput(std::string_view(buffer, count));
+      CloseHandle(outputRead);
+    }).detach();
 #else
     const bool script = application.program.extension() == ".c";
 #ifdef MASTERX_LSC
@@ -1271,18 +1326,45 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
       throw std::runtime_error("The bundled ls-c interpreter is missing.");
     const char *argv[] = {executable.c_str(), script ? "-r" : nullptr, "-f",
                           application.program.c_str(), nullptr};
+    int outputPipe[2];
+    if (pipe(outputPipe) != 0)
+      throw std::system_error(errno, std::generic_category(), "Create application log pipe");
+    (void)fcntl(outputPipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(outputPipe[1], F_SETFD, FD_CLOEXEC);
     posix_spawn_file_actions_t actions;
     int error = posix_spawn_file_actions_init(&actions);
-    if (error)
+    if (error) {
+      close(outputPipe[0]);
+      close(outputPipe[1]);
       throw std::system_error(error, std::generic_category(), "Set up desktop launcher");
+    }
     error = posix_spawn_file_actions_addchdir_np(&actions, application.directory.c_str());
+    if (!error)
+      error = posix_spawn_file_actions_adddup2(&actions, outputPipe[1], STDOUT_FILENO);
+    if (!error)
+      error = posix_spawn_file_actions_adddup2(&actions, outputPipe[1], STDERR_FILENO);
+    if (!error)
+      error = posix_spawn_file_actions_addclose(&actions, outputPipe[0]);
+    if (!error)
+      error = posix_spawn_file_actions_addclose(&actions, outputPipe[1]);
     pid_t child = 0;
     if (!error)
       error = posix_spawn(&child, executable.c_str(), &actions, nullptr,
                           const_cast<char *const *>(argv), environ);
     posix_spawn_file_actions_destroy(&actions);
-    if (error)
+    close(outputPipe[1]);
+    if (error) {
+      close(outputPipe[0]);
       throw std::system_error(error, std::generic_category(), "Start desktop application");
+    }
+    const int outputRead = outputPipe[0];
+    std::thread([outputRead] {
+      char buffer[4096];
+      ssize_t count = 0;
+      while ((count = read(outputRead, buffer, sizeof(buffer))) > 0)
+        logProcessOutput(std::string_view(buffer, static_cast<size_t>(count)));
+      close(outputRead);
+    }).detach();
     desktopChildren.push_back(child);
 #endif
   } catch (const std::exception &error) {

@@ -5,12 +5,10 @@ if [[ $(uname -s) != Darwin ]]; then
   echo 'This script requires macOS.' >&2; exit 1
 fi
 install_masterx=false
-install_cli=false
 for option in "$@"; do
   case "$option" in
-    --install) install_masterx=true; install_cli=true ;;
-    --install-cli) install_cli=true ;;
-    -h|--help) echo "Usage: ${0##*/} [--install] [--install-cli]"; exit 0 ;;
+    --install) install_masterx=true ;;
+    -h|--help) echo "Usage: ${0##*/} [--install]"; exit 0 ;;
     *) echo "Unknown option: $option" >&2; exit 2 ;;
   esac
 done
@@ -67,7 +65,8 @@ cmake -S "$siblings/MXParser" -B "$build/mxparser" "${common[@]}" \
   -DWITH_MXWRITE=OFF -DWITH_MIXER=ON "${ffi[@]}" "${readline[@]}"
 cmake --build "$build/mxparser" --parallel "$jobs"
 cmake --build "$build/mxparser" --parallel "$jobs" --target \
-  ls-mxvk-image-assets ls-mxvk-console-assets ls-mxvk-darkside-assets
+  ls-mxvk-image-assets ls-mxvk-console-assets ls-mxvk-darkside-assets \
+  ls-mxvk-circuit-stack-assets
 cmake --install "$build/mxparser"
 cmake -S "$project_root/compiler/MXVM/examples/mxvk/mutatris" -B "$build/mutatris-assets" \
   "${common[@]}" -DMXVK_SOURCE_DIR="$siblings/MXVK"
@@ -97,8 +96,5 @@ python3 "$root/bundle-macos.py" "$project_root" "$siblings" "$build" "$sdk"
 if "$install_masterx"; then
   cmake --install "$build/masterx"
   cmake --install "$build/mxvm"
-fi
-if "$install_cli"; then
-  "$root/install-mxvm-cli.sh" "$build/MasterX.app"
 fi
 echo "Created $build/MasterX.app" 

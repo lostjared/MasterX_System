@@ -1,4 +1,5 @@
 #include "ls_c_desktop.hpp"
+#include "tee_stream.hpp"
 #include "dimension.hpp"
 #include "loadpng.hpp"
 #include "ls_c_text_view.hpp"
@@ -739,10 +740,40 @@ std::shared_ptr<LsCDesktop::Run> LsCDesktop::beginTerminalRun(std::function<void
   return run;
 }
 
+bool LsCDesktop::restore(const std::filesystem::path &program, Dimension &desktop) {
+  const auto target = program.lexically_normal();
+  for (auto run = runs.rbegin(); run != runs.rend(); ++run) {
+    if ((*run)->program != target || (*run)->finished || (*run)->interrupted)
+      continue;
+    // The worker may still be starting the script. Avoid starting a duplicate
+    // while its first dimension is being created on the main thread.
+    if ((*run)->dimensions.empty())
+      return true;
+    int fallback = -1;
+    for (const int index : (*run)->dimensions) {
+      if (index <= 0 || static_cast<size_t>(index) >= desktop.dimensions.size())
+        continue;
+      auto *dimension = dynamic_cast<DimensionContainer *>(desktop.dimensions[index].get());
+      if (!dimension)
+        continue;
+      fallback = index;
+      if (dimension->isActive())
+        break;
+    }
+    if (fallback >= 0) {
+      desktop.setCurrentDimension(fallback);
+      desktop.system_bar->activateDimension(fallback);
+      return true;
+    }
+  }
+  return false;
+}
+
 void LsCDesktop::launch(const std::filesystem::path &program,
                        const std::filesystem::path &directory, const std::string &configSection) {
   auto run = std::make_shared<Run>();
   run->configSection = configSection;
+  run->program = program.lexically_normal();
   runs.push_back(run);
   try {
     run->worker = std::thread([this, run, program, workingDirectory = directory]() mutable {
@@ -756,10 +787,14 @@ void LsCDesktop::launch(const std::filesystem::path &program,
           auto commandDirectory = workingDirectory;
 #ifdef _WIN32
           const int status = runWindowsShell(command, commandDirectory,
-                                             run->interrupted, [](std::string_view) {});
+                                             run->interrupted, [](std::string_view text) {
+                                               logProcessOutput(text);
+                                             });
 #else
           const int status = runLinuxShell(command, commandDirectory,
-                                           run->interrupted, [](std::string_view) {});
+                                           run->interrupted, [](std::string_view text) {
+                                             logProcessOutput(text);
+                                           });
 #endif
           if (status != 0 && !run->interrupted)
             run->error = filename + ": mxvmc exited with status " + std::to_string(status);
@@ -767,17 +802,23 @@ void LsCDesktop::launch(const std::filesystem::path &program,
           return;
         }
         const int status = runFile({filename}, workingDirectory, [&](Interpreter &script) {
-          script.set_console_io([] { return -1; }, [](std::string_view) {});
+          script.set_console_io([] { return -1; }, [](std::string_view text) {
+            logProcessOutput(text);
+          });
           script.set_interrupt_handler([run] { return run->interrupted.load(); });
           bind(script, workingDirectory, [run] { return run; });
-          script.register_function("cstd_shell", NativeCallback([&](const auto &args) {
+          script.register_function("cstd_shell", NativeCallback([&, logOutput = true](const auto &args) {
             return ExecutionValue{static_cast<int64_t>(
 #ifdef _WIN32
                 runWindowsShell(
 #else
                 runLinuxShell(
 #endif
-                args.at(0).string(), workingDirectory, run->interrupted, [](std::string_view) {}))};
+                args.at(0).string(), workingDirectory, run->interrupted,
+                [logOutput](std::string_view text) {
+                  if (logOutput)
+                    logProcessOutput(text);
+                }))};
           }));
           script.submit("int cstd_shell(const char *command);");
         }, nullptr, [run] { return run; });
