@@ -72,6 +72,8 @@ int mx_window_focus(int window);
 int mx_window_set_maximized(int window, int maximized);
 int mx_window_set_title(int window, const char *title);
 int mx_window_set_min_size(int window, int width, int height);
+int mx_window_set_opacity(int window, int opacity);
+int mx_label_set_color(int window, int label, int red, int green, int blue);
 ```
 
 | Function | Behavior and return value |
@@ -96,6 +98,8 @@ gone, the transition returns to the Dashboard.
 | `mx_window_focus` | Switches to the window's dimension and brings the window forward, restoring it if it was minimized. Returns 0 if the window is gone. |
 | `mx_window_set_title` | Changes the title bar and the name in the desktop menu bar. Returns 0 if the window is gone. |
 | `mx_window_set_min_size` | Sets the minimum size when dragging a window edge. Dimensions include the title bar and must be at least 160 × 80. Returns 0 if the window is gone. |
+| `mx_window_set_opacity` | Sets the window client background opacity from 0 (transparent) to 255 (opaque). The title bar remains opaque. Returns 0 for a missing window or an out of range value. |
+| `mx_label_set_color` | Sets a label's text color using RGB values from 0 to 255. Returns 0 if the window or label is missing or a color component is out of range. |
 
 `mx_dimension_create(name, background, shader)` accepts one to three
 arguments. The background is a PNG path. Use `"default"`, an empty string,

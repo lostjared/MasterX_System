@@ -210,6 +210,7 @@ int main(void) {
     int dimension = mx_dimension_create("Wallpapers");
     mx_dimension_show(dimension);
     int window = mx_window_create_hidden(dimension, "Wallpapers", 72, 70, 660, 442);
+    mx_window_set_opacity(window, 140);
     mx_window_set_min_size(window, 498, 288);
     mx_label_create(window, "Choose the PNG images MasterX uses as wallpapers.", 16, 12);
     int list = mx_listbox_create(window, 16, 42, 620, 278, 0);
@@ -217,6 +218,7 @@ int main(void) {
     int remove = mx_button_create(window, "Remove", 138, 334, 110, 32);
     int save = mx_button_create(window, "Save", 260, 334, 100, 32);
     int status = mx_label_create(window, "Save to apply the wallpaper list now.", 16, 375);
+    mx_label_set_color(window, status, 255, 255, 255);
     mx_control_set_anchors(window, list,
                            MX_ANCHOR_LEFT | MX_ANCHOR_RIGHT | MX_ANCHOR_TOP | MX_ANCHOR_BOTTOM);
     mx_control_set_anchors(window, add, MX_ANCHOR_LEFT | MX_ANCHOR_BOTTOM);

@@ -15,6 +15,7 @@ template <typename F> struct Menu_Item {
   bool enabled = false;
   bool underline = false;
   int icon = -1;
+  SDL_Texture *borrowedIcon = nullptr; // Owned by the caller.
   std::vector<Menu_Item<F>> children;
   Menu_Item()
       : text{}, callback{nullptr}, visible{false}, enabled{true}, icon{-1} {}
@@ -61,6 +62,8 @@ public:
   Window *win;
   bool underline = false, menu_active = false;
   void hide();
+  void showPopup(Menu_ID header, TTF_Font *font);
+  void drawPopup(mxApp &app, const SDL_Point &pointer);
   std::vector<SDL_Texture *> icons;
   int addIcon(SDL_Texture *tex);
 
@@ -81,11 +84,12 @@ private:
   };
 
   std::vector<Level> levels;
+  TTF_Font *popupFont = nullptr; // Borrowed while the popup is open.
   std::unique_ptr<SDL_Cursor, decltype(&SDL_FreeCursor)> handCursor{nullptr, SDL_FreeCursor};
   void open(Menu_Header &header);
   void selectItem(size_t depth, int item);
   std::vector<Panel> layoutPanels(mxApp &app);
-  void drawPanels(mxApp &app);
+  void drawPanels(mxApp &app, const SDL_Point *pointer = nullptr);
   void showHand();
 };
 

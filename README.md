@@ -280,7 +280,7 @@ its default icon when the PNG is missing.
 Script launchers can set `dimension=new` (the default) to create a fresh
 dimension each time, or `dimension=restore` to switch back to that launcher's
 existing dimension when it is already running. This setting works for ls-C
-scripts and MXVM bytecode entries in both `assets/mx.cfg` and `assets/launch.cfg`.
+scripts and MXVM bytecode entries in `assets/mx.cfg`.
 
 Icons appear in config order, from the top down, then in the next column.
 Click an icon to launch it. Scroll over the desktop
@@ -296,8 +296,10 @@ use this mode. The interpreter lives in the desktop's `modules` directory
 alongside its native libraries. On macOS this is
 `MasterX.app/Contents/Resources/modules`.
 
-The Launch menu includes Notepad and File Browser by default. Add sections to
-`assets/launch.cfg` using the same launcher keys.
+The Launch menu uses the same entries and icons as the Dashboard. Set
+`category=programs`, `category=editors`, or `category=games` in a launcher
+section in `assets/mx.cfg` to choose its submenu. Entries without a category
+appear under Programs.
 The section name is the menu label, and items appear in file order before
 Shutdown. Restart MasterX to load changes. Scroll over the menu if it has
 more entries than can fit.
@@ -521,7 +523,7 @@ directory, run `run("examples/masterx/masterx-desktop.c");` for the click
 counter or `run("examples/masterx/columns.c");` to play Columns inside
 MasterX. Run `run("examples/masterx/notepad.c");` for a multi-document editor
 with a TextView in each window and menus for the focused document.
-Open **Launch > MasterX IDE** for console and window app templates, source
+Open **Launch > Editors > IDE** for console and window app templates, source
 editing tools, and **Run > Run** to execute the active file in mXTerm.
 **Run > Launch Settings** sets the working directory and arguments passed
 to the active script. Leave the directory blank to use the script's directory.

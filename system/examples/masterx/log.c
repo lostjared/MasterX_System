@@ -25,6 +25,7 @@ int main(void) {
     int previous = mx_dimension_current();
     int dimension = mx_dimension_create("Log");
     int window = mx_window_create_hidden(dimension, "MasterX Error Log", 24, 24, 900, 600);
+    mx_window_set_opacity(window, 140);
     mx_window_set_min_size(window, 420, 240);
     int view = mx_textview_create_log_at(window, 8, 54, 880, 500);
     mx_textview_set_dark_mode(window, view, 1);

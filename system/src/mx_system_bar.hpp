@@ -2,6 +2,7 @@
 #define _MXSYSTEM_BAR_H_
 
 #include "window.hpp"
+#include "mx_menu.hpp"
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -9,29 +10,6 @@
 #include <vector>
 
 namespace mx {
-class MenuBar {
-public:
-  MenuBar(mxApp &app);
-  ~MenuBar();
-  void draw(mxApp &app);
-  bool menuOpen = false;
-  SDL_Rect bounds(const mxApp &app) const;
-  int itemClicked(const mxApp &app, const SDL_Point &point) const;
-
-private:
-  friend class SystemBar;
-  struct Entry {
-    std::string label;
-    std::function<void(mxApp &)> launch;
-  };
-  int visibleRows(const SDL_Rect &panel) const;
-  int firstVisible(const SDL_Rect &panel) const;
-  std::vector<Entry> entries;
-  mutable int labelWidth = -1;
-  int offset = 0;
-  TTF_Font *font = 0;
-};
-
 class Window;
 
 class SystemBar : public Screen {
@@ -49,7 +27,8 @@ public:
   void closeDimension(int dim);
   bool empty() const;
   void addMinimizedWindow(Window *win);
-  void addLaunchItem(std::string label, std::function<void(mxApp &)> launch);
+  void addLaunchItem(const std::string &category, const std::string &label,
+                     SDL_Texture *icon, std::function<void(mxApp &)> launch);
   void loadDimension(int id);
   void restoreWindow(Window *window);
   friend class Window;
@@ -78,8 +57,10 @@ private:
   int yPos = 0;
   bool animationComplete = false;
   TTF_Font *font = 0;
+  std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> launchFont{nullptr, TTF_CloseFont};
+  int launchButtonWidth = 0;
   std::vector<std::unique_ptr<Screen>> *dimensions = nullptr;
-  std::unique_ptr<MenuBar> menu;
+  Menu launchMenu;
   int cur_dim = 0;
   std::vector<int> dimensionHistory{0};
   std::optional<bool> requestedRotationLeft;

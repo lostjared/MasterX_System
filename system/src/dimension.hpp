@@ -30,7 +30,6 @@ extern bool cursor_handled;
 
 class Window;
 class SystemBar;
-class MenuBar;
 class MasterPiece;
 class Dimension;
 
@@ -182,7 +181,7 @@ private:
   static std::optional<Application> configuredApplication(const ConfigFile &config,
                                                            const std::string &section);
   void loadDesktopApplications(mxApp &app);
-  void loadLaunchMenu();
+  void loadLaunchMenu(mxApp &app);
   void launchApplication(mxApp &app, const Application &application);
 #endif
   size_t desktopPage = 0;

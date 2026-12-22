@@ -3,6 +3,7 @@
 
 #include "mx_abstract_control.hpp"
 #include "window.hpp"
+#include <chrono>
 #include <optional>
 
 namespace mx {
@@ -23,10 +24,13 @@ public:
                     int xx, int yy);
   void loadFont(const std::string &name, int size);
   void setText(const std::string &text, SDL_Color color);
+  void setColor(SDL_Color color) { color_ = color; }
+  SDL_Color color() const { return color_; }
   void setMultiLine(std::vector<std::string> &v);
   void setGeometry(int xx, int yy);
   SDL_Point position() const { return {x, y}; }
   void linkMode(bool m);
+  void setCentered(bool centered) { centered_ = centered; }
 
 private:
   mxApp &app_;
@@ -39,6 +43,7 @@ private:
   bool mode = false;
   bool under_ = false;
   bool multi_lined = false;
+  bool centered_ = false;
   std::vector<std::string> multi_text;
 };
 
@@ -134,6 +139,8 @@ public:
   void setGeometry(int x, int y, int w, int h);
   void setSourceRect(int x, int y, int w, int h);
   void getRect(SDL_Rect &rc);
+  bool setEffectShader(mxApp &app, const std::string &fragment,
+                       std::string *diagnostic = nullptr);
 
 private:
   int x = 0, y = 0, w = 0, h = 0;
@@ -142,6 +149,8 @@ private:
   int wx = 0, wy = 0;
   bool use_rect = false;
   SDL_Rect src = {0};
+  unsigned int effectShader = 0;
+  std::chrono::steady_clock::time_point effectStarted = std::chrono::steady_clock::now();
 };
 } // namespace mx
 

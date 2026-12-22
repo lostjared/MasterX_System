@@ -17,12 +17,15 @@
 #include "tetris_window.hpp"
 #include "wallpaper_shader.hpp"
 #include "window.hpp"
+#include "runtime_paths.hpp"
 #ifdef MASTERX_LSC
 #include "ls_c_text_view.hpp"
 #include "loadpng.hpp"
 #endif
 #include <algorithm>
 #include <cerrno>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <thread>
 #include <unordered_set>
@@ -288,7 +291,7 @@ Dimension::Dimension(mxApp &app)
     exit(EXIT_FAILURE);
   }
 #ifdef MASTERX_DESKTOP_LAUNCHERS
-  loadLaunchMenu();
+  loadLaunchMenu(app);
 #endif
   std::mt19937 shaderRandom(std::random_device{}());
   const auto assets = utf8Path(getPath("."));
@@ -624,6 +627,14 @@ void Dimension::createWelcomeWindows(mxApp &app) {
   welcome_window->children.push_back(std::make_unique<Image>(app));
   auto *welcome_image = dynamic_cast<Image *>(welcome_window->getControl());
   welcome_image->create(app, welcome_window, "images/welcome_logo.png", 45, 45);
+  const auto shaderPath = utf8Path(getPath("system_shaders/water_hq_06_pool_caustics.glsl"));
+  std::ifstream shaderFile(shaderPath, std::ios::binary);
+  const std::string welcomeWaterShader{
+      std::istreambuf_iterator<char>(shaderFile), std::istreambuf_iterator<char>()};
+  std::string shaderDiagnostic;
+  if (welcomeWaterShader.empty() ||
+      !welcome_image->setEffectShader(app, welcomeWaterShader, &shaderDiagnostic))
+    system_out << "MasterX: Welcome water shader unavailable: " << shaderDiagnostic << "\n";
   welcome_image->setGeometry(0, 0, 640, 480 - kTitleBarHeight);
   welcome_window->children.push_back(std::make_unique<Button>(app));
   auto *welcome_ok = dynamic_cast<Button *>(welcome_window->getControl());
@@ -649,6 +660,7 @@ void Dimension::createWelcomeWindows(mxApp &app) {
   welcome_help->create(welcome, "Info", app.width - 360, 25, 320, 240);
   welcome_help->show(true);
   welcome_help->setCanResize(false);
+  welcome_help->setOpacity(190);
   welcome_help->removeAtClose(true);
 
   welcome_help->children.push_back(std::make_unique<Label>(app));
@@ -660,6 +672,7 @@ void Dimension::createWelcomeWindows(mxApp &app) {
                                   25);
   welcome_help_info->loadFont(app.system_font, 16);
   welcome_help_info->linkMode(false);
+  welcome_help_info->setCentered(true);
   welcome->events.setFocus(welcome_window);
   welcome_window->setSystemBar(system_bar);
   welcome_help->setSystemBar(system_bar);
@@ -675,6 +688,14 @@ void Dimension::createAboutWindows(mxApp &app) {
   about_window->children.push_back(std::make_unique<Image>(app));
   Image *image = dynamic_cast<Image *>(about_window->getControl());
   image->create(app, about_window, "images/logo.png", 0, 0);
+  const auto shaderPath = utf8Path(getPath("system_shaders/water_hq_06_pool_caustics.glsl"));
+  std::ifstream shaderFile(shaderPath, std::ios::binary);
+  const std::string aboutWaterShader{
+      std::istreambuf_iterator<char>(shaderFile), std::istreambuf_iterator<char>()};
+  std::string shaderDiagnostic;
+  if (aboutWaterShader.empty() ||
+      !image->setEffectShader(app, aboutWaterShader, &shaderDiagnostic))
+    system_out << "MasterX: About water shader unavailable: " << shaderDiagnostic << "\n";
   image->setGeometry(0, 0, 800, 600 - kTitleBarHeight);
 
   about_window->children.push_back(std::make_unique<Button>(app));
@@ -1212,18 +1233,12 @@ void Dimension::loadDesktopApplications(mxApp &app) {
   }
 }
 
-void Dimension::loadLaunchMenu() {
-  const auto filename = getPath("launch.cfg");
-  std::error_code error;
-  if (!std::filesystem::is_regular_file(utf8Path(filename), error))
-    return;
-  const ConfigFile config(filename);
-  for (const auto &section : config.sections()) {
-    if (auto application = configuredApplication(config, section)) {
-      system_bar->addLaunchItem(section, [this, application = std::move(*application)](mxApp &target) {
-        launchApplication(target, application);
-      });
-    }
+void Dimension::loadLaunchMenu(mxApp &app) {
+  for (const auto &entry : desktopApplications) {
+    const auto category = app.config.valueOr(entry.name, "category", "programs");
+    const Application application = entry;
+    system_bar->addLaunchItem(category, entry.name, entry.icon ? entry.icon.get() : app.icon,
+        [this, application](mxApp &target) { launchApplication(target, application); });
   }
 }
 

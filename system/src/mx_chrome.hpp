@@ -53,4 +53,12 @@ inline void drawBevel(SDL_Renderer *renderer, const SDL_Rect &rect,
   SDL_RenderFillRect(renderer, &right);
 }
 
+inline void drawBevelFrame(SDL_Renderer *renderer, const SDL_Rect &rect, bool recessed = false) {
+  const SDL_Color white{255, 255, 255, 255}, light{228, 228, 228, 255};
+  const SDL_Color gray{120, 120, 120, 255}, dark{92, 92, 92, 255};
+  const SDL_Rect inner{rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2};
+  drawBevel(renderer, rect, recessed ? dark : white, recessed ? white : dark);
+  drawBevel(renderer, inner, recessed ? gray : light, recessed ? light : gray);
+}
+
 } // namespace mx

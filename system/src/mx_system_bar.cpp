@@ -12,27 +12,16 @@ constexpr int minimumButtonWidth = 150;
 constexpr int buttonHeight = 36;
 constexpr int buttonGap = 10;
 constexpr int closeSize = 20;
-constexpr int launchWidth = 100;
+constexpr int minimumLaunchWidth = 144;
+constexpr int launchIconSize = 26;
+constexpr int launchPadding = 12;
+constexpr char launchLabel[] = "Launch <";
 constexpr int arrowWidth = 18;
 constexpr int arrowHeight = 30;
 
-constexpr int menuPadding = 10;
-constexpr int menuStripe = 20;
-constexpr int menuItemGap = 5;
-int menuRowHeight(TTF_Font *font) {
-  return std::max(35, mx::fontHeight(font) + 2 * menuItemGap + 4);
-}
-
-SDL_Rect launchBounds(const SDL_Rect &bar) {
-  const int width = std::min(launchWidth, bar.w);
+SDL_Rect launchBounds(const SDL_Rect &bar, int preferredWidth) {
+  const int width = std::min(preferredWidth, bar.w);
   return {bar.w - width, bar.y, width, bar.h};
-}
-
-SDL_Rect menuItemBounds(const SDL_Rect &panel, int index, int visibleRows) {
-  const int row = (panel.h - 2 * menuPadding + menuItemGap) / visibleRows;
-  return {panel.x + menuPadding, panel.y + menuPadding + index * row,
-          std::max(0, panel.w - menuStripe - 2 * menuPadding),
-          std::max(0, row - menuItemGap)};
 }
 
 SDL_Rect minimizedRowBounds(const SDL_Rect &panel, int index) {
@@ -49,14 +38,6 @@ void fillGradient(SDL_Renderer *renderer, const SDL_Rect &rect, SDL_Color top, S
     const SDL_Rect row{rect.x, rect.y + y, rect.w, 1};
     SDL_RenderFillRect(renderer, &row);
   }
-}
-
-void drawBevelFrame(SDL_Renderer *renderer, const SDL_Rect &rect, bool recessed = false) {
-  const SDL_Color white{255, 255, 255, 255}, light{228, 228, 228, 255};
-  const SDL_Color gray{120, 120, 120, 255}, dark{92, 92, 92, 255};
-  const SDL_Rect inner{rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2};
-  drawBevel(renderer, rect, recessed ? dark : white, recessed ? white : dark);
-  drawBevel(renderer, inner, recessed ? gray : light, recessed ? light : gray);
 }
 
 void drawText(SDL_Renderer *renderer, TTF_Font *font, const char *text,
@@ -90,17 +71,38 @@ void drawArrow(SDL_Renderer *renderer, const SDL_Rect &rect, bool left, bool ena
 }
 } // namespace
 
-SystemBar::SystemBar(mxApp &app) : menu{std::make_unique<MenuBar>(app)} {
-  const std::pair<const char *, int> shortcuts[] = {
-      {"Welcome", 1}, {"Terminal", 3}, {"Dashboard", 0}, {"MasterPiece", 4},
-      {"Asteroids", 5}, {"Tetris", 6}, {"About", 2}};
-  for (const auto &[label, dimension] : shortcuts)
-    menu->entries.push_back({label, [this, dimension](mxApp &) { loadDimension(dimension); }});
-  menu->entries.push_back({"Shutdown", [](mxApp &target) {
+SystemBar::SystemBar(mxApp &app) : launchMenu(app) {
+  launchMenu.addHeader(create_header("Launch"));
+  for (const auto *label : {"Programs", "Editors", "Games"}) {
+    auto item = create_menu_item(label, nullptr);
+    item.borrowedIcon = app.icon;
+    launchMenu.addItem(0, -1, item);
+  }
+  const auto addShortcut = [&](const char *category, const char *label, int dimension) {
+    addLaunchItem(category, label, app.icon, [this, dimension](mxApp &) { loadDimension(dimension); });
+  };
+  addShortcut("programs", "Welcome", 1);
+  addShortcut("programs", "Dashboard", 0);
+  addShortcut("programs", "About", 2);
+  addShortcut("games", "MasterPiece", 4);
+  addShortcut("games", "Asteroids", 5);
+  addShortcut("games", "Tetris (built-in)", 6);
+  const auto terminalIcon = launchMenu.addIcon(loadTexture(app, "images/terminal-modern.png"));
+  launchMenu.addItem(0, terminalIcon, create_menu_item("Terminal", [this](mxApp &, Window *, SDL_Event &) {
+    loadDimension(3);
+    return true;
+  }));
+  const auto shutdownIcon = launchMenu.addIcon(loadTexture(app, "images/term.png"));
+  launchMenu.addItem(0, shutdownIcon, create_menu_item("Shutdown", [](mxApp &target, Window *, SDL_Event &) {
     system_out << "MasterX System: Shutdown signal sent...\n";
     target.shutdown();
-  }});
+    return true;
+  }));
   font = app.loadFont(app.system_font, 14);
+  launchFont.reset(app.loadFont(app.system_font, 20));
+  int labelWidth = 0;
+  mx::textSize(launchFont.get(), launchLabel, &labelWidth, nullptr);
+  launchButtonWidth = std::max(minimumLaunchWidth, labelWidth + launchIconSize + 3 * launchPadding);
 }
 
 SystemBar::~SystemBar() {
@@ -228,7 +230,7 @@ SystemBar::Layout SystemBar::layoutFor(const mxApp &app) {
   const int height = std::min(kTaskbarHeight, app.height);
   Layout layout;
   layout.bar = {0, animationComplete ? app.height - height : yPos, app.width, height};
-  layout.launch = launchBounds(layout.bar);
+  layout.launch = launchBounds(layout.bar, launchButtonWidth);
   if (!animationComplete || !dimensions)
     return layout;
 
@@ -326,7 +328,7 @@ void SystemBar::setCurrentDimension(int dim, std::optional<bool> rotateLeft) {
       exit(EXIT_FAILURE);
     }
     showMinimizedMenu = false;
-    menu->menuOpen = false;
+    launchMenu.hide();
     std::erase(dimensionHistory, dim);
     dimensionHistory.push_back(dim);
     cur_dim = dim;
@@ -361,22 +363,28 @@ void SystemBar::draw(mxApp &app) {
   const auto layout = layoutFor(app);
   SDL_SetRenderTarget(app.ren, app.tex);
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
-  menu->draw(app);
   drawMinimizedMenu(app, minimizedMenuBounds(layout));
 
   fillGradient(app.ren, layout.bar, {210, 210, 210, 255}, {140, 140, 140, 255});
   drawBevel(app.ren, layout.bar, {255, 255, 255, 255}, {96, 96, 96, 255});
 
   const bool hoverLaunch = SDL_PointInRect(&pointer, &layout.launch);
-  if (hoverLaunch || menu->menuOpen)
+  if (hoverLaunch || launchMenu.menu_active)
     fillGradient(app.ren, layout.launch, {40, 82, 186, 255}, {13, 35, 110, 255});
   else
     fillGradient(app.ren, layout.launch, {215, 215, 215, 255}, {155, 155, 155, 255});
-  drawBevelFrame(app.ren, layout.launch, menu->menuOpen);
-  const SDL_Color ink = hoverLaunch || menu->menuOpen ? SDL_Color{255, 255, 255, 255}
+  drawBevelFrame(app.ren, layout.launch, launchMenu.menu_active);
+  const SDL_Color ink = hoverLaunch || launchMenu.menu_active ? SDL_Color{255, 255, 255, 255}
                                                      : SDL_Color{0, 0, 0, 255};
-  drawText(app.ren, font, "Launch", ink, layout.launch, true);
+  const SDL_Rect icon{layout.launch.x + launchPadding, layout.launch.y + (layout.launch.h - launchIconSize) / 2,
+                      launchIconSize, launchIconSize};
+  if (app.icon && layout.launch.w >= launchIconSize + 2 * launchPadding)
+    SDL_RenderCopy(app.ren, app.icon, nullptr, &icon);
+  const int textX = icon.x + icon.w + launchPadding;
+  drawText(app.ren, launchFont.get(), launchLabel, ink,
+           {textX, layout.launch.y, layout.bar.w - launchPadding - textX, layout.launch.h}, false);
   drawDimensions(app, layout);
+  launchMenu.drawPopup(app, pointer);
 
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_NONE);
   SDL_SetRenderTarget(app.ren, nullptr);
@@ -387,26 +395,9 @@ bool SystemBar::empty() const { return activeDimensionsStack.empty(); }
 bool SystemBar::event(mxApp &app, SDL_Event &event) {
   if (mx::mouseLeftWindow(event)) {
     pointer = {-1, -1};
-    return false;
-  }
-  if (event.type == SDL_MOUSEWHEEL && menu->menuOpen) {
-    const auto panel = menu->bounds(app);
-    SDL_Point mouse{};
-#ifdef MASTERX_SDL3
-    mouse = {static_cast<int>(event.wheel.mouse_x), static_cast<int>(event.wheel.mouse_y)};
-#else
-    mx::getMousePosition(&mouse.x, &mouse.y);
-#endif
-    if (SDL_PointInRect(&mouse, &panel)) {
-      const auto delta = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
-                              ? -event.wheel.y : event.wheel.y;
-      menu->offset = menu->firstVisible(panel) + (delta < 0) - (delta > 0);
-      menu->offset = menu->firstVisible(panel);
-      return true;
-    }
   }
   if (event.type != SDL_MOUSEMOTION && event.type != SDL_MOUSEBUTTONDOWN)
-    return false;
+    return launchMenu.event(app, event);
 
   const auto layout = layoutFor(app);
   const auto panel = minimizedMenuBounds(layout);
@@ -417,18 +408,29 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
   const bool overMinimized = SDL_PointInRect(&pointer, &panel);
   const bool overLeft = SDL_PointInRect(&pointer, &layout.leftArrow);
   const bool overRight = SDL_PointInRect(&pointer, &layout.rightArrow);
-  const auto menuPanel = menu->bounds(app);
-  const bool overMenu = menu->menuOpen && SDL_PointInRect(&pointer, &menuPanel);
+  const bool overBar = SDL_PointInRect(&pointer, &layout.bar);
+  if (!motion && event.button.button == SDL_BUTTON_LEFT && overLaunch) {
+    showMinimizedMenu = false;
+    if (launchMenu.menu_active)
+      launchMenu.hide();
+    else
+      launchMenu.showPopup(0, launchFont.get());
+    return true;
+  }
+  const bool wasOpen = launchMenu.menu_active;
+  if (launchMenu.event(app, event))
+    return true;
+  if (wasOpen && !motion && !overBar && event.button.button == SDL_BUTTON_LEFT)
+    return true;
   const auto button = std::ranges::find_if(layout.buttons, [&](const auto &entry) {
     return SDL_PointInRect(&pointer, &entry.bounds);
   });
 
   if (motion) {
-    if (SDL_PointInRect(&pointer, &layout.bar) || overMenu || overMinimized) {
+    if (overBar || overMinimized) {
       const bool hand = overLaunch || overMinimized ||
                         (overLeft && layout.canScrollLeft) || (overRight && layout.canScrollRight) ||
-                        button != layout.buttons.end() ||
-                        (overMenu && menu->itemClicked(app, pointer) != -1);
+                        button != layout.buttons.end();
       static SDL_Cursor *handCursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
       if (auto *cursor = hand && handCursor ? handCursor : SDL_GetDefaultCursor())
         SDL_SetCursor(cursor);
@@ -463,12 +465,6 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
   }
   showMinimizedMenu = false;
 
-  if (overLaunch) {
-    if (!menu->menuOpen)
-      menu->offset = 0;
-    menu->menuOpen = !menu->menuOpen;
-    return true;
-  }
   if (overLeft || overRight) {
     if (overLeft && layout.canScrollLeft)
       --bar_offset;
@@ -504,16 +500,7 @@ bool SystemBar::event(mxApp &app, SDL_Event &event) {
     return true;
   }
 
-  if (menu->menuOpen) {
-    const int action = menu->itemClicked(app, pointer);
-    if (action != -1 || !overMenu)
-      menu->menuOpen = false;
-    if (action != -1)
-      menu->entries[action].launch(app);
-    return true;
-  }
-
-  return SDL_PointInRect(&pointer, &layout.bar);
+  return overBar;
 }
 
 void SystemBar::loadDimension(int id) {
@@ -535,81 +522,15 @@ void SystemBar::loadDimension(int id) {
   }
 }
 
-void SystemBar::addLaunchItem(std::string label, std::function<void(mxApp &)> launch) {
-  menu->entries.insert(menu->entries.end() - 1, {std::move(label), std::move(launch)});
-  menu->labelWidth = -1;
-}
-
-MenuBar::MenuBar(mxApp &app) {
-  font = app.loadFont(app.system_font, 14);
-}
-
-MenuBar::~MenuBar() { TTF_CloseFont(font); }
-
-SDL_Rect MenuBar::bounds(const mxApp &app) const {
-  if (labelWidth < 0) {
-    labelWidth = 0;
-    for (const auto &entry : entries) {
-      int width = 0;
-      mx::textSize(font, entry.label.c_str(), &width, nullptr);
-      labelWidth = std::max(labelWidth, width);
-    }
-  }
-  const int width = std::min(app.width, std::max(kMinimumMenuWidth, labelWidth + 4 * menuPadding + menuStripe));
-  const int preferredHeight = 2 * menuPadding + static_cast<int>(entries.size()) * menuRowHeight(font) - menuItemGap;
-  const int barY = std::max(0, app.height - kTaskbarHeight);
-  const int height = std::min(preferredHeight, barY);
-  return {app.width - width, barY - height, width, height};
-}
-
-int MenuBar::visibleRows(const SDL_Rect &panel) const {
-  return std::min(static_cast<int>(entries.size()),
-                  std::max(1, (panel.h - 2 * menuPadding + menuItemGap) / menuRowHeight(font)));
-}
-
-int MenuBar::firstVisible(const SDL_Rect &panel) const {
-  return std::clamp(offset, 0, static_cast<int>(entries.size()) - visibleRows(panel));
-}
-
-void MenuBar::draw(mxApp &app) {
-  if (!menuOpen)
-    return;
-
-  const auto panel = bounds(app);
-  const SDL_Rect items{panel.x, panel.y, std::max(0, panel.w - menuStripe), panel.h};
-  const SDL_Rect stripe{items.x + items.w, panel.y, panel.w - items.w, panel.h};
-  fillGradient(app.ren, items, {210, 210, 210, 255}, {151, 151, 151, 255});
-  fillGradient(app.ren, stripe, {40, 82, 186, 255}, {13, 35, 110, 255});
-  drawBevelFrame(app.ren, panel);
-
-  SDL_Point mouse{};
-  mx::getMousePosition(&mouse.x, &mouse.y);
-  const int rows = visibleRows(panel);
-  const int first = firstVisible(panel);
-  for (int i = 0; i < rows; ++i) {
-    const auto item = menuItemBounds(panel, i, rows);
-    if (!item.w || !item.h)
-      continue;
-    const bool hovered = SDL_PointInRect(&mouse, &item);
-    const Uint8 gray = hovered ? 135 : 195;
-    SDL_SetRenderDrawColor(app.ren, gray, hovered ? 166 : gray, hovered ? 225 : gray, 255);
-    SDL_RenderFillRect(app.ren, &item);
-    drawBevelFrame(app.ren, item);
-    drawText(app.ren, font, entries[first + i].label.c_str(), {0, 0, 0, 255}, item, true);
-  }
-}
-
-int MenuBar::itemClicked(const mxApp &app, const SDL_Point &mouse) const {
-  if (menuOpen) {
-    const auto panel = bounds(app);
-    const int rows = visibleRows(panel);
-    for (int i = 0; i < rows; ++i) {
-      const auto item = menuItemBounds(panel, i, rows);
-      if (SDL_PointInRect(&mouse, &item))
-        return firstVisible(panel) + i;
-    }
-  }
-  return -1;
+void SystemBar::addLaunchItem(const std::string &category, const std::string &label,
+                              SDL_Texture *icon, std::function<void(mxApp &)> launch) {
+  const size_t group = category == "editors" ? 1 : category == "games" ? 2 : 0;
+  auto item = create_menu_item(label, [launch = std::move(launch)](mxApp &app, Window *, SDL_Event &) {
+    launch(app);
+    return true;
+  });
+  item.borrowedIcon = icon;
+  launchMenu.menu.front().items[group].children.push_back(std::move(item));
 }
 
 } // namespace mx

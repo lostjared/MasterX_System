@@ -1233,6 +1233,14 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         window->setMinimumSize(width, height);
         return 1;
       });
+  bindCommand("mx_window_set_opacity", "int window, int opacity",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int opacity) {
+        auto *window = findWindow(desktop, id);
+        if (!window || opacity < 0 || opacity > 255)
+          return 0;
+        window->setOpacity(static_cast<Uint8>(opacity));
+        return 1;
+      });
   bindCommand("mx_window_close", "int window",
       +[](LsCDesktop &, mxApp &, Dimension &desktop, int id) {
         if (auto *window = findWindow(desktop, id)) {
@@ -1581,6 +1589,20 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         window.children.push_back(std::move(label));
         return static_cast<int>(window.children.size());
       });
+  bindCommand("mx_label_set_color", "int window, int label, int red, int green, int blue",
+      +[](LsCDesktop &, mxApp &, Dimension &desktop, int id, int control,
+          int red, int green, int blue) {
+        auto *window = findWindow(desktop, id);
+        if (!window || red < 0 || red > 255 || green < 0 || green > 255 ||
+            blue < 0 || blue > 255)
+          return 0;
+        auto *label = dynamic_cast<Label *>(&getControl(*window, control));
+        if (!label)
+          return 0;
+        label->setColor({static_cast<Uint8>(red), static_cast<Uint8>(green),
+                         static_cast<Uint8>(blue), 255});
+        return 1;
+      });
   bindCommand("mx_button_create", "int window, const char *text, int x, int y, int width, int height",
       +[](LsCDesktop &, mxApp &app, Dimension &desktop, int id, std::string text,
           int x, int y, int width, int height) {
@@ -1633,7 +1655,7 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
           return 0;
         auto &widget = getControl(*window, control);
         if (auto *label = dynamic_cast<Label *>(&widget))
-          label->setText(text, labelColor);
+          label->setText(text, label->color());
         else if (auto *button = dynamic_cast<ScriptButton *>(&widget))
           button->setText(text);
         else if (auto *checkbox = dynamic_cast<CheckBox *>(&widget))

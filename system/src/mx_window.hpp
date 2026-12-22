@@ -46,6 +46,8 @@ public:
   bool reload() const;
   void setReload(bool r);
   void setCanResize(bool r);
+  void setOpacity(Uint8 opacity) { opacity_ = opacity; }
+  Uint8 opacity() const { return opacity_; }
   void setMinimumSize(int width, int height);
   bool canResize() const;
   bool isMaximized() const { return maximized; }
@@ -87,6 +89,7 @@ private:
   bool is_visible = true;
   bool reload_window = false;
   bool can_resize = false;
+  Uint8 opacity_ = 255;
   bool isMinimizing = false;
   int minTargetX = 0, minTargetY = 0;
   int minTargetW = 0, minTargetH = 0;

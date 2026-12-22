@@ -196,7 +196,7 @@ void Window::drawWindow(mxApp &app, bool fillClient) {
 
   if (isRestoring || isMinimizing) {
     if (fillClient) {
-      SDL_SetRenderDrawColor(app.ren, 205, 205, 205, 255);
+      SDL_SetRenderDrawColor(app.ren, 205, 205, 205, opacity_);
       SDL_RenderFillRect(app.ren, &rc);
     }
     drawMenubar(app);
@@ -212,7 +212,7 @@ void Window::drawWindow(mxApp &app, bool fillClient) {
     }
   } else {
     if (fillClient) {
-      SDL_SetRenderDrawColor(app.ren, 205, 205, 205, 255);
+      SDL_SetRenderDrawColor(app.ren, 205, 205, 205, opacity_);
       SDL_RenderFillRect(app.ren, &rc);
 
       int startGray = 165;
@@ -220,7 +220,7 @@ void Window::drawWindow(mxApp &app, bool fillClient) {
       const int frameRight = x + w - 1;
       for (int i = 0; i < h; ++i) {
         int grayValue = startGray + (endGray - startGray) * i / h;
-        SDL_SetRenderDrawColor(app.ren, grayValue, grayValue, grayValue, 255);
+        SDL_SetRenderDrawColor(app.ren, grayValue, grayValue, grayValue, opacity_);
         SDL_RenderDrawLine(app.ren, x, y + i, frameRight, y + i);
       }
     }
@@ -307,7 +307,7 @@ void Window::drawMenubar(mxApp &app) {
   const SDL_Color iconCol = {255, 255, 255, 255};
   const SDL_Color iconColDim = {200, 200, 200, 255};
 
-  // ── Minimize: single horizontal bar near the bottom of the icon area ──
+  // Minimize: single horizontal bar near the bottom of the icon area.
   if (allowMinimizeButton) {
     const int cx = minimizeButton.x + minimizeButton.w / 2;
     const int cy = minimizeButton.y + minimizeButton.h / 2;
@@ -318,7 +318,7 @@ void Window::drawMenubar(mxApp &app) {
     SDL_RenderDrawLine(app.ren, cx - 5, cy + 4, cx + 5, cy + 4);
   }
 
-  // ── Maximize / Restore: square outline with bold top edge ──
+  // Maximize / Restore: square outline with bold top edge.
   if (allowMaximizeButton) {
     const int cx = maximizeButton.x + maximizeButton.w / 2;
     const int cy = maximizeButton.y + maximizeButton.h / 2;
@@ -344,7 +344,7 @@ void Window::drawMenubar(mxApp &app) {
     }
   }
 
-  // ── Close: × made of two diagonal line pairs (2px thick each) ──
+  // Close: two diagonal line pairs (2px thick each).
   {
     const int cx = closeButton.x + closeButton.w / 2;
     const int cy = closeButton.y + closeButton.h / 2;

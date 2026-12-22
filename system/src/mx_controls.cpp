@@ -1,6 +1,7 @@
 #include "mx_controls.hpp"
 #include "mx_chrome.hpp"
 #include "mx_window.hpp"
+#include "gl_context.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
@@ -86,7 +87,13 @@ void Label::draw(mxApp &app) {
       }
       SDL_FreeSurface(surf);
       SDL_SetRenderTarget(app.ren, app.tex);
-      SDL_Rect point = {x + wx, y + wy + kTitleBarHeight + off_y + height, sw,
+      int lineX = x + wx;
+      if (centered_) {
+        SDL_Rect client{};
+        parent->getDrawRect(client);
+        lineX = client.x + (client.w - sw) / 2;
+      }
+      SDL_Rect point = {lineX, y + wy + kTitleBarHeight + off_y + height, sw,
                         sh};
       SDL_RenderCopy(app.ren, t, nullptr, &point);
       SDL_DestroyTexture(t);
@@ -468,6 +475,7 @@ void ProgressBar::draw(mxApp &app) {
 Image::Image(mxApp &app) : x(0), y(0), w(0), h(0), image(nullptr) {}
 
 Image::~Image() {
+  GLContext::deleteEffectShader(effectShader);
   if (image) {
     SDL_DestroyTexture(image);
   }
@@ -490,8 +498,25 @@ void Image::draw(mxApp &app) {
       dh = sh;
     }
     SDL_Rect rc = {x + wx, y + wy + kTitleBarHeight, dw, dh};
-    SDL_RenderCopy(app.ren, image, (use_rect == true) ? &src : nullptr, &rc);
+    if (effectShader) {
+      const auto elapsed = std::chrono::steady_clock::now() - effectStarted;
+      app.ren->applyEffect(image, effectShader,
+                           std::chrono::duration<float>(elapsed).count(), rc);
+    } else {
+      SDL_RenderCopy(app.ren, image, (use_rect == true) ? &src : nullptr, &rc);
+    }
   }
+}
+
+bool Image::setEffectShader(mxApp &app, const std::string &fragment,
+                            std::string *diagnostic) {
+  const auto replacement = app.ren->buildEffectShader(fragment.c_str(), diagnostic);
+  if (!replacement)
+    return false;
+  GLContext::deleteEffectShader(effectShader);
+  effectShader = replacement;
+  effectStarted = std::chrono::steady_clock::now();
+  return true;
 }
 
 void Image::getRect(SDL_Rect &rc) {
