@@ -220,6 +220,48 @@ namespace {
                      "native calls must use their declared return type directly");
     }
 
+    bool test_generic_local_lowering() {
+        mxvm::Program program;
+        program.name = "LocalTest";
+        for (const std::string name : {"rbx", "rax", "index", "cells"}) {
+            mxvm::Variable variable{};
+            variable.type = name == "cells" ? mxvm::VarType::VAR_POINTER : mxvm::VarType::VAR_INTEGER;
+            variable.obj_name = program.name;
+            variable.var_name = name;
+            variable.var_value.int_value = 0;
+            program.add_variable(program.name + "." + name, variable);
+        }
+        const auto emit = [&](Inc op, std::string a = {}, std::string b = {}, std::string c = {}) {
+            mxvm::Instruction ins{};
+            ins.instruction = op;
+            ins.op1.op = a;
+            ins.op2.op = b;
+            ins.op3.op = c;
+            program.add_instruction(ins);
+        };
+        emit(ALLOC, "cells", "8", "4");
+        emit(MOV, "index", "2");
+        emit(PUSH, "index");
+        emit(MOV, "rbx", "index");
+        emit(CALL, "twice");
+        emit(POP, "index");
+        emit(STORE, "rax", "cells", "index");
+        emit(LOAD, "rbx", "cells", "index");
+        emit(EXIT, "rbx");
+        program.add_label("twice", 9, false);
+        emit(MOV, "rax", "rbx");
+        emit(ADD, "rax", "rbx");
+        emit(RET);
+        std::ostringstream generated;
+        program.generic_generateCode(false, generated);
+        const auto source = generated.str();
+        return check(contains(source, "static int64_t mxv_LocalTest_cells[4];") &&
+                     contains(source, "static inline int64_t mxv_run_9(int64_t mxv_LocalTest_rbx)") &&
+                     not_contains(source, "mxv_stack") && not_contains(source, "mxv_flags") &&
+                     not_contains(source, "calloc(") && not_contains(source, "memcpy("),
+                     "private arrays and balanced calls should use native C storage and signatures");
+    }
+
     bool test_generic_unknown_signature() {
         mxvm::Program program;
         program.add_extern("custom", "unknown_signature", true);
@@ -255,6 +297,7 @@ int main() {
     passed = test_native_mxvk_arguments() && passed;
     passed = test_generic_native_prototype() && passed;
     passed = test_generic_module_and_libc_calls() && passed;
+    passed = test_generic_local_lowering() && passed;
     passed = test_generic_unknown_signature() && passed;
     if (passed)
         std::cout << "MXVM optimizer regression tests passed\n";
