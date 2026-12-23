@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
+#include "mxvk_native_signature.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -18,50 +19,7 @@ namespace mxvm {
     extern size_t xmm_offset;
     static int error_label_count = 0;
 
-    // MXVK uses single-precision parameters for its real-valued API, while
-    // MXVM REAL values are stored as doubles.  The C backend gets this
-    // conversion from the prototypes; native assembly has to emit it.
-    static bool mxvk_float_argument(const std::string &name, size_t index) {
-        if (name == "mxvk_camera")
-            return index < 9;
-        if (name == "mxvk_model_params")
-            return index >= 1 && index <= 4;
-        if (name == "mxvk_model_draw")
-            return index >= 1 && index <= 7;
-        if (name == "mxvk_sprite_rotate")
-            return index >= 3 && index <= 5;
-        if (name == "mxvk_sprite_params")
-            return index >= 1 && index <= 4;
-        if (name == "mxvk_video_shader_frame")
-            return index >= 1 && index <= 3;
-        if (name == "mxvk_sprite3d_draw")
-            return index >= 1 && index <= 6;
-        if (name == "mxvk_console_background_draw")
-            return index == 1;
-        if (name == "mxvk_post_params")
-            return index < 4;
-        if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
-            return index == 1;
-        return false;
-    }
-
-    static bool mxvk_float_return(const std::string &name) {
-        return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
-               name == "mxvk_mouse_wheel_y";
-    }
-
-    // MXVK returns ordinary status, handle, and size values as signed int.
-    // Win64 defines the 32-bit result in EAX, but the upper half of RAX is
-    // not a signed extension. MXVM stores integer values as 64-bit values,
-    // so extend EAX before code compares or saves the result.
-    static bool mxvk_int_return(const std::string &name) {
-        if (name.rfind("mxvk_", 0) != 0)
-            return false;
-        return name != "mxvk_ticks" && name != "mxvk_pixel" &&
-               name != "mxvk_capture_get" && name != "mxvk_console_line" &&
-               name != "mxvk_close" && name != "mxvk_delay" &&
-               name != "mxvk_gamepad_close" && !mxvk_float_return(name);
-    }
+    using native::RealType;
 
     std::string Program::x64_getRegisterByIndex(int index, VarType type) {
         if (type == VarType::VAR_FLOAT) {
@@ -293,8 +251,8 @@ namespace mxvm {
             } else if (type == VarType::VAR_INTEGER || type == VarType::VAR_POINTER ||
                        type == VarType::VAR_EXTERN) {
                 if (v.type == VarType::VAR_FLOAT) {
-                    out << "\tmovsd " << getMangledName(op) << "(%rip), %xmm0\n";
-                    out << "\tcvttsd2si %xmm0, " << reg << "\n";
+                    out << "\tmovsd " << getMangledName(op) << "(%rip), %xmm4\n";
+                    out << "\tcvttsd2si %xmm4, " << reg << "\n";
                 } else if (v.type == VarType::VAR_INTEGER || v.type == VarType::VAR_POINTER ||
                            v.type == VarType::VAR_EXTERN) {
                     auto ra = x64_reg_vars.find(op.op);
@@ -383,6 +341,7 @@ namespace mxvm {
                                            std::vector<Operand> &args) {
         xmm_offset = 0;
         const bool is_printf = name == "printf";
+        const auto *mxvk = native::find_mxvk_signature(name);
         const size_t stack_args = (args.size() > 4) ? (args.size() - 4) : 0;
         const size_t spill_bytes = stack_args * 8;
         size_t frame = x64_reserve_call_area(out, spill_bytes);
@@ -394,12 +353,18 @@ namespace mxvm {
             if (isVariable(args[i].op))
                 t = getVariable(args[i].op).type;
 
-            const bool mxvk_float = mxvk_float_argument(name, i);
+            RealType parameter = t == VarType::VAR_FLOAT ? RealType::double_precision : RealType::none;
+            if (mxvk && i < mxvk->parameters.size())
+                parameter = mxvk->parameters[i].real;
+            const bool real_argument = parameter != RealType::none;
+            const bool narrow_float = parameter == RealType::single;
+            if (!real_argument && (t == VarType::VAR_FLOAT || t == VarType::VAR_BYTE))
+                t = VarType::VAR_INTEGER;
             if (i < 4) {
-                if (t == VarType::VAR_FLOAT || mxvk_float) {
+                if (real_argument) {
                     std::string xr = "%xmm" + std::to_string(i);
                     x64_generateLoadVar(out, VarType::VAR_FLOAT, xr, args[i]);
-                    if (mxvk_float)
+                    if (narrow_float)
                         out << "\tcvtsd2ss " << xr << ", " << xr << "\n";
                     // Windows x64 variadic calls pass floating-point values
                     // in both the XMM register and the corresponding integer
@@ -412,12 +377,13 @@ namespace mxvm {
                 }
             } else {
                 const size_t off = 32 + 8 * (i - 4);
-                if (t == VarType::VAR_FLOAT || mxvk_float) {
-                    x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm7", args[i]);
-                    if (mxvk_float)
-                        out << "\tcvtsd2ss %xmm7, %xmm7\n";
-                    out << "\tmov" << (mxvk_float ? "ss" : "sd")
-                        << " %xmm7, " << off << "(%rsp)\n";
+                if (real_argument) {
+                    // XMM5 is volatile on Win64 and does not carry a register argument.
+                    x64_generateLoadVar(out, VarType::VAR_FLOAT, "%xmm5", args[i]);
+                    if (narrow_float)
+                        out << "\tcvtsd2ss %xmm5, %xmm5\n";
+                    out << "\tmov" << (narrow_float ? "ss" : "sd")
+                        << " %xmm5, " << off << "(%rsp)\n";
                 } else {
                     x64_generateLoadVar(out, t, "%rax", args[i]);
                     out << "\tmovq %rax, " << off << "(%rsp)\n";
@@ -426,10 +392,11 @@ namespace mxvm {
         }
 
         out << "\txor %eax, %eax\n";
-        out << "\tcall " << name << "\n";
-        if (mxvk_float_return(name))
+        out << "\tcall " << (name == "abs" ? "llabs" : name) << "\n";
+        if (mxvk && mxvk->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
-        if (mxvk_int_return(name))
+        // Win64 returns signed int in EAX; MXVM stores it in a 64-bit slot.
+        if (mxvk && mxvk->int_result)
             out << "\tmovslq %eax, %rax\n";
         x64_release_call_area(out, frame);
     }

@@ -100,6 +100,64 @@ namespace {
                check(contains(output, "\tcall _helper"), "Darwin call target was renamed");
     }
 
+    bool test_native_mxvk_arguments() {
+        mxvm::Program program;
+        program.add_variable("probe.real_arg", mxvm::Variable("real_arg", mxvm::VarType::VAR_FLOAT, {}));
+        mxvm::Operand real;
+        real.op = "probe.real_arg";
+        real.type = mxvm::OperandType::OP_VARIABLE;
+        mxvm::Operand handle;
+        handle.op = "1";
+        std::vector<mxvm::Operand> args{handle, real, real, real, real};
+
+        std::ostringstream draw;
+        program.x64_generateFunctionCall(draw, "mxvk_sprite_draw", args);
+        const auto draw_assembly = draw.str();
+        std::ostringstream color;
+        program.x64_generateFunctionCall(color, "mxvk_sprite_params", args);
+        const auto color_assembly = color.str();
+        const bool windows = check(contains(draw_assembly, "cvttsd2si %xmm4, %rdx") &&
+                     contains(draw_assembly, "cvttsd2si %xmm4, %r8") &&
+                     contains(draw_assembly, "cvttsd2si %xmm4, %rax\n\tmovq %rax, 32(%rsp)"),
+                     "Win64 MXVK integer arguments must convert reals in registers and on the stack") &&
+               check(contains(color_assembly, "cvtsd2ss %xmm1, %xmm1") &&
+                     contains(color_assembly, "movss %xmm5, 32(%rsp)"),
+                     "Win64 MXVK float arguments must narrow to float using volatile registers");
+
+        std::ostringstream sysv;
+        program.generateFunctionCall(sysv, "mxvk_sprite_draw", args);
+        std::vector<mxvm::Operand> background{handle, real, real, real};
+        program.generateFunctionCall(sysv, "mxvk_console_background_draw", background);
+        const auto sysv_assembly = sysv.str();
+        const bool sysv_ok = check(contains(sysv_assembly, "cvttsd2si probe_real_arg(%rip), %rsi") &&
+                                   contains(sysv_assembly, "cvttsd2si probe_real_arg(%rip), %rdx") &&
+                                   contains(sysv_assembly, "cvtsd2ss %xmm0, %xmm0\n"
+                                                           "\tcvttsd2si probe_real_arg(%rip), %rsi"),
+                                   "System V MXVK calls must use independent integer and float registers");
+
+        mxvm::Instruction invoke{};
+        invoke.instruction = INVOKE;
+        invoke.op1.op = "mxvk_sprite_draw";
+        invoke.vop = args;
+        program.add_instruction(invoke);
+        invoke.op1.op = "mxvk_camera";
+        invoke.vop.assign(9, real);
+        program.add_instruction(invoke);
+        mxvm::Instruction done{};
+        done.instruction = DONE;
+        program.add_instruction(done);
+        program.platform = mxvm::Platform::DARWIN;
+        std::ostringstream arm;
+        program.arm64_generateCode(program.platform, false, arm);
+        const auto arm_assembly = arm.str();
+        const bool macos = check(contains(arm_assembly, "fcvtzs x1, d16") &&
+                                 contains(arm_assembly, "fcvtzs x2, d16") &&
+                                 contains(arm_assembly, "fcvt s7, d7") &&
+                                 contains(arm_assembly, "str s16, [sp, #0]"),
+                                 "Darwin ARM64 MXVK calls must convert reals and spill float arguments");
+        return windows && sysv_ok && macos;
+    }
+
     bool test_generic_native_prototype() {
         mxvm::Program program;
         mxvm::Instruction invoke{};
@@ -140,6 +198,7 @@ int main() {
     passed = test_redundant_register_move_and_store(program) && passed;
     passed = test_windows_stack_adjustment_cleanup(program) && passed;
     passed = test_darwin_prefixed_symbols(program) && passed;
+    passed = test_native_mxvk_arguments() && passed;
     passed = test_generic_native_prototype() && passed;
     if (passed)
         std::cout << "MXVM optimizer regression tests passed\n";

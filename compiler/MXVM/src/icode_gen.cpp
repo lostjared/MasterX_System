@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
+#include "mxvk_native_signature.hpp"
 
 #include <algorithm>
 
@@ -11,50 +12,7 @@ namespace mxvm {
 
     static int error_label_count = 0;
 
-    // MXVK's C ABI uses single-precision floats, while MXVM REAL values are
-    // represented as doubles.  The C backend gets these conversions from the
-    // function prototypes; native assembly must emit them explicitly.
-    static bool mxvk_float_argument(const std::string &name, size_t index) {
-        if (name == "mxvk_camera")
-            return index < 9;
-        if (name == "mxvk_model_params")
-            return index >= 1 && index <= 4;
-        if (name == "mxvk_model_draw")
-            return index >= 1 && index <= 7;
-        if (name == "mxvk_sprite_rotate")
-            return index >= 3 && index <= 5;
-        if (name == "mxvk_sprite_params")
-            return index >= 1 && index <= 4;
-        if (name == "mxvk_video_shader_frame")
-            return index >= 1 && index <= 3;
-        if (name == "mxvk_sprite3d_draw")
-            return index >= 1 && index <= 6;
-        if (name == "mxvk_console_background_draw")
-            return index == 1;
-        if (name == "mxvk_post_params")
-            return index < 4;
-        if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
-            return index == 1;
-        return false;
-    }
-
-    static bool mxvk_float_return(const std::string &name) {
-        return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
-               name == "mxvk_mouse_wheel_y";
-    }
-
-    // The MXVK C API returns int for its ordinary status, handle and size
-    // functions.  On System V only EAX is defined for an int result; the upper
-    // half of RAX may contain data from an earlier call.  MXVM stores integers
-    // as 64-bit values, so extend the result before RETURN can use it.
-    static bool mxvk_int_return(const std::string &name) {
-        if (name.rfind("mxvk_", 0) != 0)
-            return false;
-        return name != "mxvk_ticks" && name != "mxvk_pixel" &&
-               name != "mxvk_capture_get" && name != "mxvk_console_line" &&
-               name != "mxvk_close" && name != "mxvk_delay" &&
-               name != "mxvk_gamepad_close" && !mxvk_float_return(name);
-    }
+    using native::RealType;
 
     std::string Program::getPlatformSymbolName(const std::string &name) {
         if (platform == Platform::DARWIN) {
@@ -686,6 +644,7 @@ namespace mxvm {
     void Program::generateFunctionCall(std::ostream &out, const std::string &name, std::vector<Operand> &op) {
         const std::vector<Operand> &args = op;
         xmm_offset = 0;
+        const auto *mxvk = native::find_mxvk_signature(name);
 
         out << "\tmovq %rsp, %rbx\n";
         out << "\tandq $-16, %rsp\n";
@@ -699,34 +658,36 @@ namespace mxvm {
         struct SysVArgument {
             Operand operand;
             VarType type;
-            size_t argument_index;
-            bool floating;
+            RealType real;
             int register_index;
             size_t stack_index;
         };
         std::vector<SysVArgument> locations;
-        std::vector<size_t> stack_locations;
+        size_t stack_count = 0;
         int integer_register = 0;
         int float_register = 0;
         for (size_t argument_index = 0; argument_index < args.size(); ++argument_index) {
             const auto &arg = args[argument_index];
-            const VarType type = isVariable(arg.op) ? getVariable(arg.op).type : VarType::VAR_INTEGER;
-            const bool floating = type == VarType::VAR_FLOAT || mxvk_float_argument(name, argument_index);
+            VarType type = isVariable(arg.op) ? getVariable(arg.op).type : VarType::VAR_INTEGER;
+            RealType real = type == VarType::VAR_FLOAT ? RealType::double_precision : RealType::none;
+            if (mxvk && argument_index < mxvk->parameters.size())
+                real = mxvk->parameters[argument_index].real;
             int register_index = -1;
-            if (floating) {
+            if (real != RealType::none) {
                 if (float_register < 8)
                     register_index = float_register++;
-            } else if (integer_register < 6) {
-                register_index = integer_register++;
+            } else {
+                if (type == VarType::VAR_FLOAT)
+                    type = VarType::VAR_INTEGER;
+                if (integer_register < 6)
+                    register_index = integer_register++;
             }
-            const size_t stack_index = register_index < 0 ? stack_locations.size() : 0;
-            if (register_index < 0)
-                stack_locations.push_back(locations.size());
-            locations.push_back({arg, type, argument_index, floating, register_index, stack_index});
+            const size_t stack_index = register_index < 0 ? stack_count++ : 0;
+            locations.push_back({arg, type, real, register_index, stack_index});
         }
 
-        if (!stack_locations.empty()) {
-            const size_t stack_bytes = stack_locations.size() * 8;
+        if (stack_count != 0) {
+            const size_t stack_bytes = stack_count * 8;
             const size_t aligned = (stack_bytes + 15) & ~(size_t)15;
             out << "\tsubq $" << aligned << ", %rsp\n";
         }
@@ -735,11 +696,11 @@ namespace mxvm {
         // arguments must not overwrite already prepared register arguments.
         for (const auto &location : locations) {
             if (location.register_index < 0) {
-                if (location.floating) {
+                if (location.real != RealType::none) {
                     generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", location.operand);
-                    if (mxvk_float_argument(name, location.argument_index))
+                    if (location.real == RealType::single)
                         out << "\tcvtsd2ss %xmm0, %xmm0\n";
-                    out << "\tmov" << (mxvk_float_argument(name, location.argument_index) ? "ss" : "sd")
+                    out << "\tmov" << (location.real == RealType::single ? "ss" : "sd")
                         << " %xmm0, " << (location.stack_index * 8) << "(%rsp)\n";
                 } else {
                     generateLoadVar(out, location.type, "%rax", location.operand);
@@ -750,11 +711,11 @@ namespace mxvm {
 
         for (const auto &location : locations) {
             if (location.register_index >= 0) {
-                if (location.floating) {
+                if (location.real != RealType::none) {
                     generateLoadVar(out, VarType::VAR_FLOAT,
                                     "%xmm" + std::to_string(location.register_index),
                                     location.operand);
-                    if (mxvk_float_argument(name, location.argument_index))
+                    if (location.real == RealType::single)
                         out << "\tcvtsd2ss %xmm" << location.register_index << ", %xmm"
                             << location.register_index << "\n";
                 } else
@@ -765,10 +726,11 @@ namespace mxvm {
         }
 
         out << "\txor %eax, %eax\n";
-        out << "\tcall " << getPlatformSymbolName(name) << "\n";
-        if (mxvk_float_return(name))
+        out << "\tcall " << getPlatformSymbolName(name == "abs" ? "llabs" : name) << "\n";
+        if (mxvk && mxvk->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
-        if (mxvk_int_return(name))
+        // A C int result in EAX needs sign extension to an MXVM integer.
+        if (mxvk && mxvk->int_result)
             out << "\tmovslq %eax, %rax\n";
         out << "\tmovq %rbx, %rsp\n";
     }
@@ -1674,8 +1636,7 @@ namespace mxvm {
                 } else if (v.type == VarType::VAR_BYTE) {
                     out << "\tmovzbq " << getPlatformSymbolName(getMangledName(op)) << "(%rip), " << reg << "\n";
                 } else if (v.type == VarType::VAR_FLOAT) {
-                    out << "\tmovsd " << getPlatformSymbolName(getMangledName(op)) << "(%rip), %xmm0\n";
-                    out << "\tcvttsd2si %xmm0, " << reg << "\n";
+                    out << "\tcvttsd2si " << getPlatformSymbolName(getMangledName(op)) << "(%rip), " << reg << "\n";
                 } else if (v.type == VarType::VAR_STRING) {
                     out << "\tleaq " << getPlatformSymbolName(getMangledName(op)) << "(%rip), %rdi\n";
                     out << "\tmovq %rsp, %rbx\n";

@@ -7,6 +7,7 @@
  * and symbols use the leading underscore required by the Mach-O assembler.
  */
 #include "mxvm/icode.hpp"
+#include "mxvk_native_signature.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -18,40 +19,12 @@
 namespace mxvm {
 namespace {
 
-// MXVK uses C int and float results, whereas MXVM stores integers and
-// reals in 64 bits. Keep these rules in sync with the x64 backends.
-bool mxvk_float_return(const std::string &name) {
-    return name == "mxvk_mouse_x" || name == "mxvk_mouse_y" ||
-           name == "mxvk_mouse_wheel_y";
-}
+using native::RealType;
 
-bool mxvk_int_return(const std::string &name) {
-    return name.rfind("mxvk_", 0) == 0 &&
-           name != "mxvk_ticks" && name != "mxvk_pixel" &&
-           name != "mxvk_capture_get" && name != "mxvk_console_line" &&
-           name != "mxvk_close" && name != "mxvk_delay" &&
-           name != "mxvk_gamepad_close" && !mxvk_float_return(name);
-}
-
-bool mxvk_float_argument(const std::string &name, size_t index) {
-    if (name == "mxvk_camera") return index < 9;
-    if (name == "mxvk_model_params" || name == "mxvk_sprite_params")
-        return index >= 1 && index <= 4;
-    if (name == "mxvk_model_draw") return index >= 1 && index <= 7;
-    if (name == "mxvk_sprite_rotate") return index >= 3 && index <= 5;
-    if (name == "mxvk_video_shader_frame") return index >= 1 && index <= 3;
-    if (name == "mxvk_sprite3d_draw") return index >= 1 && index <= 6;
-    if (name == "mxvk_console_background_draw") return index == 1;
-    if (name == "mxvk_post_params") return index < 4;
-    if (name == "mxvk_record_start" || name == "mxvk_record_start_options")
-        return index == 1;
-    return false;
-}
-
-void emit_call_result(std::ostream &out, const std::string &name) {
-    if (mxvk_float_return(name))
+void emit_call_result(std::ostream &out, const native::MxvkSignature *signature) {
+    if (signature && signature->float_result)
         out << "\tfcvt d0, s0\n";
-    else if (mxvk_int_return(name))
+    else if (signature && signature->int_result)
         out << "\tsxtw x0, w0\n";
 }
 
@@ -140,7 +113,8 @@ void emit_float_store(Program &program, std::ostream &out, const std::string &re
     out << "\tstr " << reg << ", [x16]\n";
 }
 
-void emit_mxvk_float_argument(Program &program, std::ostream &out, size_t reg, const Operand &operand) {
+void emit_float_argument(Program &program, std::ostream &out, size_t reg,
+                         const Operand &operand, RealType real) {
     const std::string n = std::to_string(reg);
     if (!program.isVariable(operand.op) || program.getVariable(operand.op).type == VarType::VAR_FLOAT) {
         emit_float_load(program, out, "d" + n, operand);
@@ -148,7 +122,18 @@ void emit_mxvk_float_argument(Program &program, std::ostream &out, size_t reg, c
         emit_load(program, out, "x17", operand);
         out << "\tscvtf d" << n << ", x17\n";
     }
-    out << "\tfcvt s" << n << ", d" << n << "\n";
+    if (real == RealType::single)
+        out << "\tfcvt s" << n << ", d" << n << "\n";
+}
+
+void emit_integer_argument(Program &program, std::ostream &out,
+                           const std::string &reg, const Operand &operand) {
+    if (program.isVariable(operand.op) && program.getVariable(operand.op).type == VarType::VAR_FLOAT) {
+        emit_float_load(program, out, "d16", operand);
+        out << "\tfcvtzs " << reg << ", d16\n";
+    } else {
+        emit_load(program, out, reg, operand);
+    }
 }
 
 unsigned stride_shift(const Operand &operand) {
@@ -409,7 +394,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             if (!isFunctionValid(instruction.op1.op))
                 throw mx::Exception("ARM64: function not found: " + instruction.op1.op);
             out << "\tbl " << getPlatformSymbolName(getMangledName(instruction.op1)) << "\n";
-            emit_call_result(out, instruction.op1.op);
+            emit_call_result(out, native::find_mxvk_signature(instruction.op1.op));
             if (isVariable("rax")) {
                 Operand result;
                 result.op = "rax";
@@ -421,50 +406,59 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &out) {
             }
             break;
         case INVOKE: {
-            if (instruction.op1.op.empty())
+            const auto &name = instruction.op1.op;
+            if (name.empty())
                 throw mx::Exception("ARM64: invoke requires a function name");
+            const auto *mxvk = native::find_mxvk_signature(name);
             std::vector<Operand> args;
             if (!instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
-            std::vector<std::pair<Operand, bool>> stack_args;
+            struct StackArgument {
+                const Operand &operand;
+                native::MxvkParameter parameter;
+                size_t offset;
+            };
+            std::vector<StackArgument> stack_args;
             size_t integer_register = 0;
             size_t float_register = 0;
+            size_t stack_size = 0;
             for (size_t index = 0; index < args.size(); ++index) {
                 const Operand &arg = args[index];
-                const bool single = mxvk_float_argument(instruction.op1.op, index);
-                if (single || (isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT)) {
-                    if (float_register < 8) {
-                        if (single) {
-                            emit_mxvk_float_argument(*this, out, float_register++, arg);
-                        } else {
-                            emit_float_load(*this, out, "d" + std::to_string(float_register++), arg);
-                        }
-                    } else {
-                        stack_args.emplace_back(arg, single);
-                    }
-                } else if (integer_register < 8) {
-                    emit_load(*this, out, "x" + std::to_string(integer_register++), arg);
+                native::MxvkParameter parameter{
+                    isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT
+                        ? RealType::double_precision : RealType::none, 8};
+                if (mxvk && index < mxvk->parameters.size())
+                    parameter = mxvk->parameters[index];
+                const bool floating = parameter.real != RealType::none;
+                if (floating && float_register < 8) {
+                    emit_float_argument(*this, out, float_register++, arg, parameter.real);
+                } else if (!floating && integer_register < 8) {
+                    emit_integer_argument(*this, out, "x" + std::to_string(integer_register++), arg);
                 } else {
-                    stack_args.emplace_back(arg, false);
+                    // Darwin packs fixed stack arguments at their natural size and alignment.
+                    stack_size = (stack_size + parameter.size - 1) & ~(parameter.size - 1);
+                    stack_args.push_back({arg, parameter, stack_size});
+                    stack_size += parameter.size;
                 }
             }
-            const size_t stack_bytes = (stack_args.size() * 8 + 15) & ~size_t(15);
+            const size_t stack_bytes = (stack_size + 15) & ~size_t(15);
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
                 out << "\tsub sp, sp, x16\n";
-                for (size_t i = 0; i < stack_args.size(); ++i) {
-                    if (stack_args[i].second) {
-                        emit_mxvk_float_argument(*this, out, 16, stack_args[i].first);
-                        out << "\tstr s16, [sp, #" << i * 8 << "]\n";
+                for (const auto &arg : stack_args) {
+                    if (arg.parameter.real != RealType::none) {
+                        emit_float_argument(*this, out, 16, arg.operand, arg.parameter.real);
+                        out << "\tstr " << (arg.parameter.real == RealType::single ? "s16" : "d16");
                     } else {
-                        emit_load(*this, out, "x17", stack_args[i].first);
-                        out << "\tstr x17, [sp, #" << i * 8 << "]\n";
+                        emit_integer_argument(*this, out, "x17", arg.operand);
+                        out << "\tstr " << (arg.parameter.size == 4 ? "w17" : "x17");
                     }
+                    out << ", [sp, #" << arg.offset << "]\n";
                 }
             }
-            out << "\tbl " << getPlatformSymbolName(instruction.op1.op) << "\n";
-            emit_call_result(out, instruction.op1.op);
+            out << "\tbl " << getPlatformSymbolName(name == "abs" ? "llabs" : name) << "\n";
+            emit_call_result(out, mxvk);
             if (stack_bytes != 0) {
                 emit_imm(out, "x16", std::to_string(stack_bytes));
                 out << "\tadd sp, sp, x16\n";

@@ -645,16 +645,18 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
                 return_slot = native->second->return_slot;
             else if (c_math_functions.contains(function))
                 return_slot = "f";
-            else if (function == "rand" || function == "strlen" || function == "snprintf")
+            else if (function == "abs" || function == "rand" || function == "strlen" || function == "snprintf")
                 return_slot = "i";
             else if (function == "strncpy" || function == "strncat")
                 return_slot = "p";
-            else
+            else if (function != "srand")
                 direct_call = false;
             if (direct_call) {
                 if (return_slot)
                     out << "mxv_rax_" << return_slot << " = ";
-                out << (function == "strncat" ? "mxvm_strncat" : function) << "(";
+                const auto symbol = function == "abs" ? "llabs"
+                    : function == "strncat" ? "mxvm_strncat" : function;
+                out << symbol << "(";
                 for (size_t arg = 0; arg < args.size(); ++arg) {
                     if (arg)
                         out << ", ";
