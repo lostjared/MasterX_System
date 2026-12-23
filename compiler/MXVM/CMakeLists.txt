@@ -96,6 +96,16 @@ if(MXVK_RUNTIME_LIBRARY)
 endif()
 option(WITH_MXVK "Build the MXVK compatibility module" ${MXVM_MXVK_DEFAULT})
 option(WITH_MUTATRIS "Install the MXVM Pascal Mutatris example and resources" OFF)
+option(WITH_ASTEROIDS "Install the MXVM Pascal Asteroids example resources" OFF)
+set(MXVM_ASTEROIDS_ASSET_DEFAULT "${CMAKE_BINARY_DIR}/asteroids-pascal")
+if(NOT DEFINED MXVM_ASTEROIDS_ASSET_DIR OR
+   "${MXVM_ASTEROIDS_ASSET_DIR}" STREQUAL "")
+    set(MXVM_ASTEROIDS_ASSET_DIR "${MXVM_ASTEROIDS_ASSET_DEFAULT}" CACHE PATH
+        "Built Asteroids asset directory containing data/")
+else()
+    set(MXVM_ASTEROIDS_ASSET_DIR "${MXVM_ASTEROIDS_ASSET_DIR}" CACHE PATH
+        "Built Asteroids asset directory containing data/")
+endif()
 set(MXVM_MUTATRIS_ASSET_DEFAULT
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/mutatris")
 if(NOT DEFINED MXVM_MUTATRIS_ASSET_DIR OR
@@ -119,6 +129,18 @@ if(WITH_MUTATRIS)
             "WITH_MUTATRIS requires MXVM_MUTATRIS_ASSET_DIR to point to the "
             "built Mutatris asset directory containing MutatrisAssets.pas, data/, and shaders/")
     endif()
+endif()
+if(WITH_ASTEROIDS AND NOT WITH_MXVK)
+    message(FATAL_ERROR "WITH_ASTEROIDS requires WITH_MXVK=ON")
+endif()
+if(WITH_ASTEROIDS)
+    foreach(asset IN ITEMS font.ttf sprite_vert.spv space_rox.frag.spv)
+        if(NOT EXISTS "${MXVM_ASTEROIDS_ASSET_DIR}/data/${asset}")
+            message(FATAL_ERROR
+                "WITH_ASTEROIDS requires MXVM_ASTEROIDS_ASSET_DIR to point to "
+                "the built Asteroids directory containing data/${asset}")
+        endif()
+    endforeach()
 endif()
 if(WITH_MXVK AND NOT MXVK_RUNTIME_LIBRARY)
     message(STATUS "MXVK compatibility module enabled; runtime DLL will be resolved at launch")
@@ -256,6 +278,10 @@ if(WITH_MXVK)
             DESTINATION examples/mxvk/mutatris/data)
         install(DIRECTORY "${MXVM_MUTATRIS_ASSET_DIR}/shaders/"
             DESTINATION examples/mxvk/mutatris/shaders)
+    endif()
+    if(WITH_ASTEROIDS)
+        install(DIRECTORY "${MXVM_ASTEROIDS_ASSET_DIR}/data/"
+            DESTINATION examples/pascal/Asteroids/data)
     endif()
     # Keep the Pascal Darkside example runnable from an installed SDK on all
     # supported platforms.  The program resolves its assets from ./data.

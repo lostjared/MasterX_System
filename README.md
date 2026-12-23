@@ -185,6 +185,21 @@ current session. The batch file cannot modify its parent PowerShell process.
 MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
 In mXTerm, run `sh where mxvmc` to check which executable it finds.
 
+To build and install the full project, including MXLex, MXParser, the MasterX
+desktop, MXVM, and the Pascal Asteroids and Mutatris examples, use the helper
+from an x64 Visual Studio Developer PowerShell:
+
+```powershell
+.\build-windows.ps1 "C:\path\to\MasterX-install"
+```
+
+The script needs CMake, Ninja, vcpkg, the Vulkan SDK (`VULKAN_SDK`), and sibling
+`MXLex`, `MXParser`, and `MXVK` checkouts. It installs the required vcpkg
+packages, builds MXLex and MXParser into a temporary SDK, then installs the
+libraries, desktop, compiler, modules, and both Pascal examples to the
+directory passed as the first argument. Use `-VcpkgRoot` or `-MxvkSource` to
+override default dependency locations, or `-Jobs` to change parallelism.
+
 Launch the installed desktop with `& "$installRoot\MasterX.exe"`.
 To move the app to another x64 Windows PC,
 copy the entire install folder. It includes the ls-C module DLLs, their
