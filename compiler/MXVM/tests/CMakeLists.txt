@@ -9,3 +9,13 @@ get_filename_component(MXVM_TEST_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 set_tests_properties(mxvm_icode_opt_tests PROPERTIES
     ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
 )
+
+if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    add_test(NAME mxvm_arm64_mixed_float
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/arm64_mixed_float.mxvm"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/arm64_mixed_float"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/arm64_mixed_float.cmake"
+    )
+endif()

@@ -1,0 +1,64 @@
+program MixedFloatTest {
+    section data {
+        float value = -2.5
+        float zero = 0.0
+        float low_expected = 637.5
+        float high_value = 642.5
+        float high_expected = 2.5
+        int limit = 640
+        int pending = -16001
+        int quotient = 0
+        int r9 = 0
+        int count = 0
+    }
+    section code {
+        cmp value, zero
+        jge L_low_positive
+        add value, limit
+    L_low_positive:
+        cmp value, limit
+        jl L_low_done
+        sub value, limit
+    L_low_done:
+        cmp value, low_expected
+        jne L_fail
+        mov value, high_value
+        cmp value, zero
+        jge L_high_positive
+        add value, limit
+    L_high_positive:
+        cmp value, limit
+        jl L_high_done
+        sub value, limit
+    L_high_done:
+        cmp value, high_expected
+        jne L_fail
+        cmp limit, value
+        jle L_fail
+        mov count, 3
+        add count, 4
+        mul count, 2
+        cmp count, 14
+        jne L_fail
+        mov value, high_expected
+        add value, high_expected
+        sub value, high_expected
+        cmp value, high_expected
+        jne L_fail
+        mov r9, pending
+        div r9, 1000
+        mov quotient, r9
+        mov r9, pending
+        mod r9, 1000
+        cmp quotient, -16
+        jne L_fail
+        cmp r9, -1
+        jne L_fail
+        cmp pending, -16000
+        jge L_fail
+        exit 0
+    L_fail:
+        exit 1
+        done
+    }
+}
