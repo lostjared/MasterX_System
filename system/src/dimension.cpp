@@ -1204,6 +1204,28 @@ std::filesystem::path launcherPath(const std::filesystem::path &base,
                                    const std::string &value) {
   return (base / std::filesystem::path(std::u8string(value.begin(), value.end()))).lexically_normal();
 }
+
+#ifdef _WIN32
+std::wstring quoteWindowsArgument(const std::wstring &value) {
+  std::wstring result = L"\"";
+  size_t slashes = 0;
+  for (const wchar_t character : value) {
+    if (character == L'\\') {
+      ++slashes;
+      continue;
+    }
+    if (character == L'\"')
+      result.append(slashes * 2 + 1, L'\\');
+    else
+      result.append(slashes, L'\\');
+    result.push_back(character);
+    slashes = 0;
+  }
+  result.append(slashes * 2, L'\\');
+  result.push_back(L'\"');
+  return result;
+}
+#endif
 }
 
 std::optional<Dimension::Application> Dimension::configuredApplication(
@@ -1317,9 +1339,16 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     startup.hStdOutput = outputWrite;
     startup.hStdError = outputWrite;
     PROCESS_INFORMATION process{};
-    auto command = L"\"" + executable.native() + L"\"";
-    if (script)
-      command += L" --instructions 0 -r -f \"" + application.program.native() + L"\"";
+    auto command = quoteWindowsArgument(executable.native());
+    if (script) {
+      command += L" --instructions 0 -r -f ";
+      command += quoteWindowsArgument(application.program.native());
+      for (const auto &argument : application.arguments) {
+        command.push_back(L' ');
+        command += quoteWindowsArgument(
+            std::filesystem::path(std::u8string(argument.begin(), argument.end())).native());
+      }
+    }
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr,
                         TRUE, script ? CREATE_NO_WINDOW : 0, nullptr,
                         application.directory.c_str(), &startup, &process)) {
@@ -1356,10 +1385,18 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     const auto executable = script ? desktopInstallRoot() / "modules/ls-c" : application.program;
     if (script && !std::filesystem::is_regular_file(executable))
       throw std::runtime_error("The bundled ls-c interpreter is missing.");
-    const char *argv[] = {executable.c_str(), script ? "--instructions" : nullptr,
-                          script ? "0" : nullptr, script ? "-r" : nullptr,
-                          script ? "-f" : nullptr,
-                          script ? application.program.c_str() : nullptr, nullptr};
+    std::vector<std::string> argumentStorage{executable.string()};
+    if (script) {
+      argumentStorage.insert(argumentStorage.end(), {"--instructions", "0", "-r", "-f",
+                                                     application.program.string()});
+      argumentStorage.insert(argumentStorage.end(), application.arguments.begin(),
+                             application.arguments.end());
+    }
+    std::vector<char *> argv;
+    argv.reserve(argumentStorage.size() + 1);
+    for (auto &argument : argumentStorage)
+      argv.push_back(argument.data());
+    argv.push_back(nullptr);
     int outputPipe[2];
     if (pipe(outputPipe) != 0)
       throw std::system_error(errno, std::generic_category(), "Create application log pipe");
@@ -1384,7 +1421,7 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     pid_t child = 0;
     if (!error)
       error = posix_spawn(&child, executable.c_str(), &actions, nullptr,
-                          const_cast<char *const *>(argv), environ);
+                          argv.data(), environ);
     posix_spawn_file_actions_destroy(&actions);
     close(outputPipe[1]);
     if (error) {
@@ -1405,6 +1442,16 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     system_err << application.name << ": " << error.what() << '\n';
     MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), application.name, error.what());
   }
+}
+
+void Dimension::launchExternalScript(mxApp &app, const std::filesystem::path &program,
+                                     const std::filesystem::path &directory,
+                                     std::vector<std::string> arguments) {
+  const auto absoluteProgram = std::filesystem::absolute(program).lexically_normal();
+  const auto launchDirectory = directory.empty() ? absoluteProgram.parent_path() : directory;
+  Application application{absoluteProgram.stem().string(), absoluteProgram, launchDirectory,
+                          true, false, std::move(arguments)};
+  launchApplication(app, application);
 }
 #endif
 

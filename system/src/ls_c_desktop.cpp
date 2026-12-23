@@ -23,6 +23,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <random>
@@ -38,6 +39,27 @@ enum DrawKind { fillRect = 1, outlineRect, line, text };
 constexpr int keyReset = -1;
 constexpr int closeAction = -1;
 enum ControlAnchor { anchorLeft = 1, anchorTop = 2, anchorRight = 4, anchorBottom = 8 };
+
+bool usesStandaloneModule(const std::filesystem::path &path) {
+  std::ifstream source(path);
+  std::string line;
+  while (std::getline(source, line)) {
+    if (line.starts_with("\xef\xbb\xbf"))
+      line.erase(0, 3);
+    const auto first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos)
+      continue;
+    const std::string_view directive(line.data() + first, line.size() - first);
+    for (const auto module : {std::string_view("using graphics;"),
+                              std::string_view("using mxvk;")}) {
+      if (directive.starts_with(module) &&
+          (directive.size() == module.size() || directive[module.size()] == ' ' ||
+           directive[module.size()] == '\t' || directive[module.size()] == '\r'))
+        return true;
+    }
+  }
+  return false;
+}
 
 class ScriptWindow final : public Window {
 public:
@@ -1157,7 +1179,14 @@ void LsCDesktop::bind(Interpreter &interpreter, const std::filesystem::path &wor
         const int logView = reportToLog ? args.at(index).as<int>() : 0;
         const int result = submit(Command([this, path, run, reportToLog, logWindow, logView,
                                            scriptArguments = std::move(scriptArguments), launchDirectory]
-                                          (mxApp &, Dimension &desktop) {
+                                          (mxApp &app, Dimension &desktop) {
+          // Graphics and MXVK modules need the standalone runtime. Keep
+          // console and MasterX desktop scripts in the embedded interpreter.
+          if (usesStandaloneModule(path)) {
+            desktop.launchExternalScript(app, path, launchDirectory,
+                                         std::move(scriptArguments));
+            return 1;
+          }
           TerminalScriptReport report;
           if (reportToLog) {
             if (!getTextView(getWindow(desktop, logWindow), logView).editor.isLogView())

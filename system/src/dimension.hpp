@@ -161,6 +161,12 @@ public:
   void queueTerminalScript(std::filesystem::path path, std::vector<std::string> arguments,
                            TerminalScriptReport report = {}, std::filesystem::path directory = {});
 #endif
+#ifdef MASTERX_DESKTOP_LAUNCHERS
+  /** @brief Launches an ls-C script in the bundled standalone interpreter. */
+  void launchExternalScript(mxApp &app, const std::filesystem::path &program,
+                            const std::filesystem::path &directory,
+                            std::vector<std::string> arguments);
+#endif
   /** @brief Renders this object with the application renderer. */
   virtual void draw(mxApp &app) override;
   /** @brief Handles an SDL event and reports whether it was consumed. */
@@ -221,6 +227,7 @@ private:
     std::filesystem::path directory;
     bool externalScript = false;
     bool restoreDimension = false;
+    std::vector<std::string> arguments;
   };
   /** @brief Represents the desktop application component. */
   struct DesktopApplication : Application {

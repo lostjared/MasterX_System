@@ -670,6 +670,9 @@ Start the IDE from **Launch > MasterX IDE** or with
 `run("examples/masterx/ide.c");`. Choose **Run > Run** or press Ctrl+R to
 run the focused source file. **Run > Launch Settings** lets you choose a
 working directory (blank uses the script directory) and arguments passed to `main`.
+When the saved source declares `using graphics;` or `using mxvk;`, the IDE
+launches it with the bundled standalone ls-C interpreter. Other scripts, such
+as console programs and MasterX window apps, run in the embedded interpreter.
 Run saves modified files and prompts for a
 filename for new files. Select **IDE** on the taskbar to return to your
 open source files. **Run > Check Syntax** parses the focused buffer, moves the
