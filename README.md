@@ -291,7 +291,9 @@ appear in the taskbar without adding Dashboard icons. MasterX releases the
 dimensions when the scripts exit.
 
 Set `runner=ls-c` on an ls-C launcher to run it in a separate process with
-the bundled interpreter. Darkside, Circuit Stack, Puzzle Drop, and Tetris
+the bundled interpreter. MasterX passes `--instructions 0` so the interpreter
+does not stop a long-running script at its default instruction budget.
+Darkside, Circuit Stack, Puzzle Drop, and Tetris
 use this mode. The interpreter lives in the desktop's `modules` directory
 alongside its native libraries. On macOS this is
 `MasterX.app/Contents/Resources/modules`.

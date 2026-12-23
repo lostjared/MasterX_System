@@ -1319,7 +1319,7 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     PROCESS_INFORMATION process{};
     auto command = L"\"" + executable.native() + L"\"";
     if (script)
-      command += L" -r -f \"" + application.program.native() + L"\"";
+      command += L" --instructions 0 -r -f \"" + application.program.native() + L"\"";
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr,
                         TRUE, script ? CREATE_NO_WINDOW : 0, nullptr,
                         application.directory.c_str(), &startup, &process)) {
@@ -1356,8 +1356,10 @@ void Dimension::launchApplication(mxApp &app, const Application &application) {
     const auto executable = script ? desktopInstallRoot() / "modules/ls-c" : application.program;
     if (script && !std::filesystem::is_regular_file(executable))
       throw std::runtime_error("The bundled ls-c interpreter is missing.");
-    const char *argv[] = {executable.c_str(), script ? "-r" : nullptr, "-f",
-                          application.program.c_str(), nullptr};
+    const char *argv[] = {executable.c_str(), script ? "--instructions" : nullptr,
+                          script ? "0" : nullptr, script ? "-r" : nullptr,
+                          script ? "-f" : nullptr,
+                          script ? application.program.c_str() : nullptr, nullptr};
     int outputPipe[2];
     if (pipe(outputPipe) != 0)
       throw std::system_error(errno, std::generic_category(), "Create application log pipe");
