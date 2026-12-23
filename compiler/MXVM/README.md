@@ -115,9 +115,10 @@ described in `src/frontend/pas/Asteroids/README.md`, then configure MXVM with
 `-DWITH_MXVK=ON -DWITH_ASTEROIDS=ON`. Set
 `-DMXVM_ASTEROIDS_ASSET_DIR=/path/to/asteroids-pascal` if the staged assets
 are not in the default `${CMAKE_BINARY_DIR}/asteroids-pascal` directory. The
-install places the built `data/` files under
-`examples/pascal/Asteroids/data`, where the game expects them when launched
-from its installed example directory.
+build compiles the staged Pascal sources into `Asteroids.mx`, then install
+places that bytecode and the built `data/` files under
+`examples/pascal/Asteroids`, where the game expects them when launched from its
+installed example directory.
 
 When MXVK is enabled, Linux and macOS installs include the Darkside Pascal
 demo assets under `examples/mxvk/data`.

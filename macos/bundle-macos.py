@@ -37,6 +37,8 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     # mx.cfg resolves application paths relative to the bundle resource root.
     copy_tree(source_root / "MXParser/examples", resources / "examples")
     copy_tree(system / "examples/masterx", resources / "examples/masterx")
+    copy_tree(build / "mxvm-install/examples/pascal/Asteroids",
+              resources / "examples/pascal/Asteroids")
     copy_tree(sdk / "bin/data", resources / "data")
     copy_tree(build / "mxparser/data", resources / "data")
     copy_tree(build / "mxparser/console-demo", resources / "console-demo")

@@ -33,6 +33,7 @@ masterx_build="$build_root/linux"
 mxvm_source="$project_dir/compiler/MXVM"
 mxvm_build="$build_root/linux-mxvm"
 mutatris_build="$build_root/linux-mutatris-assets"
+asteroids_build="$build_root/linux-asteroids-assets"
 install_prefix="${MASTERX_INSTALL_PREFIX:-$HOME/.local}"
 jobs="${MASTERX_BUILD_JOBS:-4}"
 
@@ -88,19 +89,27 @@ cmake --build "$build_root/linux-mxparser" --parallel "$jobs"
 cmake --install "$build_root/linux-mxparser"
 
 mutatris_asset_dir=""
+asteroids_asset_dir=""
 if [[ "$with_mxvk" == ON ]]; then
   cmake -S "$mxvm_source/examples/mxvk/mutatris" -B "$mutatris_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DMXVK_SOURCE_DIR="$mxvk_source" \
     -DCMAKE_PREFIX_PATH="$sdk_prefix"
   cmake --build "$mutatris_build" --parallel "$jobs"
   mutatris_asset_dir="$mutatris_build"
+
+  cmake -S "$mxvm_source/src/frontend/pas/Asteroids" -B "$asteroids_build" -G Ninja \
+    -DMXVK_SOURCE_DIR="$mxvk_source"
+  cmake --build "$asteroids_build" --parallel "$jobs"
+  asteroids_asset_dir="$asteroids_build"
 fi
 
 cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DCMAKE_INSTALL_LIBDIR=lib -DWITH_SDL=ON -DBUILD_TESTING=OFF \
   -DWITH_MXVK="$with_mxvk" -DWITH_MUTATRIS="$with_mxvk" \
-  -DMXVM_MUTATRIS_ASSET_DIR="$mutatris_asset_dir"
+  -DWITH_ASTEROIDS="$with_mxvk" \
+  -DMXVM_MUTATRIS_ASSET_DIR="$mutatris_asset_dir" \
+  -DMXVM_ASTEROIDS_ASSET_DIR="$asteroids_asset_dir"
 cmake --build "$mxvm_build" --parallel "$jobs"
 cmake --install "$mxvm_build"
 

@@ -71,13 +71,17 @@ cmake --install "$build/mxparser"
 cmake -S "$project_root/compiler/MXVM/examples/mxvk/mutatris" -B "$build/mutatris-assets" \
   "${common[@]}" -DMXVK_SOURCE_DIR="$siblings/MXVK"
 cmake --build "$build/mutatris-assets" --parallel "$jobs"
+cmake -S "$project_root/compiler/MXVM/src/frontend/pas/Asteroids" \
+  -B "$build/asteroids-assets" "${common[@]}" -DMXVK_SOURCE_DIR="$siblings/MXVK"
+cmake --build "$build/asteroids-assets" --parallel "$jobs"
 cmake -S "$project_root/compiler/MXVM" -B "$build/mxvm" -G Ninja \
   -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}" \
   -DCMAKE_INSTALL_PREFIX="$install_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names \
   -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DWITH_SDL=ON \
-  -DWITH_MXVK=ON -DWITH_MUTATRIS=ON \
-  -DMXVM_MUTATRIS_ASSET_DIR="$build/mutatris-assets"
+  -DWITH_MXVK=ON -DWITH_MUTATRIS=ON -DWITH_ASTEROIDS=ON \
+  -DMXVM_MUTATRIS_ASSET_DIR="$build/mutatris-assets" \
+  -DMXVM_ASTEROIDS_ASSET_DIR="$build/asteroids-assets"
 cmake --build "$build/mxvm" --parallel "$jobs"
 cmake --install "$build/mxvm" --prefix "$build/mxvm-install"
 # Build Mutatris with this checkout's tools and generated assets.  Looking

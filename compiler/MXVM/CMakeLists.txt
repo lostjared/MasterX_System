@@ -251,6 +251,32 @@ add_compile_definitions()
 add_subdirectory(src/vm)
 add_subdirectory(src/html_gen)
 add_subdirectory(src/frontend)
+if(WITH_ASTEROIDS)
+    set(MXVM_ASTEROIDS_BYTECODE "${MXVM_ASTEROIDS_ASSET_DIR}/Asteroids.mx")
+    if(WIN32)
+        set(mxvm_path_separator ";")
+    else()
+        set(mxvm_path_separator ":")
+    endif()
+    add_custom_command(OUTPUT "${MXVM_ASTEROIDS_BYTECODE}"
+        COMMAND "${CMAKE_COMMAND}" -E env
+            "PATH=$<TARGET_FILE_DIR:mxvm>${mxvm_path_separator}$ENV{PATH}"
+            $<TARGET_FILE:mxx> -c
+            SpaceRoxGame.pas SpaceRoxView.pas asteroids.pas
+        COMMAND "${CMAKE_COMMAND}" -E env
+            "PATH=$<TARGET_FILE_DIR:mxvm>${mxvm_path_separator}$ENV{PATH}"
+            $<TARGET_FILE:mxvmc>
+            Asteroids.mxvm --action translate --target bytecode
+        WORKING_DIRECTORY "${MXVM_ASTEROIDS_ASSET_DIR}"
+        DEPENDS mxx mxvmc mxvm_std mxvm_io mxvm_string mxvm_mxvk
+            "${MXVM_ASTEROIDS_ASSET_DIR}/asteroids.pas"
+            "${MXVM_ASTEROIDS_ASSET_DIR}/SpaceRoxGame.pas"
+            "${MXVM_ASTEROIDS_ASSET_DIR}/SpaceRoxView.pas"
+        VERBATIM)
+    add_custom_target(asteroids_bytecode ALL DEPENDS "${MXVM_ASTEROIDS_BYTECODE}")
+    install(FILES "${MXVM_ASTEROIDS_BYTECODE}"
+        DESTINATION examples/pascal/Asteroids)
+endif()
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
