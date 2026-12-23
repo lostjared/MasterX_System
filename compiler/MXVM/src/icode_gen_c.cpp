@@ -73,6 +73,7 @@ struct NativeSignature {
     const char *result;
     const char *parameters;
     const char *return_slot;
+    const char *link_name = nullptr;
 };
 
 template <typename T>
@@ -80,13 +81,35 @@ constexpr const char *mxvk_return_slot = std::is_floating_point_v<T> ? "f" : "i"
 
 // Native helpers with fixed C ABI signatures.
 const std::unordered_map<std::string, NativeSignature> native_signatures = {
+    {"argc", {"std", "int", "void", "i"}},
+    {"argv", {"std", "const char *", "int", "p"}},
+    {"set_program_args", {"std", "void", "int, const char **", nullptr}},
+    {"free_program_args", {"std", "void", "void", nullptr}},
+    {"release", {"std", "void", "void *", nullptr}},
+    {"float_to_int", {"std", "int64_t", "double", "i"}},
+    {"int_to_float", {"std", "double", "int64_t", "f"}},
+    {"fsize", {"io", "int64_t", "FILE *", "i"}},
+    {"mxvm_fgets", {"io", "char *", "FILE *", "p"}},
     {"seed_random", {"io", "int64_t", "void", "i"}},
     {"rand_number", {"io", "int64_t", "int64_t", "i"}},
+    {"strfind", {"string", "int64_t", "const char *, const char *, long", "i"}},
+    {"substr", {"string", "int64_t", "char *, int64_t, const char *, int64_t, int64_t", "i"}},
+    {"strat", {"string", "int64_t", "const char *, int64_t", "i"}},
+    {"pos", {"string", "int64_t", "const char *, const char *", "i"}},
     {"inttostr", {"string", "char *", "int64_t", "p"}},
     {"copy", {"string", "char *", "const char *, int64_t, int64_t", "p"}},
+    {"insert", {"string", "char *", "const char *, const char *, int64_t", "p"}},
+    {"delete", {"string", "char *", "const char *, int64_t, int64_t", "p", "delete_str"}},
+    {"delete_str", {"string", "char *", "const char *, int64_t, int64_t", "p"}},
+    {"strtoint", {"string", "int64_t", "const char *", "i"}},
     {"init", {"sdl", "int64_t", "void", "i"}},
     {"quit", {"sdl", "void", "void", nullptr}},
     {"create_window", {"sdl", "int64_t", "const char *, int64_t, int64_t, int64_t, int64_t, int64_t", "i"}},
+    {"set_window_title", {"sdl", "void", "int64_t, const char *", nullptr}},
+    {"set_window_position", {"sdl", "void", "int64_t, int64_t, int64_t", nullptr}},
+    {"get_window_size", {"sdl", "void", "int64_t, int64_t *, int64_t *", nullptr}},
+    {"set_window_fullscreen", {"sdl", "void", "int64_t, int64_t", nullptr}},
+    {"set_window_icon", {"sdl", "void", "uint64_t, const char *", nullptr}},
     {"create_renderer", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
     {"get_renderer_output_size", {"sdl", "void", "int64_t, int64_t *, int64_t *", nullptr}},
     {"destroy_window", {"sdl", "void", "int64_t", nullptr}},
@@ -105,10 +128,15 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"draw_rect", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"fill_rect", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"render_texture", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"fill_noise_texture", {"sdl", "int64_t", "int64_t", "i"}},
+    {"update_texture", {"sdl", "int64_t", "int64_t, const void *, int64_t", "i"}},
+    {"lock_texture", {"sdl", "int64_t", "int64_t, void **, int64_t *", "i"}},
+    {"unlock_texture", {"sdl", "void", "int64_t", nullptr}},
     {"create_render_target", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
     {"set_render_target", {"sdl", "void", "int64_t, int64_t", nullptr}},
     {"destroy_render_target", {"sdl", "void", "int64_t", nullptr}},
     {"present_scaled", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t", nullptr}},
+    {"present_stretched", {"sdl", "void", "int64_t, int64_t, int64_t, int64_t", nullptr}},
     {"clear", {"sdl", "void", "int64_t", nullptr}},
     {"present", {"sdl", "void", "int64_t", nullptr}},
     {"get_ticks", {"sdl", "int64_t", "void", "i"}},
@@ -117,6 +145,10 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"close_audio", {"sdl", "void", "void", nullptr}},
     {"pause_audio", {"sdl", "void", "int64_t", nullptr}},
     {"load_wav", {"sdl", "int64_t", "const char *, int64_t *, int64_t *, int64_t *", "i"}},
+    {"free_wav", {"sdl", "void", "int64_t", nullptr}},
+    {"queue_audio", {"sdl", "int64_t", "const void *, int64_t", "i"}},
+    {"get_queued_audio_size", {"sdl", "int64_t", "void", "i"}},
+    {"clear_queued_audio", {"sdl", "void", "void", nullptr}},
     {"create_rgb_surface", {"sdl", "int64_t", "int64_t, int64_t, int64_t", "i"}},
     {"free_surface", {"sdl", "void", "int64_t", nullptr}},
     {"blit_surface", {"sdl", "int64_t", "int64_t, int64_t, int64_t, int64_t", "i"}},
@@ -147,6 +179,25 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
 #undef MXVK_SIGNATURE
     {"mxvk_console_line", {"mxvk", "char *", "void", "p"}},
     {"mxvk_console_text_equal", {"mxvk", "int", "const char *, const char *", "i"}},
+};
+
+// These declarations come from the standard C headers in the generated file.
+const std::unordered_map<std::string, const char *> c_library_results = {
+    {"exit", nullptr}, {"free", nullptr}, {"srand", nullptr},
+    {"rewind", nullptr}, {"clearerr", nullptr}, {"perror", nullptr},
+    {"atof", "f"}, {"strtod", "f"},
+    {"malloc", "p"}, {"calloc", "p"}, {"realloc", "p"}, {"memcpy", "p"},
+    {"memmove", "p"}, {"memset", "p"}, {"strncpy", "p"}, {"strncat", "p"},
+    {"strdup", "p"}, {"fopen", "p"}, {"fgets", "p"}, {"getenv", "p"},
+    {"abs", "i"}, {"atoi", "i"}, {"atol", "i"}, {"atoll", "i"}, {"llabs", "i"},
+    {"strtoll", "i"}, {"rand", "i"}, {"time", "i"}, {"system", "i"},
+    {"printf", "i"}, {"snprintf", "i"}, {"fprintf", "i"},
+    {"strlen", "i"}, {"strcmp", "i"}, {"strncmp", "i"}, {"strcspn", "i"},
+    {"memcmp", "i"}, {"toupper", "i"}, {"tolower", "i"}, {"isalpha", "i"},
+    {"isdigit", "i"}, {"isspace", "i"}, {"fclose", "i"}, {"fread", "i"},
+    {"fwrite", "i"}, {"fseek", "i"}, {"ftell", "i"}, {"feof", "i"}, {"ferror", "i"},
+    {"fflush", "i"}, {"fgetc", "i"}, {"fputc", "i"}, {"remove", "i"}, {"rename", "i"},
+    {"puts", "i"}, {"putchar", "i"}, {"fputs", "i"}
 };
 
 VarType operand_type(Program &program, const Operand &operand) {
@@ -186,7 +237,8 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         if (external_function.mod == "std") { uses_std_module = true; break; }
     out << "/* Generated by MXVM --target generic. */\n"
            "#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n"
-           "#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n\n";
+           "#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n"
+           "#include <ctype.h>\n#include <time.h>\n\n";
     out << "static char *mxvm_strncat(char *destination, const char *source, size_t limit) {\n"
            "    size_t destination_length = strlen(destination);\n"
            "    size_t source_length = strlen(source);\n"
@@ -214,39 +266,15 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
             out << storage << "int64_t " << symbol << " = " << variable.var_value.int_value << ";\n";
     }
 
-    const std::unordered_set<std::string> c_library_functions = {
-        "exit", "atol", "atof", "malloc", "calloc", "realloc", "free", "printf",
-        "strlen", "strcmp", "strncmp", "strncpy", "strncat", "snprintf", "strtod",
-        "strtoll", "fopen", "fclose", "fread", "fwrite", "fseek", "ftell", "fgets",
-        "rand", "srand", "time", "strdup", "memcpy", "memset", "strcspn",
-        "abs",
-        "toupper", "tolower", "isalpha", "isdigit", "isspace", "atoi", "system",
-        "memcmp", "memmove", "fprintf", "feof", "ferror",
-        "rewind", "clearerr", "fflush", "fgetc", "fputc", "remove", "rename",
-        "perror", "puts", "putchar", "fputs"
-    };
     std::unordered_set<std::string> declared_functions;
-    std::unordered_map<std::string, const NativeSignature *> native_calls;
-
-    // Object files are generated independently.  Their `external` lists do
-    // not necessarily contain module imports declared by the root program,
-    // even though the object can still contain INVOKE instructions for them.
-    // Discover known native helpers from the instructions as well so every
-    // translation unit gets the same direct call and prototype.
-    for (const auto &instruction : inc) {
-        if (instruction.instruction != INVOKE)
-            continue;
-        const auto signature = native_signatures.find(instruction.op1.op);
-        if (signature != native_signatures.end())
-            native_calls.emplace(instruction.op1.op, &signature->second);
-    }
 
     const auto declare_native = [&](const std::string &function,
-                                    const NativeSignature *signature) {
-        if (!declared_functions.insert(function).second)
+                                    const NativeSignature &signature) {
+        const auto symbol = signature.link_name ? signature.link_name : function;
+        if (!declared_functions.insert(symbol).second)
             return;
-        const std::string_view parameters = signature->parameters;
-        out << "extern " << signature->result << " " << function;
+        const std::string_view parameters = signature.parameters;
+        out << "extern " << signature.result << " " << symbol;
         if (parameters.starts_with('('))
             out << parameters;
         else
@@ -255,29 +283,26 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
     };
 
     for (const auto &external_function : external) {
-        if (!external_function.module)
-            continue;
-        const auto &function = external_function.name;
-        if (c_library_functions.contains(function) || c_math_functions.contains(function) ||
-             (external_function.mod == "std" &&
-              (function == "set_program_args" || function == "free_program_args")))
-            continue;
-        const auto &symbol = function;
-        const auto signature = native_signatures.find(function);
-        if (signature != native_signatures.end() &&
-            external_function.mod == signature->second.module) {
-            const auto &native = signature->second;
-            native_calls.emplace(function, &native);
-            declare_native(symbol, &native);
-        } else if (!native_calls.contains(function) && declared_functions.insert(symbol).second) {
-            out << "extern void " << symbol << "(void);\n";
-        }
+        const auto signature = native_signatures.find(external_function.name);
+        if (external_function.module && signature != native_signatures.end() &&
+            external_function.mod == signature->second.module)
+            declare_native(signature->first, signature->second);
     }
-    for (const auto &[function, signature] : native_calls)
-        declare_native(function, signature);
+
+    // An object can call a module function imported by its root program.
+    for (const auto &instruction : inc) {
+        if (instruction.instruction != INVOKE)
+            continue;
+        const auto &name = instruction.op1.op;
+        const auto signature = native_signatures.find(name);
+        if (signature != native_signatures.end())
+            declare_native(name, signature->second);
+        else if (!c_library_results.contains(name) && !c_math_functions.contains(name))
+            throw mx::Exception("C backend: no native C signature for " + name);
+    }
     if (uses_std_module) {
-        out << "extern void set_program_args(int, const char **);\n";
-        out << "extern void free_program_args(void);\n";
+        declare_native("set_program_args", native_signatures.at("set_program_args"));
+        declare_native("free_program_args", native_signatures.at("free_program_args"));
     }
 
     // Object data is referenced directly by qualified operands. The external
@@ -315,7 +340,7 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
             declare_variable(operand);
     }
 
-    out << "\nstatic int64_t mxv_rax_i; static double mxv_rax_f; static void *mxv_rax_p;\n"
+    out << "\nstatic int64_t mxv_rax_i; static double mxv_rax_f;\n"
            "typedef union { int64_t i; double f; void *p; } mxv_stack_value;\n"
            "static mxv_stack_value mxv_stack[4096]; static size_t mxv_sp;\n"
            "typedef struct { int zero, less, greater, status; } mxv_flags;\n\n";
@@ -638,60 +663,36 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
         case INVOKE: {
             const auto args = instruction_args(instruction);
             const auto &function = instruction.op1.op;
-            const auto native = native_calls.find(function);
-            const char *return_slot = nullptr;
-            bool direct_call = true;
-            if (native != native_calls.end())
-                return_slot = native->second->return_slot;
-            else if (c_math_functions.contains(function))
-                return_slot = "f";
-            else if (function == "abs" || function == "rand" || function == "strlen" || function == "snprintf")
-                return_slot = "i";
-            else if (function == "strncpy" || function == "strncat")
-                return_slot = "p";
-            else if (function != "srand")
-                direct_call = false;
-            if (direct_call) {
-                if (return_slot)
-                    out << "mxv_rax_" << return_slot << " = ";
-                const auto symbol = function == "abs" ? "llabs"
-                    : function == "strncat" ? "mxvm_strncat" : function;
-                out << symbol << "(";
-                for (size_t arg = 0; arg < args.size(); ++arg) {
-                    if (arg)
-                        out << ", ";
-                    out << value(args[arg]);
-                }
-                out << ");\n";
-                if (!return_slot)
-                    out << "mxv_rax_i = 0;\n";
-                break;
+            const auto native = native_signatures.find(function);
+            const auto symbol = native != native_signatures.end() && native->second.link_name
+                ? native->second.link_name : function == "abs" ? "llabs"
+                : function == "strncat" ? "mxvm_strncat" : function;
+            const auto return_slot = native != native_signatures.end() ? native->second.return_slot
+                : c_math_functions.contains(function) ? "f" : c_library_results.at(function);
+            // MXVM can save a C pointer result in an integer temporary before
+            // moving the same bits into a pointer variable.
+            if (return_slot && *return_slot == 'p')
+                out << "mxv_rax_i = (int64_t)(intptr_t)";
+            else if (return_slot)
+                out << "mxv_rax_" << return_slot << " = ";
+            out << symbol << "(";
+            for (size_t arg = 0; arg < args.size(); ++arg) {
+                if (arg)
+                    out << ", ";
+                out << value(args[arg]);
             }
-            VarType ret = VarType::VAR_INTEGER;
-            for (const auto &external_function : external)
-                if (external_function.name == instruction.op1.op) { ret = external_function.ret_type; break; }
-            // Module declarations historically omit return-type metadata for
-            // several C helpers.  Keep pointer results in mxv_rax_p so the
-            // following `return`/pointer use cannot reinterpret them as an
-            // integer (notably string.inttostr on the SDL start-screen path).
-            if (ret == VarType::VAR_INTEGER &&
-                (instruction.op1.op == "inttostr" || instruction.op1.op == "strdup" ||
-                 instruction.op1.op == "fopen" || instruction.op1.op == "fgets" ||
-                 instruction.op1.op == "strncpy" || instruction.op1.op == "strncat" ||
-                 instruction.op1.op == "realloc" || instruction.op1.op == "malloc" ||
-                 instruction.op1.op == "getenv"))
-                ret = VarType::VAR_POINTER;
-            out << "mxv_rax_" << (ret == VarType::VAR_FLOAT ? "f" : ret == VarType::VAR_POINTER || ret == VarType::VAR_STRING ? "p" : "i")
-                << " = ((" << c_type(ret) << " (*) (";
-            for (size_t arg = 0; arg < args.size(); ++arg) { if (arg) out << ", "; out << c_type(operand_type(*this, args[arg])); }
-            out << "))" << instruction.op1.op << ")(";
-            for (size_t arg = 0; arg < args.size(); ++arg) { if (arg) out << ", "; out << value(args[arg], operand_type(*this, args[arg])); }
             out << ");\n";
+            if (!return_slot)
+                out << "mxv_rax_i = 0;\n";
             break;
         }
         case RETURN: {
             const auto type = getVariable(instruction.op1.op).type;
-            out << dst() << " = mxv_rax_" << (type == VarType::VAR_FLOAT ? "f" : type == VarType::VAR_POINTER || type == VarType::VAR_STRING ? "p" : "i") << ";\n";
+            out << dst() << " = ";
+            if (type == VarType::VAR_POINTER || type == VarType::VAR_STRING || type == VarType::VAR_EXTERN)
+                out << "(" << c_type(type) << ")(uintptr_t)mxv_rax_i;\n";
+            else
+                out << "mxv_rax_" << (type == VarType::VAR_FLOAT ? "f" : "i") << ";\n";
             break;
         }
         default:

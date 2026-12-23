@@ -97,6 +97,11 @@ use the PowerShell script when working from PowerShell.
 Generic C compilation defaults to `gcc -O3`. Use `--toolchain PREFIX` for
 `PREFIX-gcc -O3` or `--vc` for `cl /O2 /MD`.
 
+The generated C uses the bundled modules' native prototypes and standard C
+headers. Third-party MXVM module declarations contain symbol names only.
+The generic C backend reports an error when a call requires a C signature
+it cannot resolve.
+
 MXVK support is optional. CMake enables `WITH_MXVK` automatically when an
 `ls-mxvk` runtime is found; otherwise it is disabled. Override detection with
 `-DWITH_MXVK=ON` or `-DWITH_MXVK=OFF`.

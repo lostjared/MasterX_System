@@ -16,7 +16,7 @@ int64_t fsize(FILE *fptr) {
     return total;
 }
 
-int64_t seed_random() {
+int64_t seed_random(void) {
     unsigned int seed = (unsigned int)time(NULL) ^ (uintptr_t)&seed;
     srand(seed);
     return 0;

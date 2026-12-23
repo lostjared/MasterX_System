@@ -187,6 +187,60 @@ namespace {
         return verify() && inherited;
     }
 
+    bool test_generic_module_and_libc_calls() {
+        mxvm::Program program;
+        program.add_extern("sdl", "lock_texture", true);
+        program.add_extern("io", "fsize", true);
+        program.add_extern("std", "argv", true);
+        program.add_extern("string", "delete", true);
+
+        mxvm::Instruction invoke{};
+        invoke.instruction = INVOKE;
+        invoke.op1.op = "argv";
+        invoke.op2.op = "1";
+        program.add_instruction(invoke);
+        invoke.op1.op = "toupper";
+        invoke.op2.op = "97";
+        program.add_instruction(invoke);
+        invoke.op1.op = "int_to_float";
+        program.add_instruction(invoke);
+
+        std::ostringstream generated;
+        program.generic_generateCode(true, generated);
+        const auto source = generated.str();
+        return check(contains(source, "extern int64_t lock_texture(int64_t, void **, int64_t *);") &&
+                     contains(source, "extern int64_t fsize(FILE *);") &&
+                     contains(source, "extern const char * argv(int);") &&
+                     contains(source, "extern char * delete_str(const char *, int64_t, int64_t);"),
+                     "bundled modules must use the C prototypes of their actual link symbols") &&
+               check(contains(source, "mxv_rax_i = (int64_t)(intptr_t)argv(1);") &&
+                     contains(source, "mxv_rax_i = toupper(97);") &&
+                     contains(source, "mxv_rax_f = int_to_float(97);") &&
+                     not_contains(source, "extern void toupper"),
+                     "native calls must use their declared return type directly");
+    }
+
+    bool test_generic_unknown_signature() {
+        mxvm::Program program;
+        program.add_extern("custom", "unknown_signature", true);
+        std::ostringstream generated;
+        program.generic_generateCode(true, generated);
+        if (!check(not_contains(generated.str(), "extern void unknown_signature"),
+                   "unused imports without a known ABI must not get invented prototypes"))
+            return false;
+        mxvm::Instruction invoke{};
+        invoke.instruction = INVOKE;
+        invoke.op1.op = "unknown_signature";
+        program.add_instruction(invoke);
+        try {
+            program.generic_generateCode(true, generated);
+        } catch (const mx::Exception &error) {
+            return check(contains(error.what(), "no native C signature for unknown_signature"),
+                         "missing ABI diagnostic must identify the symbol");
+        }
+        return check(false, "invoked imports without a known ABI must be diagnosed");
+    }
+
 }
 
 int main() {
@@ -200,6 +254,8 @@ int main() {
     passed = test_darwin_prefixed_symbols(program) && passed;
     passed = test_native_mxvk_arguments() && passed;
     passed = test_generic_native_prototype() && passed;
+    passed = test_generic_module_and_libc_calls() && passed;
+    passed = test_generic_unknown_signature() && passed;
     if (passed)
         std::cout << "MXVM optimizer regression tests passed\n";
     return passed ? 0 : 1;
