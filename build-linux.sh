@@ -114,6 +114,8 @@ cmake --build "$masterx_build" --parallel "$jobs"
 
 if "$install_masterx"; then
   cmake --install "$masterx_build"
+  desktop_file="$install_prefix/share/applications/MasterX_System.desktop"
+  sed -i "s|^Exec=.*$|Exec=\"$install_prefix/bin/MasterX\"|" "$desktop_file"
   add_install_bin_to_path "$install_prefix/bin"
   printf 'Launch with %q --terminal\n' "$install_prefix/bin/MasterX"
 else
