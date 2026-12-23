@@ -64,6 +64,10 @@ function CornerRadius(Index, Corner: integer): real;
 
 implementation
 
+const
+  OverheatTicks = 180;
+  RecoveryTicks = 180;
+
 var
   Phase, PhaseTime: integer;
 
@@ -287,7 +291,8 @@ procedure FireShot;
 var I: integer;
     DX, DY: real;
 begin
-  if Ship.Overheated or (Ship.Cooldown > 0) then exit;
+  if Ship.Overheated then exit;
+  if Ship.Cooldown > 0 then exit;
   if Ship.Burst = 5 then
   begin
     Ship.Burst := 0;
@@ -314,8 +319,9 @@ procedure UpdateHeat(Fire: boolean);
 begin
   if Ship.Overheated then
   begin
-    Ship.Recovery := Ship.Recovery + 1;
-    if Ship.Recovery >= 180 then
+    if Fire then Ship.Recovery := 0
+    else Ship.Recovery := Ship.Recovery + 1;
+    if Ship.Recovery >= RecoveryTicks then
     begin
       Ship.Overheated := false;
       Ship.Recovery := 0;
@@ -324,10 +330,11 @@ begin
   else if Fire then
   begin
     Ship.Heat := Ship.Heat + 1;
-    if Ship.Heat >= 180 then
+    if Ship.Heat >= OverheatTicks then
     begin
       Ship.Overheated := true;
       Ship.Heat := 0;
+      Ship.Recovery := 0;
       Ship.Burst := 0;
     end;
   end
@@ -556,9 +563,9 @@ begin
 
   if Ship.Explosion = 0 then
   begin
+    if Fire then FireShot;
     MoveShip(TurnLeft, TurnRight, Thrust);
     UpdateHeat(Fire);
-    if Fire then FireShot;
   end;
   MoveRocks;
   MoveParticles;

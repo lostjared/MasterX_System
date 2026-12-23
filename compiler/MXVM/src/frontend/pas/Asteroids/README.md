@@ -40,7 +40,7 @@ To package the game as bytecode, run
 | Restart at game over | Space | South button or Start |
 | Quit | Escape | Start during play |
 
-Holding fire overheats the ship. While overheated, firing is locked until its
-cooldown ends, even if fire remains held. Clearing smaller rocks earns more
-points, and losing a ship starts a new launch countdown until all three lives
-are gone.
+Holding fire overheats the ship. Release fire for three uninterrupted seconds
+to cool the cannon. Pressing fire while the ship is red resets the cooldown.
+Clearing smaller rocks earns more points, and losing a ship starts a new
+launch countdown until all three lives are gone.
