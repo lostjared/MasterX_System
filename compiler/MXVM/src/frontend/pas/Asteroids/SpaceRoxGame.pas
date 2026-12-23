@@ -314,8 +314,7 @@ procedure UpdateHeat(Fire: boolean);
 begin
   if Ship.Overheated then
   begin
-    if Fire then Ship.Recovery := 0
-    else Ship.Recovery := Ship.Recovery + 1;
+    Ship.Recovery := Ship.Recovery + 1;
     if Ship.Recovery >= 180 then
     begin
       Ship.Overheated := false;
@@ -557,9 +556,9 @@ begin
 
   if Ship.Explosion = 0 then
   begin
-    if Fire then FireShot;
     MoveShip(TurnLeft, TurnRight, Thrust);
     UpdateHeat(Fire);
+    if Fire then FireShot;
   end;
   MoveRocks;
   MoveParticles;

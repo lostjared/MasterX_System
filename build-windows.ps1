@@ -69,6 +69,7 @@ $InstallPrefix = ConvertTo-CMakePath $InstallDir
 $SdkPrefix = ConvertTo-CMakePath $SdkDir
 $MxvkPath = ConvertTo-CMakePath $MxvkSource
 $IconInclude = ConvertTo-CMakePath (Join-Path $ProjectDir "system/windows/ls-c-icon.cmake")
+$env:VCPKG_ROOT = [System.IO.Path]::GetFullPath($VcpkgRoot)
 $env:VULKAN_SDK = [System.IO.Path]::GetFullPath($env:VULKAN_SDK)
 $PkgconfBin = Join-Path $VcpkgRoot "installed/x64-windows/tools/pkgconf"
 $env:PATH = "$VulkanBin;$PkgconfBin;$env:PATH"
