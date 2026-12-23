@@ -196,11 +196,11 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
         command << "-ldl ";
 }
 
-bool discover_module_paths(Args &args, const std::filesystem::path &executable_path) {
+void discover_module_paths(Args &args, const std::filesystem::path &executable_path) {
     std::error_code error;
     const auto resolved_executable = std::filesystem::weakly_canonical(executable_path, error);
     if (error)
-        return false;
+        return;
 
     const auto install_prefix = resolved_executable.parent_path().parent_path();
 #ifdef MXVM_INSTALL_LIBDIR
@@ -209,15 +209,22 @@ bool discover_module_paths(Args &args, const std::filesystem::path &executable_p
     const auto libraries = install_prefix / "lib";
 #endif
     const auto modules = libraries / "modules";
-    if (!std::filesystem::is_directory(modules))
-        return false;
+    if (std::filesystem::is_directory(modules)) {
+        args.module_path = libraries.generic_string();
+        const auto includes = install_prefix / "include" / "mxvm" / "modules";
+        // Bundled installations may keep declarations beside the libraries.
+        args.include_path = std::filesystem::is_directory(includes)
+            ? includes.generic_string() : modules.generic_string();
+        return;
+    }
 
-    args.module_path = libraries.generic_string();
-    const auto includes = install_prefix / "include" / "mxvm" / "modules";
-    // Bundled installations may keep declarations beside the libraries.
-    args.include_path = std::filesystem::is_directory(includes)
-        ? includes.generic_string() : modules.generic_string();
-    return true;
+    // A build-tree executable lives in <build>/src/vm.
+    const auto build_root = resolved_executable.parent_path().parent_path().parent_path();
+    const auto build_modules = build_root / "modules";
+    if (std::filesystem::is_directory(build_modules)) {
+        args.module_path = build_root.generic_string();
+        args.include_path = build_modules.generic_string();
+    }
 }
 
 Args proc_args(int argc, char **argv) {
@@ -229,41 +236,20 @@ Args proc_args(int argc, char **argv) {
     const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
     if (length != 0 && length < executable.size()) {
         executable.resize(length);
-        const auto executable_path = std::filesystem::path(executable);
-        if (!discover_module_paths(args, executable_path)) {
-            // A build-tree executable lives in <build>/src/vm.  Use the
-            // generated module directories so mxvmc is usable before install.
-            const auto build_root = executable_path.parent_path().parent_path().parent_path();
-            const auto build_modules = build_root / "modules";
-            if (std::filesystem::is_directory(build_modules)) {
-                args.module_path = build_root.generic_string();
-                args.include_path = build_modules.generic_string();
-            }
-        }
+        discover_module_paths(args, std::filesystem::path(executable));
     }
 #elif defined(__APPLE__)
     // Resolve symlinks so commands installed in a PATH directory find their bundle.
     uint32_t executable_size = 0;
     _NSGetExecutablePath(nullptr, &executable_size);
     std::vector<char> executable(executable_size);
-    if (_NSGetExecutablePath(executable.data(), &executable_size) == 0) {
-        std::error_code error;
-        const auto executable_path = std::filesystem::canonical(executable.data(), error);
-        if (!error)
-            discover_module_paths(args, executable_path);
-    }
+    if (_NSGetExecutablePath(executable.data(), &executable_size) == 0)
+        discover_module_paths(args, executable.data());
 #elif defined(__linux__)
     std::error_code error;
     const auto executable_path = std::filesystem::canonical("/proc/self/exe", error);
-    if (!error && !discover_module_paths(args, executable_path)) {
-        // A build-tree executable lives in <build>/src/vm.
-        const auto build_root = executable_path.parent_path().parent_path().parent_path();
-        const auto build_modules = build_root / "modules";
-        if (std::filesystem::is_directory(build_modules)) {
-            args.module_path = build_root.generic_string();
-            args.include_path = build_modules.generic_string();
-        }
-    }
+    if (!error)
+        discover_module_paths(args, executable_path);
 #endif
 #ifdef __APPLE__
     p = "macos";
