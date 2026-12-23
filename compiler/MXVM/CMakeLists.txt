@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(mxvm LANGUAGES C CXX VERSION 2.1.0)
+project(mxvm LANGUAGES C CXX VERSION 2.1.1)
 
 # Ninja and Makefile generators use one configuration. Release is the useful
 # default for installed compiler tools when callers do not provide a build
