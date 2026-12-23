@@ -156,6 +156,11 @@ static std::optional<std::filesystem::path> find_macos_mxvk_runtime_dir(const Ar
         if (std::filesystem::is_regular_file(directory / "libls-mxvk.dylib", error))
             return std::filesystem::absolute(directory);
     }
+#ifdef MXVK_CONFIGURED_LIBRARY
+    const std::filesystem::path configured(MXVK_CONFIGURED_LIBRARY);
+    if (std::filesystem::is_regular_file(configured, error))
+        return configured.parent_path();
+#endif
     return std::nullopt;
 }
 
@@ -526,6 +531,12 @@ int process_arguments(Args *args) {
                             arch.insert(m.mod);
                     }
                     append_module_link_flags(cc_cmd, *args, arch, args->vc, true);
+#ifdef __APPLE__
+                    if (!args->vc && arch.contains("mxvk")) {
+                        if (const auto runtime = find_macos_mxvk_runtime_dir(*args))
+                            cc_cmd << "-Xlinker -rpath -Xlinker " << shell_quote_path(*runtime) << " ";
+                    }
+#endif
                     if (args->vc)
                         cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";
                     else
@@ -666,10 +677,12 @@ int process_arguments(Args *args) {
                         }
                     }
                     append_module_link_flags(modules_archives, *args, arch, false, true);
+#ifdef __APPLE__
                     if (arch.contains("mxvk")) {
                         if (const auto runtime = find_macos_mxvk_runtime_dir(*args))
                             ldflags += " -Xlinker -rpath -Xlinker " + shell_quote_path(*runtime);
                     }
+#endif
 #ifdef __APPLE__
                     if (arch.count("sdl") && (!ldf || !*ldf)) {
                         const auto frameworks = std::filesystem::weakly_canonical(args->module_path)

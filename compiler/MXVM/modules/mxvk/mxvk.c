@@ -134,7 +134,12 @@ static int mxvk_load(void) {
                     "/lib/modules/mxvk/libls-mxvk.so", "/modules/ls-mxvk.so",
                     "/modules/libls-mxvk.so",
                     "/share/applications/MasterX/modules/libls-mxvk.so",
-                    "/libls-mxvk.dylib", "/lib/libls-mxvk.dylib", NULL
+                    "/libls-mxvk.dylib", "/lib/libls-mxvk.dylib",
+#ifdef __APPLE__
+                    "/Resources/mxvm/lib/libls-mxvk.dylib",
+                    "/Resources/mxvm/lib/modules/mxvk/libls-mxvk.dylib",
+#endif
+                    NULL
                 };
                 for (size_t i = 0; suffixes[i] && !mxvk_library; ++i)
                     mxvk_library = mxvk_load_path(executable, suffixes[i]);
@@ -145,6 +150,10 @@ static int mxvk_load(void) {
             }
         }
     }
+#ifdef MXVK_CONFIGURED_LIBRARY
+    if (!mxvk_library)
+        mxvk_library = dlopen(MXVK_CONFIGURED_LIBRARY, RTLD_NOW | RTLD_LOCAL);
+#endif
 #ifdef __APPLE__
     if (!mxvk_library) {
         const char *home = getenv("HOME");
@@ -167,9 +176,14 @@ static int mxvk_load(void) {
     }
 #endif
 #endif
-    if (!mxvk_library)
-        fprintf(stderr, "MXVM MXVK: could not load the ls-c MXVK runtime. "
-                        "Set MXVM_MXVK_LIBRARY to the full library path for loader details.\n");
+    if (!mxvk_library) {
+        static int reported;
+        if (!reported) {
+            fprintf(stderr, "MXVM MXVK: could not load the MXVK runtime. "
+                            "Set MXVM_MXVK_LIBRARY to the full library path.\n");
+            reported = 1;
+        }
+    }
     return mxvk_library != NULL;
 }
 

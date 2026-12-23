@@ -13,6 +13,10 @@ target_include_directories(mxvmc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vm/include
 )
 target_link_libraries(mxvmc PUBLIC mxvm)
+if(APPLE AND MXVK_RUNTIME_LIBRARY)
+    target_compile_definitions(mxvmc PRIVATE
+        MXVK_CONFIGURED_LIBRARY="${MXVK_RUNTIME_LIBRARY}")
+endif()
 
 if(MSVC)
     target_compile_options(mxvmc PRIVATE "$<$<CONFIG:Release>:/O2>")

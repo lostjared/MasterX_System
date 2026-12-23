@@ -239,6 +239,12 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
            "#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n"
            "#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n"
            "#include <ctype.h>\n#include <time.h>\n\n";
+    out << "#include <stdarg.h>\n"
+           "static int mxv_printf(const char *format, ...) {\n"
+           "    va_list args; va_start(args, format);\n"
+           "    int result = vprintf(format, args); va_end(args);\n"
+           "    return result;\n"
+           "}\n\n";
     out << "static char *mxvm_strncat(char *destination, const char *source, size_t limit) {\n"
            "    size_t destination_length = strlen(destination);\n"
            "    size_t source_length = strlen(source);\n"
@@ -643,10 +649,17 @@ void Program::generic_generateCode(bool obj, std::ostream &out) {
             break;
         }
         case PRINT: {
-            out << "printf(" << value(instruction.op1, VarType::VAR_STRING);
-            for (const auto &arg : instruction_args(instruction))
-                out << ", " << value(arg, operand_type(*this, arg));
-            out << ");\n";
+            const auto args = instruction_args(instruction);
+            const auto format = value(instruction.op1, VarType::VAR_STRING);
+            if (args.empty() && isVariable(instruction.op1.op)) {
+                out << "printf(\"%s\", " << format << ");\n";
+            } else {
+                // A runtime format with arguments retains printf semantics.
+                out << (isVariable(instruction.op1.op) ? "mxv_printf(" : "printf(") << format;
+                for (const auto &arg : args)
+                    out << ", " << value(arg, operand_type(*this, arg));
+                out << ");\n";
+            }
             break;
         }
         case STRING_PRINT: {

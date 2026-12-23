@@ -74,7 +74,6 @@ else()
         set(mxvk_runtime_names libls-mxvk.so)
     endif()
 endif()
-unset(MXVK_RUNTIME_LIBRARY CACHE)
 find_file(MXVK_RUNTIME_LIBRARY
     NAMES ${mxvk_runtime_names}
     PATHS
