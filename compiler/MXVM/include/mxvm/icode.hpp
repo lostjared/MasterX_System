@@ -11,6 +11,8 @@
 #include "mxvm/parser.hpp"
 #include "scanner/exception.hpp"
 #include <functional>
+#include <map>
+#include <unordered_set>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -650,28 +652,48 @@ namespace mxvm {
 
         std::unordered_map<std::string, std::string> x64_reg_vars;   ///< Win64 variable-to-register mapping
         std::vector<std::string> x64_reg_save_order;
-        unsigned x64_sp_mod16 = 0;
+        std::unordered_set<std::string> x64_uncached;
+        std::unordered_map<std::string, std::unordered_set<std::string>> x64_call_access;
+        std::unordered_map<std::string, std::vector<Operand>> x64_parameters;
+        std::unordered_map<std::string, size_t> x64_branch_uses;
+        std::unordered_map<std::string, size_t> x64_var_owner;
+        std::unordered_map<std::string, std::string> x64_locals;
+        std::unordered_set<std::string> x64_readonly;
+        bool x64_bounds_trap = false;
+        bool x64_print_line = false;
+        size_t x64_pairedDivision(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);
+        std::string x64_memory(const Operand &op);
+        size_t x64_matchBounds(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);
+        size_t x64_push_depth = 0;
+        size_t x64_spill_end = 0;
+        bool x64_dynamic_stack = false;
+        std::unordered_set<std::string> x64_heap_arrays;
+        std::map<uint64_t, size_t> x64_float_pool;
         size_t x64_call_area_size = 0;
         bool x64_call_area_reserved = false;
 
-        /** @brief Analyze variable usage and assign Win64 callee-saved registers
-         * @param uses_std_module true if the program uses the std module (affects register choices)
-         */
-        void x64_analyzeRegAlloc(bool uses_std_module);
+        void x64_analyzeRegAlloc(size_t first, size_t end, bool leaf);
+        std::unordered_set<size_t> x64_planFrame(size_t first, size_t end, bool main_entry, bool uses_std,
+                                                 const std::vector<std::vector<std::string>> &targets);
+        void x64_emitBody(std::ostream &out, const std::string &symbol, size_t first, size_t end,
+                          const std::vector<std::vector<std::string>> &targets,
+                          const std::unordered_set<size_t> &redundant_saves);
+        void x64_emitFunction(std::ostream &out, const std::string &symbol, size_t first, size_t end,
+                              bool main_entry, bool uses_std, const std::vector<std::vector<std::string>> &targets);
+        std::string x64_floatLiteral(const Operand &op);
+        void x64_integerDivision(std::ostream &out, const Instruction &i, bool remainder);
 
         /** @brief Write all register-allocated variables back to memory */
-        void x64_emitFlushRegs(std::ostream &out);
+        void x64_emitFlushRegs(std::ostream &out, const std::unordered_set<std::string> *access = nullptr);
 
         /** @brief Reload register-allocated variables from memory or constants */
-        void x64_emitReloadRegs(std::ostream &out, bool initial_load = false);
+        void x64_emitReloadRegs(std::ostream &out, bool initial_load = false, const std::unordered_set<std::string> *access = nullptr);
 
         /** @brief Save callee-saved registers at function prologue */
         void x64_emitSaveRegs(std::ostream &out);
 
         /** @brief Restore callee-saved registers at function epilogue */
         void x64_emitRestoreRegs(std::ostream &out);
-        size_t x64_computeMaxCallArea() const;
-        void x64_emitCallArea(std::ostream &out);
 
         /** @brief Store a register value into a variable (register-allocated or memory)
          * @param out Assembly output stream

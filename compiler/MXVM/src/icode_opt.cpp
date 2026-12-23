@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
+#include <bit>
 #include <cctype>
 #include <regex>
 #include <sstream>
@@ -180,7 +181,13 @@ namespace mxvm {
         };
 
         std::unordered_set<std::string> referenced_labels;
+        std::unordered_set<std::string> table_targets;
         for (const auto &line : lines) {
+            if (line.starts_with("\t.long .")) {
+                auto end = line.find(" - ", 7);
+                if (end != std::string::npos)
+                    table_targets.insert(line.substr(7, end - 7));
+            }
             std::string opcode;
             std::string target;
             if (parse_branch(line, opcode, target))
@@ -194,9 +201,9 @@ namespace mxvm {
             std::string label;
             if (parse_label(lines[i], label)) {
                 unreachable = false;
-                if (label_aliases.find(label) != label_aliases.end() ||
+                if (!table_targets.contains(label) && (label_aliases.find(label) != label_aliases.end() ||
                     (label.size() > 1 && label.front() == '.' &&
-                     referenced_labels.find(label) == referenced_labels.end()))
+                     referenced_labels.find(label) == referenced_labels.end())))
                     continue;
                 simplified.push_back(lines[i]);
                 continue;
@@ -404,188 +411,50 @@ namespace mxvm {
     }
 
     static std::vector<std::string> x64_opt_core_lines(const std::vector<std::string> &lines) {
-        std::regex re_mov_reg(R"(^\s*movq?\s+(%[a-z0-9]+)\s*,\s*(%[a-z0-9]+)\s*(?:[#;].*)?$)", std::regex::icase);
-        std::regex re_mem_to_reg(R"(^\s*movq?\s+([A-Za-z0-9_]+(?:\(%rip\))?)\s*,\s*(%[a-z0-9]+)\s*(?:[#;].*)?$)", std::regex::icase);
-        std::regex re_reg_to_mem(R"(^\s*movq?\s+(%[a-z0-9]+)\s*,\s*([A-Za-z0-9_]+(?:\(%rip\))?)\s*(?:[#;].*)?$)", std::regex::icase);
-        std::regex re_modifies_reg(R"(^\s*(?:add|sub|mul|imul|div|idiv|and|or|xor|shl|shr|sal|sar|not|neg)[a-z]*\s+.*,\s*(%[a-z0-9]+)\s*(?:[#;].*)?$)", std::regex::icase);
-        std::regex re_call_or_jmp(R"(^\s*(?:call|jmp|je|jne|jz|jnz|jg|jge|jl|jle|ja|jae|jb|jbe)[a-z]*\s+)", std::regex::icase);
-
-        std::regex re_xor_eax(R"(^\s*xorq?\s+%eax\s*,\s*%eax\s*(?:[#;].*)?$)", std::regex::icase);
-        std::regex re_call_func(R"(^\s*call\s+([_A-Za-z][_A-ZaZ0-9]*)\s*(?:[#;].*)?$)", std::regex::icase);
-        static const std::unordered_set<std::string> variadic_funcs = {
-            "printf", "fprintf", "sprintf", "snprintf", "scanf", "fscanf", "sscanf",
-            "vprintf", "vfprintf", "vsprintf", "vsnprintf", "vscanf", "vfscanf", "vsscanf"};
-        auto local_is_label = [](const std::string &s) {
-            static const std::regex re(R"(^\s*(?:[A-Za-z_.$][\w.$]*|\d+)\s*:)");
-            return std::regex_search(s, re);
-        };
-        auto has_call_or_ret = [](const std::string &s) {
-            return s.find(" call ") != std::string::npos ||
-                   s.find("\tcall ") != std::string::npos ||
-                   s.find(" ret") != std::string::npos ||
-                   s.find("\tret") != std::string::npos;
-        };
-        auto touches_rsp = [](const std::string &s) {
-            return s.find("%rsp") != std::string::npos || s.find("(%rsp") != std::string::npos;
-        };
-
+        static const std::regex store(R"(^\tmovq (%\w+), ([\w.$]+\(%rip\))$)");
+        static const std::regex multiply(R"(^\timulq \$([1-9][0-9]{0,9}), (%\w+)$)");
+        static const std::regex copy(R"(^\tmovq (%\w+), %rax$)");
+        static const std::regex save(R"(^\tmovq %rax, ([\w.$]+\(%rip\))$)");
         std::vector<std::string> out;
-        out.reserve(lines.size());
-        std::vector<int> frame_bytes;
-
-        std::regex re_sub_rsp(R"(^\s*sub\s+\$([0-9]+)\s*,\s*%rsp\s*(?:[#;].*)?$)", std::regex::icase);
-        std::regex re_add_rsp(R"(^\s*add\s+\$([0-9]+)\s*,\s*%rsp\s*(?:[#;].*)?$)", std::regex::icase);
-
-        struct ValueInfo {
-            std::string location;
-            bool valid = true;
-        };
-        std::unordered_map<std::string, ValueInfo> reg_contents;
-        std::unordered_map<std::string, ValueInfo> mem_contents;
-
-        auto invalidate_tracking = [&]() {
-            reg_contents.clear();
-            mem_contents.clear();
-        };
-
-        auto clobber_reg = [&](const std::string &reg) {
-            reg_contents.erase(reg);
-            for (auto it = mem_contents.begin(); it != mem_contents.end();) {
-                if (it->second.location == reg)
-                    it = mem_contents.erase(it);
-                else
-                    ++it;
-            }
-        };
-
         for (size_t i = 0; i < lines.size(); ++i) {
-            const std::string &line = lines[i];
-
-            if (std::regex_match(line, re_xor_eax) && (i + 1 < lines.size())) {
-                std::smatch m;
-                if (std::regex_match(lines[i + 1], m, re_call_func)) {
-                    std::string func_name = m[1].str();
-                    if (!func_name.empty() && func_name[0] == '_') {
-                        func_name = func_name.substr(1);
+            const auto &line = lines[i];
+            std::smatch m;
+            if (std::regex_match(line, m, multiply)) {
+                size_t next = i + 1;
+                while (next < lines.size() && lines[next].starts_with("\tmov"))
+                    ++next;
+                if (next < lines.size() && (lines[next].starts_with("\tcmp") || lines[next].starts_with("\ttest") ||
+                    lines[next].starts_with("\tcall "))) {
+                    auto factor = std::stoull(m[1].str());
+                    const auto reg = m[2].str();
+                    if (std::has_single_bit(factor)) {
+                        if (factor != 1)
+                            out.push_back("\tshlq $" + std::to_string(std::countr_zero(factor)) + ", " + reg);
+                        continue;
                     }
-                    if (variadic_funcs.find(func_name) == variadic_funcs.end()) {
+                    if (factor == 3 || factor == 5 || factor == 9) {
+                        out.push_back("\tleaq (" + reg + "," + reg + "," + std::to_string(factor - 1) + "), " + reg);
                         continue;
                     }
                 }
             }
-            if (local_is_label(line)) {
-                out.push_back(line);
-                invalidate_tracking();
-                continue;
-            }
-            {
-                std::smatch m;
-                if (std::regex_match(line, m, re_sub_rsp)) {
-                    frame_bytes.push_back(std::stoi(m[1].str()));
-                    out.push_back(line);
+            if (i + 2 < lines.size() && std::regex_match(line, m, copy)) {
+                std::smatch dst;
+                const auto &kill = lines[i + 2];
+                if (std::regex_match(lines[i + 1], dst, save) && kill.starts_with("\tmovq ") &&
+                    kill.ends_with(", %rax") && kill.find("%rax") == kill.size() - 4) {
+                    out.push_back("\tmovq " + m[1].str() + ", " + dst[1].str());
+                    ++i;
                     continue;
                 }
             }
-            if (!frame_bytes.empty()) {
-                out.push_back(line);
-                std::smatch m;
-                if (std::regex_match(line, m, re_add_rsp)) {
-                    int n = std::stoi(m[1].str());
-                    if (!frame_bytes.empty() && frame_bytes.back() == n)
-                        frame_bytes.pop_back();
-                }
-                continue;
-            }
-            if (has_call_or_ret(line) || touches_rsp(line) || std::regex_search(line, re_call_or_jmp)) {
-                out.push_back(line);
-                invalidate_tracking();
-                continue;
-            }
-
-            {
-                std::smatch m;
-                if (std::regex_match(line, m, re_modifies_reg)) {
-                    clobber_reg(m[1].str());
-                    out.push_back(line);
-                    continue;
-                }
-            }
-
-            {
-                std::smatch m;
-                if (std::regex_match(line, m, re_reg_to_mem)) {
-                    const std::string reg = m[1].str();
-                    const std::string mem = m[2].str();
-
-                    const auto previous = mem_contents.find(mem);
-                    if (previous != mem_contents.end() && previous->second.valid &&
-                        previous->second.location == reg) {
-                        continue;
-                    }
-
-                    mem_contents[mem] = {reg, true};
-                    out.push_back(line);
-                    continue;
-                }
-            }
-
-            {
-                std::smatch m;
-                if (std::regex_match(line, m, re_mov_reg)) {
-                    const std::string src = m[1].str();
-                    const std::string dst = m[2].str();
-                    if (src == dst)
-                        continue;
-
-                    const auto src_value = reg_contents.find(src);
-                    const auto dst_value = reg_contents.find(dst);
-                    if (src_value != reg_contents.end() &&
-                        dst_value != reg_contents.end() &&
-                        src_value->second.valid && dst_value->second.valid &&
-                        src_value->second.location == dst_value->second.location) {
-                        continue;
-                    }
-
-                    clobber_reg(dst);
-
-                    auto it_src = reg_contents.find(src);
-                    if (it_src != reg_contents.end())
-                        reg_contents[dst] = it_src->second;
-                    else
-                        reg_contents[dst] = {src, true};
-
-                    out.push_back(line);
-                    continue;
-                }
-            }
-
-            {
-                std::smatch m;
-                if (std::regex_match(line, m, re_mem_to_reg)) {
-                    const std::string mem = m[1].str();
-                    const std::string reg = m[2].str();
-
-                    clobber_reg(reg);
-
-                    auto it = mem_contents.find(mem);
-                    if (it != mem_contents.end() && it->second.valid) {
-                        const std::string &src_reg = it->second.location;
-                        if (src_reg != reg)
-                            out.push_back("\tmovq " + src_reg + ", " + reg);
-                        reg_contents[reg] = {mem, true};
-                        continue;
-                    }
-
-                    out.push_back(line);
-                    reg_contents[reg] = {mem, true};
-                    continue;
-                }
-            }
-
-            invalidate_tracking();
             out.push_back(line);
+            if (i + 1 < lines.size() && std::regex_match(line, m, store)) {
+                const std::string reload = "\tmovq " + m[2].str() + ", " + m[1].str();
+                if (lines[i + 1] == reload)
+                    ++i;
+            }
         }
-
         return out;
     }
 

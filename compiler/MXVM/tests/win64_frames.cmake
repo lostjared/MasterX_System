@@ -1,0 +1,16 @@
+file(MAKE_DIRECTORY "${WORK_DIR}")
+function(run)
+    execute_process(COMMAND ${ARGV} WORKING_DIRECTORY "${WORK_DIR}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT status STREQUAL "0")
+        message(FATAL_ERROR "${ARGV} failed (${status})\n${output}${error}")
+    endif()
+    set(actual "${output}" PARENT_SCOPE)
+endfunction()
+
+run("${MXVMC}" -a translate -t windows -o frames.s "${FIXTURE}")
+run("${CC}" frames.s -o frames.exe)
+run("${WORK_DIR}/frames.exe")
+if(NOT actual STREQUAL "1 120 1 120 2.50")
+    message(FATAL_ERROR "Unexpected Win64 frame test output '${actual}'")
+endif()

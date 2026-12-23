@@ -6,6 +6,7 @@
  * the lowered MXVM IR. Calls use the C ABI, so the existing static module
  * libraries (std, io, string, and sdl) can be linked without a second runtime.
  */
+#include "native_math.hpp"
 #include "mxvm/icode.hpp"
 #include "../modules/mxvk/mxvk_api.h"
 
@@ -63,12 +64,7 @@ const char *c_type(VarType type) {
     }
 }
 
-// These functions use the C library's double-precision signatures.
-const std::unordered_set<std::string> c_math_functions = {
-    "fabs", "sqrt", "pow", "sin", "cos", "tan", "floor", "ceil",
-    "exp", "exp2", "log", "log10", "log2", "fmod", "atan2", "asin",
-    "acos", "atan", "sinh", "cosh", "tanh", "hypot", "round", "trunc"
-};
+using mxvm::native::c_math_functions;
 
 struct NativeSignature {
     const char *module;

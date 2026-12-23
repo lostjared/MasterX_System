@@ -1373,6 +1373,45 @@ namespace pascal {
 
         if (node.operator_ == BinaryOpNode::PLUS && (isStrLike(lt) || isStrLike(rt))) {
             usedModules.insert("string");
+            std::vector<ASTNode *> parts;
+            auto collect = [&](auto &&self, ASTNode *expr) -> bool {
+                if (auto *sum = dynamic_cast<BinaryOpNode *>(expr)) {
+                    return sum->operator_ == BinaryOpNode::PLUS &&
+                           self(self, sum->left.get()) && self(self, sum->right.get());
+                }
+                auto *var = dynamic_cast<VariableNode *>(expr);
+                if (!dynamic_cast<StringNode *>(expr) &&
+                    !(var && varSlot.contains(findMangledName(var->name)) &&
+                      withFieldScopes.empty() && isStrLike(getExpressionType(var))))
+                    return false;
+                parts.push_back(expr);
+                return true;
+            };
+            if (collect(collect, &node) && parts.size() > 2) {
+                std::vector<std::pair<std::string, std::string>> strings;
+                std::string total = allocReg();
+                emit2("mov", total, "1");
+                for (auto *part : parts) {
+                    std::string value = eval(part);
+                    std::string length = allocReg();
+                    emit_invoke("strlen", {value});
+                    emit("return " + length);
+                    emit2("add", total, length);
+                    strings.emplace_back(value, length);
+                }
+                std::string result = allocTempPtr();
+                emit3("alloc", result, "1", total);
+                freeReg(total);
+                for (size_t n = 0; n < strings.size(); ++n) {
+                    const auto &[value, length] = strings[n];
+                    emit_invoke(n == 0 ? "strncpy" : "strncat", {result, value, length});
+                    freeReg(length);
+                    if (isReg(value) && !isParmReg(value))
+                        freeReg(value);
+                }
+                pushValue(result);
+                return;
+            }
             std::string left = eval(node.left.get());
             std::string right = eval(node.right.get());
             std::string len1 = allocReg(), len2 = allocReg(), totalLen = allocReg();
@@ -1393,10 +1432,27 @@ namespace pascal {
             freeReg(len1);
             freeReg(len2);
             freeReg(totalLen);
-            if (isReg(left) && !isParmReg(left))
-                freeReg(left);
-            if (isReg(right) && !isParmReg(right))
-                freeReg(right);
+            auto release_part = [&](ASTNode *expr, const std::string &value) {
+                if (!isReg(value) || isParmReg(value))
+                    return;
+                auto *sum = dynamic_cast<BinaryOpNode *>(expr);
+                auto *call = dynamic_cast<FuncCallNode *>(expr);
+                bool owned = sum && sum->operator_ == BinaryOpNode::PLUS &&
+                    (isStrLike(getExpressionType(sum->left.get())) || isStrLike(getExpressionType(sum->right.get())));
+                if (call) {
+                    auto handler = builtinRegistry.findHandler(lc(call->name));
+                    owned = dynamic_cast<StringFunctionHandler *>(handler) &&
+                            handler->getReturnType(call->name) == VarType::PTR;
+                }
+                if (owned && isTempPtr(value)) {
+                    freeTempPtr(value);
+                    allocatedPtrs.erase(value);
+                } else {
+                    freeReg(value);
+                }
+            };
+            release_part(node.left.get(), left);
+            release_part(node.right.get(), right);
             return;
         }
         try {

@@ -1,0 +1,99 @@
+program WinFrames {
+    section data {
+        int rax = 0
+        int input = 0
+        int local = 0
+        int depth = 0
+        int saved = 0
+        int code = 0
+        int arg_a = 0
+        float arg_b = 0.0
+        int arg_c = 0
+        int arg_d = 0
+        float arg_e = 0.0
+        int arg_f = 0
+        int index = 0
+        int value = 0
+        ptr array = null
+        string fmt = "%lld %lld %lld %lld %.2f"
+        float real = 2.5
+    }
+    section code {
+    start:
+        mov input, 5
+        call factorial
+        cmp rax, 120
+        jne failure
+        push rax
+        print fmt, input, rax, input, rax, real
+        pop saved
+        cmp saved, 120
+        jne failure
+        call six_args
+        cmp rax, 248
+        jne failure
+        mov input, -19
+        div value, input, 4
+        cmp value, -4
+        jne failure
+        mod value, input, 8
+        cmp value, -3
+        jne failure
+        mov depth, 1
+        push 23
+        push 47
+        stack_sub depth
+        call dynamic_call
+        pop value
+        cmp value, 23
+        jne failure
+        alloc array, 8, 3
+        mov index, 2
+        cmp index, 0
+        jl bounds_error
+        cmp index, 2
+        jle in_range
+    bounds_error:
+        exit 1
+    in_range:
+        store value, array, index, 8
+        load code, array, index, 8
+        free array
+        cmp code, 23
+        jne failure
+        done
+    failure:
+        exit 2
+    function factorial:
+        mov local, input
+        cmp local, 1
+        jle base_case
+        sub input, 1
+        push local
+        call factorial
+        pop local
+        mul rax, local
+        ret
+    base_case:
+        mov rax, 1
+        ret
+    function six_args:
+        mov arg_a, input
+        mov arg_b, real
+        mov arg_c, saved
+        mov arg_d, input
+        mov arg_e, real
+        mov arg_f, saved
+        add arg_b, arg_e
+        mov rax, arg_b
+        add rax, arg_a
+        add rax, arg_c
+        add rax, arg_d
+        add rax, arg_f
+        add rax, 1
+        ret
+    function dynamic_call:
+        mov rax, 0
+        ret
+    }
+}
