@@ -6,6 +6,7 @@
 #define __PAC_WINDOW_H__
 
 #include "mx_window.hpp"
+#include <memory>
 #include <vector>
 
 namespace mx {
@@ -37,10 +38,6 @@ public:
   void nextLevel();
   /** @brief Resets and initializes all state for a new game. */
   void initializeGame();
-  /** @brief Advances this object to its next state. */
-  void update();
-  /** @brief Renders grid. */
-  void drawGrid(mxApp &app);
   /** @brief Moves player for this component. */
   bool movePlayer(int dx, int dy);
   /** @brief Reports whether all pellets have been collected. */
@@ -52,11 +49,16 @@ private:
   /** @brief Creates window. */
   static void createWindow(mxApp &app, DimensionContainer &workspace);
   TickCount last = SDL_GetTicks();
-  mxApp::FontPtr game_over_font;
-  mxApp::FontPtr game_score_font;
-  SDL_Texture *game_over_tex = nullptr;
+  using GameFont = std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)>;
+  GameFont title_font;
+  GameFont score_font;
+  GameFont label_font;
+  using RenderTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+  RenderTexture draw_tex{nullptr, SDL_DestroyTexture};
+  RenderTexture board_tex{nullptr, SDL_DestroyTexture};
   bool game_over = false;
   int playerX = 0, playerY = 0;
+  int previousPlayerX = 0, previousPlayerY = 0;
   std::vector<std::vector<int>> grid;
   std::vector<std::vector<int>> pellet_grid;
   /** @brief Represents the ghost component. */
@@ -66,39 +68,32 @@ private:
     Direction direction = Direction::DIR_LEFT;
     int speed = 0;
     SDL_Color color = {0};
+    int previousX = x;
+    int previousY = y;
   };
   std::vector<Ghost> ghosts;
-  SDL_Texture *draw_tex;
   Direction direction = Direction::DIR_RIGHT;
   Direction nextDirection = Direction::DIR_RIGHT;
   Uint32 time_remaining = 0;
   Uint32 score = 0;
   Uint32 lives = 3;
   Uint32 level = 1;
-  int cellWidth = 30;
-  int cellHeight = 20;
-  int offset_x = 16;
-  int offset_y = 25;
+  void resetPlayer();
+  void drawBoard(mxApp &app) const;
+  void drawGrid(SDL_Renderer *renderer, TickCount now) const;
+  void drawHud(mxApp &app) const;
+  void drawGameOver(mxApp &app) const;
 
   /** @brief Advances moving game objects for one update step. */
   void movementLogic();
-  /** @brief Renders character. */
-  void drawCharacter(SDL_Renderer *renderer, int x, int y, int radius);
-  /** @brief Renders circle. */
-  void drawCircle(SDL_Renderer *renderer, int centerX, int centerY, int radius);
-  /** @brief Renders ghost. */
-  void drawGhost(SDL_Renderer *renderer, int x, int y, int width, int height,
-                 SDL_Color color);
   /** @brief Creates the starting ghosts for a new game. */
   void initGhosts();
   /** @brief Clears ghosts. */
   void clearGhosts();
-  /** @brief Renders ghosts. */
-  void drawGhosts(mxApp &app);
   /** @brief Moves ghosts for this component. */
   void moveGhosts();
-  /** @brief Checks colide. */
-  void checkColide();
+  /** @brief Resolves collisions between the player and ghosts. */
+  void checkCollision();
 };
 
 } // namespace mx
