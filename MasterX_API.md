@@ -698,6 +698,17 @@ Both editors provide **Edit > Undo** (Ctrl+Z), **Redo** (Ctrl+Y),
 **Find** (Ctrl+F), **Find Next** (Ctrl+G),
 **Replace** (Ctrl+H), and **Replace All**.
 
+### MXVK calls in MXVM Pascal
+
+The [Space Rox example](compiler/MXVM/src/frontend/pas/Asteroids/README.md)
+uses the MXVM `mxvk` module for its game loop and sprite rendering.
+
+| Call | Behavior |
+| --- | --- |
+| `mxvk_delay(milliseconds)` | Waits for the given number of milliseconds. |
+| `mxvk_gamepad_axis(axis)` | Returns the signed SDL axis value for the open gamepad, or zero when unavailable. |
+| `mxvk_text_height(text)` | Returns the text height in pixels using the current font. |
+
 ### Circuit Stack and MXVK texture layers
 
 Open **Circuit Stack** from the Dashboard or Launch menu. Use A/D to orbit

@@ -8,6 +8,7 @@ module mxvk {
     extern mxvk_height
     extern mxvk_font
     extern mxvk_text_width
+    extern mxvk_text_height
     extern mxvk_model_load_ex
     extern mxvk_model_params
     extern mxvk_model_draw
@@ -20,12 +21,14 @@ module mxvk {
     extern mxvk_mouse_wheel_y
     extern mxvk_mouse_button_down
     extern mxvk_ticks
+    extern mxvk_delay
     extern mxvk_key
     extern mxvk_key_down
     extern mxvk_mouse_button
     extern mxvk_gamepads
     extern mxvk_gamepad_open
     extern mxvk_gamepad_button
+    extern mxvk_gamepad_axis
     extern mxvk_gamepad_close
     extern mxvk_sprite_load
     extern mxvk_sprite_destroy

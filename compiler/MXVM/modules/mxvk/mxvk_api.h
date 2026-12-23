@@ -115,6 +115,7 @@
  X(mxvk_height) \
  X(mxvk_font) \
  X(mxvk_text_width) \
+ X(mxvk_text_height) \
  X(mxvk_model_load_ex) \
  X(mxvk_model_params) \
  X(mxvk_model_draw) \
@@ -127,12 +128,14 @@
  X(mxvk_mouse_wheel_y) \
  X(mxvk_mouse_button_down) \
  X(mxvk_ticks) \
+ X(mxvk_delay) \
  X(mxvk_key) \
  X(mxvk_key_down) \
  X(mxvk_mouse_button) \
  X(mxvk_gamepads) \
  X(mxvk_gamepad_open) \
  X(mxvk_gamepad_button) \
+ X(mxvk_gamepad_axis) \
  X(mxvk_gamepad_close) \
  X(mxvk_sprite_load) \
  X(mxvk_sprite_destroy) \
