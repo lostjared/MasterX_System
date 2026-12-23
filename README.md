@@ -318,7 +318,10 @@ use this mode. The interpreter lives in the desktop's `modules` directory
 alongside its native libraries. On macOS this is
 `MasterX.app/Contents/Resources/modules`.
 
-The Launch menu uses the same entries and icons as the Dashboard. Set
+The Launch menu uses the same entries and icons as the Dashboard. The built-in
+MasterPiece, Asteroids, Tetris, PacAttack, and Pong are under Games.
+Dashboard, Welcome, and About are under Programs, and Terminal has its own
+shortcut. For scripted launchers, set
 `category=programs`, `category=editors`, or `category=games` in a launcher
 section in `assets/mx.cfg` to choose its submenu. Entries without a category
 appear under Programs.

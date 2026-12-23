@@ -290,9 +290,6 @@ Dimension::Dimension(mxApp &app)
     mx::system_err.flush();
     exit(EXIT_FAILURE);
   }
-#ifdef MASTERX_DESKTOP_LAUNCHERS
-  loadLaunchMenu(app);
-#endif
   std::mt19937 shaderRandom(std::random_device{}());
   const auto assets = utf8Path(getPath("."));
   dimensions.push_back(std::make_unique<DimensionContainer>(app));
@@ -540,7 +537,7 @@ Dimension::Dimension(mxApp &app)
   }
 
   SDL_Texture *rtex = loadTexture(app, "images/mp_dat/mp_wall.png");
-  piece_cont->init(system_bar, "MastePiece", rtex);
+  piece_cont->init(system_bar, "MasterPiece", rtex);
   piece_cont->setActive(false);
   piece_cont->setVisible(false);
   piece_cont->setIcon(loadTexture(app, "images/mp_dat/block_red.png"));
@@ -578,6 +575,21 @@ Dimension::Dimension(mxApp &app)
   PacWindow::main(app, this);
   PongWindow::main(app, this);
 
+  // Register the built-in workspaces before scripts can create their own.
+  for (int index = 0; index < static_cast<int>(dimensions.size()); ++index) {
+    auto *workspace = static_cast<DimensionContainer *>(dimensions[index].get());
+    if (workspace == term || !workspace->hasDashboardIcon())
+      continue;
+    const bool program = workspace == dash || workspace == welcome || workspace == about;
+    const auto &label = workspace == tetris ? "Tetris (built-in)" : workspace->name;
+    system_bar->addLaunchItem(program ? "programs" : "games", label,
+        workspace->icon ? workspace->icon : app.icon,
+        [bar = system_bar, index](mxApp &) { bar->loadDimension(index); });
+  }
+#ifdef MASTERX_DESKTOP_LAUNCHERS
+  loadLaunchMenu(app);
+#endif
+
   // Built-in workspaces use their display names as configuration sections.
   for (auto &screen : dimensions) {
     auto *workspace = dynamic_cast<DimensionContainer *>(screen.get());
@@ -588,8 +600,6 @@ Dimension::Dimension(mxApp &app)
       section = "desktop";
     else if (workspace == term)
       section = "terminal";
-    else if (section == "MastePiece")
-      section = "MasterPiece";
     const bool randomByDefault = workspace == welcome || workspace == about || workspace == term;
     const auto background = app.config.valueOr(section, "wallpaper", randomByDefault ? "default" : "");
     if (background == "default")

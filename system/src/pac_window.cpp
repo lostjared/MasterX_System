@@ -1,5 +1,6 @@
 #include "pac_window.hpp"
 #include "dimension.hpp"
+#include "loadpng.hpp"
 #include "messagebox.hpp"
 
 #include <algorithm>
@@ -114,9 +115,17 @@ PacWindow::PacWindow(mxApp &app)
     : Window(app),
       title_font(mx::openFont(getPath("fonts/Nunito-ExtraBold.ttf").c_str(), 30), TTF_CloseFont),
       score_font(mx::openFont(getPath("fonts/jetbrainsmono.ttf").c_str(), 26), TTF_CloseFont),
-      label_font(mx::openFont(getPath("fonts/jetbrainsmono.ttf").c_str(), 14), TTF_CloseFont) {
-  if (!title_font || !score_font || !label_font)
+      label_font(mx::openFont(getPath("fonts/jetbrainsmono.ttf").c_str(), 14), TTF_CloseFont),
+      game_over_font(mx::openFont(getPath("fonts/Nunito-ExtraBold.ttf").c_str(), 44), TTF_CloseFont) {
+  if (!title_font || !score_font || !label_font || !game_over_font)
     mx::system_err << "MasterX System: Could not load PacAttack fonts.\n";
+  const auto gameOverPath = getPath("images/pacgameover.png");
+  const std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> artwork(
+      LoadPNG(gameOverPath.c_str()), SDL_FreeSurface);
+  if (artwork)
+    game_over_tex.reset(SDL_CreateTextureFromSurface(app.ren, artwork.get()));
+  if (!game_over_tex)
+    mx::system_err << "MasterX System: Could not load PacAttack artwork: " << gameOverPath << '\n';
   draw_tex.reset(SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_RGBA8888,
                                   SDL_TEXTUREACCESS_TARGET, canvasWidth, canvasHeight));
   if (!draw_tex) {
@@ -302,14 +311,16 @@ void PacWindow::draw(mxApp &app) {
 
   auto *target = SDL_GetRenderTarget(app.ren);
   SDL_SetRenderTarget(app.ren, draw_tex.get());
-  if (board_tex)
-    SDL_RenderCopy(app.ren, board_tex.get(), nullptr, nullptr);
-  else
-    drawBoard(app);
-  drawGrid(app.ren, now);
-  drawHud(app);
-  if (game_over)
+  if (game_over) {
     drawGameOver(app);
+  } else {
+    if (board_tex)
+      SDL_RenderCopy(app.ren, board_tex.get(), nullptr, nullptr);
+    else
+      drawBoard(app);
+    drawGrid(app.ren, now);
+    drawHud(app);
+  }
   SDL_SetRenderTarget(app.ren, target);
 
   SDL_Rect client;
@@ -439,22 +450,29 @@ void PacWindow::drawHud(mxApp &app) const {
 }
 
 void PacWindow::drawGameOver(mxApp &app) const {
-  const int centerX = boardX + static_cast<int>(grid.front().size()) * tileSize / 2;
-  const int centerY = boardY + static_cast<int>(grid.size()) * tileSize / 2;
-  const SDL_Rect card{centerX - 147, centerY - 65, 294, 130};
-  fill(app.ren, card.x + 4, card.y + 4, card.w, card.h, cabinet);
-  fill(app.ren, card.x, card.y, card.w, card.h, panel);
-  frame(app.ren, card, border);
-  fill(app.ren, card.x + 1, card.y + 1, card.w - 2, 3, gold);
-  const auto printCentered = [&](TTF_Font *font, int y, const char *text, SDL_Color color) {
-    if (font) {
-      int width = 0;
-      mx::textSize(font, text, &width, nullptr);
-      app.font_printText(font, centerX - width / 2, y, text, color);
-    }
-  };
-  printCentered(title_font.get(), card.y + 27, "Game Over", ink);
-  printCentered(label_font.get(), card.y + 80, "Press Enter to restart", muted);
+  fill(app.ren, 0, 0, canvasWidth, canvasHeight, cabinet);
+  if (game_over_tex)
+    SDL_RenderCopy(app.ren, game_over_tex.get(), nullptr, nullptr);
+
+  if (auto *font = game_over_font ? game_over_font.get() : title_font.get()) {
+    constexpr auto title = "Game Over you Lose";
+    int width = 0, height = 0;
+    mx::textSize(font, title, &width, &height);
+    const int x = (canvasWidth - width) / 2;
+    const int y = (canvasHeight - height) / 2;
+    app.font_printText_Solid(font, x, y, title, {255, 255, 255, 255});
+    app.font_printText_Solid(font, x + 3, y + 3, title, {175, 0, 175, 255});
+  }
+
+  if (label_font) {
+    constexpr auto prompt = "Press Enter to restart";
+    int width = 0, height = 0;
+    mx::textSize(label_font.get(), prompt, &width, &height);
+    const int x = (canvasWidth - width) / 2;
+    const int y = canvasHeight / 2 + 42;
+    fill(app.ren, x - 9, y - 4, width + 18, height + 8, cabinet);
+    app.font_printText(label_font.get(), x, y, prompt, ink);
+  }
 }
 
 void PacWindow::checkCollision() {

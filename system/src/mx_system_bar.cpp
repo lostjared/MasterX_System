@@ -80,15 +80,6 @@ SystemBar::SystemBar(mxApp &app)
     item.borrowedIcon = app.icon;
     launchMenu.addItem(0, -1, item);
   }
-  const auto addShortcut = [&](const char *category, const char *label, int dimension) {
-    addLaunchItem(category, label, app.icon, [this, dimension](mxApp &) { loadDimension(dimension); });
-  };
-  addShortcut("programs", "Welcome", 1);
-  addShortcut("programs", "Dashboard", 0);
-  addShortcut("programs", "About", 2);
-  addShortcut("games", "MasterPiece", 4);
-  addShortcut("games", "Asteroids", 5);
-  addShortcut("games", "Tetris (built-in)", 6);
   const auto terminalIcon = launchMenu.addIcon(loadTexture(app, "images/terminal-modern.png"));
   launchMenu.addItem(0, terminalIcon, create_menu_item("Terminal", [this](mxApp &, Window *, SDL_Event &) {
     loadDimension(3);

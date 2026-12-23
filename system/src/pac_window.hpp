@@ -53,9 +53,11 @@ private:
   GameFont title_font;
   GameFont score_font;
   GameFont label_font;
+  GameFont game_over_font;
   using RenderTexture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
   RenderTexture draw_tex{nullptr, SDL_DestroyTexture};
   RenderTexture board_tex{nullptr, SDL_DestroyTexture};
+  RenderTexture game_over_tex{nullptr, SDL_DestroyTexture};
   bool game_over = false;
   int playerX = 0, playerY = 0;
   int previousPlayerX = 0, previousPlayerY = 0;
