@@ -29,9 +29,15 @@ requires C++23, libffi, and PCRE2. On Arch, install the desktop dependencies
 listed above along with `ninja`, `libffi`, and `pcre2`.
 
 With MXLex and MXParser checked out beside MasterX_System, run
-`./build-linux.sh` to build the SDL3 desktop and its ls-C SDK. Add
-`--install` to install MasterX under `~/.local`, or set
+`./build-linux.sh` to build the SDL3 desktop, its ls-C SDK, and MXVM.
+The script installs MasterX under `~/.local` by default. Set
 `MASTERX_INSTALL_PREFIX` to select a different install directory.
+
+With MXVK also checked out beside MasterX_System, the helper builds Vulkan
+support and installs the SpaceRox (Pascal Asteroids), Mutatris, Darkside, and
+Circuit Stack Dashboard games with their data. Use `--with-mxvk` to require
+this support or `--without-mxvk` to skip it. The MXVK build requires Vulkan
+development files and `glslc`, and the games require a Vulkan-capable driver.
 
 Build MXLex and MXParser into the same Linux SDK prefix. Run these commands
 from the MasterX_System repository root with both repositories checked out
@@ -56,10 +62,9 @@ cmake --build build/linux &&
 ./build/linux/MasterX --terminal
 ```
 
-To include the MXVK module, build MXParser with `-DWITH_MXVK_DEMO=ON`
-and a sibling MXVK checkout. That module requires Vulkan development files
-and `glslc` to build, plus a Vulkan-capable driver at runtime. The MasterX
-build picks up `cstd`, `graphics`, and `mxvk` from the SDK when present.
+For a manual build, build MXParser with `-DWITH_MXVK_DEMO=ON` and a sibling
+MXVK checkout to include the MXVK module. The MasterX build picks up
+`cstd`, `graphics`, and `mxvk` from the SDK when present.
 Run `cmake --install build/linux` to install the desktop in `~/.local`, then
 launch it with `~/.local/bin/MasterX --terminal`. The installed
 ls-C examples live under `share/applications/MasterX/examples` in the

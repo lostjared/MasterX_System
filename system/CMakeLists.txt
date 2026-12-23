@@ -46,11 +46,11 @@ if(NOT MASTERX_MUTATRIS_BYTECODE)
   if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
      EXISTS "${MASTERX_MUTATRIS_RESOURCE_DIR}/MutatrisAssets.pas" AND
      EXISTS "${MASTERX_MUTATRIS_RESOURCE_DIR}/mutatris.pas")
+    file(MAKE_DIRECTORY "${MASTERX_MUTATRIS_BUILD_DIR}")
     set(MASTERX_MUTATRIS_BYTECODE
       "${MASTERX_MUTATRIS_BUILD_DIR}/Mutatris.mx")
     add_custom_command(
       OUTPUT "${MASTERX_MUTATRIS_BYTECODE}"
-      COMMAND ${CMAKE_COMMAND} -E make_directory "${MASTERX_MUTATRIS_BUILD_DIR}"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${MASTERX_MUTATRIS_RESOURCE_DIR}/MutatrisAssets.pas"
         "${MASTERX_MUTATRIS_BUILD_DIR}/MutatrisAssets.pas"
@@ -61,6 +61,8 @@ if(NOT MASTERX_MUTATRIS_BYTECODE)
       COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Mutatris.mxvm
         --action translate --target bytecode -o Mutatris.mx
       DEPENDS
+        "${MASTERX_MXX_EXECUTABLE}"
+        "${MASTERX_MXVMC_EXECUTABLE}"
         "${MASTERX_MUTATRIS_RESOURCE_DIR}/MutatrisAssets.pas"
         "${MASTERX_MUTATRIS_RESOURCE_DIR}/mutatris.pas"
       WORKING_DIRECTORY "${MASTERX_MUTATRIS_BUILD_DIR}"
@@ -284,6 +286,14 @@ else()
   install(DIRECTORY system_shaders DESTINATION "${masterx_data_dir}/assets"
     FILES_MATCHING PATTERN "*.glsl" PATTERN "*.frag")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(MASTERX_ASTEROIDS_ASSET_DIR "" CACHE PATH
+      "Directory containing the built Asteroids.mx and its data")
+    if(MASTERX_ASTEROIDS_ASSET_DIR)
+      install(FILES "${MASTERX_ASTEROIDS_ASSET_DIR}/Asteroids.mx"
+        DESTINATION "${masterx_data_dir}/examples/pascal/Asteroids")
+      install(DIRECTORY "${MASTERX_ASTEROIDS_ASSET_DIR}/data/"
+        DESTINATION "${masterx_data_dir}/examples/pascal/Asteroids/data")
+    endif()
     install(FILES MasterX_System.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
     install(FILES assets/images/xicon.png
       DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"
@@ -391,8 +401,15 @@ else()
             PATTERN "*.vert" PATTERN "*.frag" PATTERN "CMakeLists.txt" EXCLUDE
             PATTERN "module.ls-h" EXCLUDE)
         endif()
-        install(DIRECTORY "${mxparser_prefix}/bin/darkside"
-          DESTINATION "${masterx_data_dir}/examples/mxvk" OPTIONAL)
+        set(MASTERX_DARKSIDE_ASSET_DIR "" CACHE PATH
+          "Directory containing the built Darkside data")
+        if(MASTERX_DARKSIDE_ASSET_DIR)
+          install(DIRECTORY "${MASTERX_DARKSIDE_ASSET_DIR}/data/"
+            DESTINATION "${masterx_data_dir}/examples/mxvk/darkside/data")
+        else()
+          install(DIRECTORY "${mxparser_prefix}/bin/darkside"
+            DESTINATION "${masterx_data_dir}/examples/mxvk" OPTIONAL)
+        endif()
         install(DIRECTORY "${mxparser_import_dir}/examples/mxvk/circuit-stack"
           DESTINATION "${masterx_data_dir}/examples/mxvk" OPTIONAL)
         install(DIRECTORY examples/masterx DESTINATION "${masterx_data_dir}/examples"

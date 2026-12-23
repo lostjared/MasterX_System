@@ -805,14 +805,33 @@ void LsCDesktop::launch(const std::filesystem::path &program,
         if (program.extension() == ".mx") {
           const auto bytecode = program.filename().u8string();
           const std::string bytecodeName(bytecode.begin(), bytecode.end());
-          const auto command = "mxvmc --run \"" + bytecodeName + "\"";
           auto commandDirectory = workingDirectory;
 #ifdef _WIN32
+          const auto command = "mxvmc --run \"" + bytecodeName + "\"";
           const int status = runWindowsShell(command, commandDirectory,
                                              run->interrupted, [](std::string_view text) {
                                                logProcessOutput(text);
                                              });
 #else
+          const auto quote = [](std::string_view argument) {
+            std::string quoted = "'";
+            for (char ch : argument) {
+              if (ch == '\'')
+                quoted += "'\\''";
+              else
+                quoted += ch;
+            }
+            return quoted + "'";
+          };
+          std::string runner = "mxvmc";
+#ifdef __linux__
+          const auto base = utf8Path(executableDirectory());
+          const auto installedRunner = base / runner;
+          std::error_code error;
+          if (!base.empty() && std::filesystem::is_regular_file(installedRunner, error))
+            runner = quote(installedRunner.string());
+#endif
+          const auto command = runner + " --run " + quote("./" + bytecodeName);
           const int status = runLinuxShell(command, commandDirectory,
                                            run->interrupted, [](std::string_view text) {
                                              logProcessOutput(text);

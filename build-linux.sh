@@ -86,6 +86,11 @@ cmake -S "$mxparser_source" -B "$build_root/linux-mxparser" -G Ninja \
   -DWITH_CUDA=OFF \
   -DWITH_MXVK_DEMO="$with_mxvk" -DMXVK_SOURCE_DIR="$mxvk_source"
 cmake --build "$build_root/linux-mxparser" --parallel "$jobs"
+darkside_asset_dir=""
+if [[ "$with_mxvk" == ON ]]; then
+  cmake --build "$build_root/linux-mxparser" --parallel "$jobs" --target ls-mxvk-darkside-assets
+  darkside_asset_dir="$build_root/linux-mxparser/darkside"
+fi
 cmake --install "$build_root/linux-mxparser"
 
 mutatris_asset_dir=""
@@ -103,7 +108,7 @@ if [[ "$with_mxvk" == ON ]]; then
   asteroids_asset_dir="$asteroids_build"
 fi
 
-cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
+MXVK_ROOT="$sdk_prefix" cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DCMAKE_INSTALL_LIBDIR=lib -DWITH_SDL=ON -DBUILD_TESTING=OFF \
   -DWITH_MXVK="$with_mxvk" -DWITH_MUTATRIS="$with_mxvk" \
@@ -118,6 +123,11 @@ cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON \
   -DMASTERX_MXPARSER_ROOT="$sdk_prefix" \
   -DMASTERX_LSC_EXECUTABLE="$sdk_prefix/bin/ls-c" \
+  -DMASTERX_MXX_EXECUTABLE="$install_prefix/bin/mxx" \
+  -DMASTERX_MXVMC_EXECUTABLE="$install_prefix/bin/mxvmc" \
+  -DMASTERX_MUTATRIS_RESOURCE_DIR="$mutatris_asset_dir" \
+  -DMASTERX_ASTEROIDS_ASSET_DIR="$asteroids_asset_dir" \
+  -DMASTERX_DARKSIDE_ASSET_DIR="$darkside_asset_dir" \
   -DMASTERX_LSC_EXAMPLES_DIR="$mxparser_source/examples"
 cmake --build "$masterx_build" --parallel "$jobs"
 
