@@ -5,9 +5,10 @@
 namespace mx {
 
 PacWindow::PacWindow(mxApp &app)
-    : Window(app), playerX(5), playerY(5),
+    : Window(app),
       game_over_font(app.loadFont("fonts/Nunito-ExtraBold.ttf", 44), {&app}),
-      game_score_font(app.loadFont("fonts/Nunito-ExtraBold.ttf", 24), {&app}) {
+      game_score_font(app.loadFont("fonts/Nunito-ExtraBold.ttf", 24), {&app}),
+      playerX(5), playerY(5) {
   draw_tex = SDL_CreateTexture(app.ren, SDL_PIXELFORMAT_RGBA8888,
                                SDL_TEXTUREACCESS_TARGET, 875, 640);
   if (!draw_tex) {
