@@ -16,8 +16,11 @@ program Arm64Abi {
         cmp result, -42
         jne fail
         invoke fprintf, stdout, stream_fmt, result, 23, 45
-        invoke snprintf, buf, 32, fmt, 987
+        mov rbx, 987
+        invoke snprintf, buf, 32, fmt, rbx
         return result
+        cmp rbx, 987
+        jne fail
         cmp result, 4
         jne fail
         print buf
@@ -38,6 +41,12 @@ program Arm64Abi {
         jne fail
         cmp rax, 108
         jne fail
+        mov rbx, 67
+        push rbx
+        call nested
+        pop rbx
+        cmp rbx, 67
+        jne fail
         done
     fail:
         exit 1
@@ -45,6 +54,9 @@ program Arm64Abi {
         mov rax, rcx
         add rax, 90
         mov rbx, 10
+        ret
+    function nested:
+        call change
         ret
     }
 }
