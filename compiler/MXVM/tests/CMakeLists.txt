@@ -10,6 +10,20 @@ set_tests_properties(mxvm_icode_opt_tests PROPERTIES
     ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
 )
 
+# Compile every checked-in Pascal example with the mxx built by this tree.
+# Keep this as one test so CTest reports all failures from a single run.
+add_test(NAME mxx_pascal_examples
+    COMMAND ${CMAKE_COMMAND}
+        "-DMXX=$<TARGET_FILE:mxx>"
+        "-DPASCAL_EXAMPLES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../src/frontend/pas"
+        "-DMXVK_EXAMPLES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mxvk"
+        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/mxx_pascal_examples"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/mxx_pascal_examples.cmake"
+)
+set_tests_properties(mxx_pascal_examples PROPERTIES
+    ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
+)
+
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     add_test(NAME mxvm_arm64_native_abi
         COMMAND ${CMAKE_COMMAND}

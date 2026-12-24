@@ -146,6 +146,7 @@ static std::optional<std::filesystem::path> find_module_archive(const Args &args
 
 // Prefer the runtime beside the selected MXVM libraries. A build tree also
 // keeps the SDK in a sibling directory of the MXVM install prefix.
+#ifdef __APPLE__
 static std::optional<std::filesystem::path> find_macos_mxvk_runtime_dir(const Args &args) {
     std::error_code error;
     const auto libraries = std::filesystem::weakly_canonical(args.module_path, error);
@@ -174,6 +175,7 @@ static std::string shell_quote_path(const std::filesystem::path &path) {
     }
     return quoted + "'";
 }
+#endif
 
 static void append_module_link_flags(std::ostringstream &command, const Args &args,
                                      const std::set<std::string> &modules, bool msvc,
