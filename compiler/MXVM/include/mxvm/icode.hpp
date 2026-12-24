@@ -584,13 +584,14 @@ namespace mxvm {
          * @param name Callee function name
          * @param args Argument operand list
          */
-        void x64_generateFunctionCall(std::ostream &out, const std::string &name, std::vector<Operand> &args);
+        void x64_generateFunctionCall(std::ostream &out, const std::string &name, std::vector<Operand> &args,
+                                      bool extend_result = true);
 
         /** @brief Generate a Win64 dynamic invoke call
          * @param out Assembly output stream
          * @param op Operand list
          */
-        void x64_generateInvokeCall(std::ostream &out, std::vector<Operand> &op);
+        void x64_generateInvokeCall(std::ostream &out, std::vector<Operand> &op, bool extend_result = true);
 
         /** @brief Top-level Win64 code generation entry point
          * @param platform Target platform
@@ -611,8 +612,10 @@ namespace mxvm {
         void x64_gen_ret(std::ostream &out, const Instruction &i);
         void x64_gen_return(std::ostream &out, const Instruction &i);
         void x64_gen_neg(std::ostream &out, const Instruction &i);
-        void x64_gen_invoke(std::ostream &out, const Instruction &i);
-        void x64_gen_call(std::ostream &out, const Instruction &i);
+        void x64_gen_invoke(std::ostream &out, const Instruction &i, bool extend_result = true);
+        void x64_gen_call(std::ostream &out, const Instruction &i,
+                          const std::unordered_set<std::string> &restored = {},
+                          bool load_rax = true, bool store_rax = true);
         void x64_gen_alloc(std::ostream &out, const Instruction &i);
         /** @brief Generate Win64 x86-64 assembly for the REALLOC instruction (dynamic array resize) */
         void x64_gen_realloc(std::ostream &out, const Instruction &i);
@@ -654,6 +657,7 @@ namespace mxvm {
         std::vector<std::string> x64_reg_save_order;
         std::unordered_set<std::string> x64_uncached;
         std::unordered_map<std::string, std::unordered_set<std::string>> x64_call_access;
+        std::unordered_map<std::string, std::unordered_set<std::string>> x64_unused_call_inputs;
         std::unordered_map<std::string, std::vector<Operand>> x64_parameters;
         std::unordered_map<std::string, size_t> x64_branch_uses;
         std::unordered_map<std::string, size_t> x64_var_owner;
@@ -662,13 +666,16 @@ namespace mxvm {
         bool x64_bounds_trap = false;
         bool x64_isolated_foreign_calls = false;
         std::unordered_set<std::string> x64_foreign_units;
+        std::unordered_set<std::string> x64_fresh_rax;
+        void x64_analyzeRax();
         bool x64_privateValue(const Operand &op);
         bool x64_isolatedCall(const Instruction &i);
         bool x64_restoredByCallers(const std::string &value, size_t entry);
         std::unordered_set<size_t> x64_redundantSaves(size_t first, size_t end,
-            const std::vector<std::vector<std::string>> &targets);
+            const std::vector<std::vector<std::string>> &targets, bool drop_dead = false);
         bool x64_deadAfter(const std::string &value, size_t next, size_t first, size_t end,
-                           const std::unordered_set<size_t> &ignored);
+                           const std::unordered_set<size_t> &ignored,
+                           const std::unordered_set<std::string> *fresh_rax = nullptr, bool inputs_only = false);
         bool x64_printPair(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);
         size_t x64_pairedDivision(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);
         std::string x64_memory(const Operand &op);
@@ -683,7 +690,7 @@ namespace mxvm {
 
         void x64_analyzeRegAlloc(size_t first, size_t end, bool leaf);
         std::unordered_set<size_t> x64_planFrame(size_t first, size_t end, bool main_entry, bool uses_std,
-                                                 const std::vector<std::vector<std::string>> &targets);
+                                              const std::vector<std::vector<std::string>> &targets);
         void x64_emitBody(std::ostream &out, const std::string &symbol, size_t first, size_t end,
                           const std::vector<std::vector<std::string>> &targets,
                           const std::unordered_set<size_t> &redundant_saves);
@@ -696,7 +703,9 @@ namespace mxvm {
         void x64_emitFlushRegs(std::ostream &out, const std::unordered_set<std::string> *access = nullptr);
 
         /** @brief Reload register-allocated variables from memory or constants */
-        void x64_emitReloadRegs(std::ostream &out, bool initial_load = false, const std::unordered_set<std::string> *access = nullptr);
+        void x64_emitReloadRegs(std::ostream &out, bool initial_load = false,
+                                const std::unordered_set<std::string> *access = nullptr,
+                                const std::unordered_set<std::string> &restored = {});
 
         /** @brief Save callee-saved registers at function prologue */
         void x64_emitSaveRegs(std::ostream &out);

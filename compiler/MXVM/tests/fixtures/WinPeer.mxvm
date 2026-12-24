@@ -1,0 +1,14 @@
+object WinPeer {
+    section data {
+        int rax = 0
+        int input = 0
+    }
+    section code {
+    function get_value:
+        mov rax, input
+        ret
+    function consume_rax:
+        add rax, 1
+        ret
+    }
+}

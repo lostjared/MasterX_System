@@ -9,12 +9,15 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <limits>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <set>
+#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -47,11 +50,14 @@ namespace mxvm {
 
     static bool x64_integer_literal(const Operand &op, int64_t &value);
 
+    static std::string x64_register32(const std::string &reg) {
+        return reg[2] >= '0' && reg[2] <= '9' ? reg + "d" : "%e" + reg.substr(2);
+    }
+
     static void x64_loadIntegerImmediate(std::ostream &out, const Operand &op, const std::string &reg) {
         int64_t value;
         if (x64_integer_literal(op, value) && value >= 0 && value <= UINT32_MAX) {
-            const auto reg32 = reg[2] >= '0' && reg[2] <= '9' ? reg + "d" : "%e" + reg.substr(2);
-            out << "\tmovl $" << value << ", " << reg32 << "\n";
+            out << "\tmovl $" << value << ", " << x64_register32(reg) << "\n";
         } else {
             out << "\tmovq $" << op.op << ", " << reg << "\n";
         }
@@ -133,9 +139,12 @@ namespace mxvm {
         }
     }
 
-    void Program::x64_emitReloadRegs(std::ostream &out, bool initial_load, const std::unordered_set<std::string> *access) {
+    void Program::x64_emitReloadRegs(std::ostream &out, bool initial_load,
+                                    const std::unordered_set<std::string> *access,
+                                    const std::unordered_set<std::string> &restored) {
         for (const auto &[var, reg] : x64_reg_vars) {
-            if (x64_locals.contains(var) || (access && !access->contains(getMangledName(var))))
+            if (x64_locals.contains(var) || restored.contains(getMangledName(var)) ||
+                (access && !access->contains(getMangledName(var))))
                 continue;
             if (initial_load) {
                 if (isVariable(var)) {
@@ -364,7 +373,7 @@ namespace mxvm {
 
     void Program::x64_generateFunctionCall(std::ostream &out,
                                            const std::string &name,
-                                           std::vector<Operand> &args) {
+                                           std::vector<Operand> &args, bool extend_result) {
         xmm_offset = 0;
         if ((name == "abs" || name == "llabs") && args.size() == 1 &&
             (isVariable(args[0].op) ? getVariable(args[0].op).type == VarType::VAR_INTEGER
@@ -462,13 +471,13 @@ namespace mxvm {
         if (mxvk && mxvk->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
         // Win64 returns signed int in EAX; MXVM stores it in a 64-bit slot.
-        if (mxvk && mxvk->int_result)
+        if (extend_result && mxvk && mxvk->int_result)
             out << "\tmovslq %eax, %rax\n";
         if (name != "exit")
             x64_release_call_area(out, frame);
     }
 
-    void Program::x64_generateInvokeCall(std::ostream &out, std::vector<Operand> &op) {
+    void Program::x64_generateInvokeCall(std::ostream &out, std::vector<Operand> &op, bool extend_result) {
         if (op.empty() || op[0].op.empty())
             throw mx::Exception("invoke requires instruction name");
         std::string n = op[0].op;
@@ -483,7 +492,7 @@ namespace mxvm {
             this->last_call_returns_owned_ptr = false;
         }
 
-        x64_generateFunctionCall(out, n, a);
+        x64_generateFunctionCall(out, n, a, extend_result);
     }
 
     static bool x64_integer_literal(const Operand &op, int64_t &value) {
@@ -560,16 +569,16 @@ namespace mxvm {
         return true;
     }
 
-    static const char *x64_condition(Inc branch) {
+    static const char *x64_condition(Inc branch, bool invert = false) {
         switch (branch) {
-        case JE: case JZ: return "e";
-        case JNE: case JNZ: return "ne";
-        case JL: return "l";
-        case JLE: return "le";
-        case JG: return "g";
-        case JGE: return "ge";
-        case JA: return "a";
-        case JB: return "b";
+        case JE: case JZ: return invert ? "ne" : "e";
+        case JNE: case JNZ: return invert ? "e" : "ne";
+        case JL: return invert ? "ge" : "l";
+        case JLE: return invert ? "g" : "le";
+        case JG: return invert ? "le" : "g";
+        case JGE: return invert ? "l" : "ge";
+        case JA: return invert ? "be" : "a";
+        case JB: return invert ? "ae" : "b";
         default: return nullptr;
         }
     }
@@ -623,7 +632,8 @@ namespace mxvm {
      * An empty value checks whether a branch can still use the comparison flags.
      */
     bool Program::x64_deadAfter(const std::string &value, size_t next, size_t first, size_t end,
-                                const std::unordered_set<size_t> &ignored) {
+                                const std::unordered_set<size_t> &ignored,
+                                const std::unordered_set<std::string> *fresh_rax, bool inputs_only) {
         const bool flags = value.empty();
         auto owner = x64_var_owner.find(value);
         const bool private_entry = owner != x64_var_owner.end() && owner->second == first;
@@ -652,23 +662,40 @@ namespace mxvm {
                     continue;
                 }
                 if (i.instruction == RET) {
-                    if (!flags && !private_entry && !stack_local && !x64_restoredByCallers(value, first))
+                    if (fresh_rax)
+                        return false;
+                    if (!flags && !inputs_only && !private_entry && !stack_local && !x64_restoredByCallers(value, first))
                         return false;
                     break;
                 }
                 if (i.instruction == EXIT || i.instruction == DONE) {
-                    if (!flags && getMangledName(i.op1) == value)
+                    if ((!flags && getMangledName(i.op1) == value) || (fresh_rax && i.instruction == DONE))
                         return false;
                     break;
                 }
                 if (flags) {
                     if (i.instruction == CMP || i.instruction == FCMP)
                         break;
+                    if (i.instruction == CALL)
+                        return false;
                     continue;
                 }
+                if (fresh_rax && i.instruction == CALL) {
+                    if (!fresh_rax->contains(getMangledName(i.op1)) ||
+                        (i.op1.op.find('.') != std::string::npos && !x64_isolatedCall(i)))
+                        return false;
+                    break;
+                }
+                if (fresh_rax && i.instruction == RETURN &&
+                    (n == first || inc[n - 1].instruction != INVOKE ||
+                     std::any_of(labels.begin(), labels.end(), [&](const auto &label) { return label.second.first == n; })))
+                    return false;
                 if (i.instruction == CALL && !x64_isolatedCall(i) && !stack_local) {
-                    const auto access = x64_call_access.find(getMangledName(i.op1));
-                    if (access == x64_call_access.end() || access->second.contains(value))
+                    const auto target = getMangledName(i.op1);
+                    const auto access = x64_call_access.find(target);
+                    const auto inputs = x64_unused_call_inputs.find(target);
+                    if (access == x64_call_access.end() || (access->second.contains(value) &&
+                        (inputs == x64_unused_call_inputs.end() || !inputs->second.contains(value))))
                         return false;
                 }
                 auto matches = [&](const Operand &op) { return getMangledName(op) == value; };
@@ -689,8 +716,48 @@ namespace mxvm {
                 }
                 break;
             }
+            if (fresh_rax && n == end)
+                return false;
         }
         return true;
+    }
+
+    void Program::x64_analyzeRax() {
+        x64_fresh_rax.clear();
+        if (!x64_isolated_foreign_calls)
+            return;
+        std::vector<Program *> units{this};
+        for (size_t n = 0; n < units.size(); ++n)
+            for (const auto &child : units[n]->objects)
+                if (child)
+                    units.push_back(child.get());
+        const std::unordered_set<size_t> ignored;
+        bool changed;
+        do {
+            changed = false;
+            for (auto *unit : units) {
+                const auto rax = unit->getMangledName("rax");
+                if (!unit->isVariable("rax") || unit->getVariable("rax").type != VarType::VAR_INTEGER ||
+                    unit->getVariable("rax").is_global ||
+                    std::any_of(unit->inc.begin(), unit->inc.end(), [&](const Instruction &i) {
+                        return i.instruction == LEA && unit->getMangledName(i.op2) == rax;
+                    }))
+                    continue;
+                std::map<size_t, std::string> entries;
+                for (const auto &[label, location] : unit->labels)
+                    if (location.second)
+                        entries.emplace(location.first, unit->name + "_" + label);
+                for (auto it = entries.begin(); it != entries.end(); ++it) {
+                    const auto following = std::next(it);
+                    const auto end = following == entries.end() ? unit->inc.size() : following->first;
+                    if (!x64_fresh_rax.contains(it->second) &&
+                        unit->x64_deadAfter(rax, it->first, it->first, end, ignored, &x64_fresh_rax)) {
+                        x64_fresh_rax.insert(it->second);
+                        changed = true;
+                    }
+                }
+            }
+        } while (changed);
     }
 
     std::unordered_set<size_t> Program::x64_planFrame(size_t first, size_t end, bool main_entry, bool uses_std,
@@ -771,7 +838,7 @@ namespace mxvm {
                 }
             }
         }
-        auto redundant_saves = x64_dynamic_stack ? std::unordered_set<size_t>{} : x64_redundantSaves(first, end, targets);
+        auto redundant_saves = x64_dynamic_stack ? std::unordered_set<size_t>{} : x64_redundantSaves(first, end, targets, true);
         if (!main_entry && !x64_dynamic_stack && x64_isolated_foreign_calls &&
             std::none_of(inc.begin() + first, inc.begin() + end,
                 [&](const Instruction &i) { return i.instruction == CALL && !x64_isolatedCall(i); })) {
@@ -830,8 +897,9 @@ namespace mxvm {
     }
 
     std::unordered_set<size_t> Program::x64_redundantSaves(size_t first, size_t end,
-            const std::vector<std::vector<std::string>> &targets) {
+            const std::vector<std::vector<std::string>> &targets, bool drop_dead) {
         std::unordered_set<size_t> redundant;
+        std::vector<std::pair<size_t, size_t>> candidates;
         for (size_t n = first; n < end; ++n) {
             if (inc[n].instruction != CALL || !targets[n].empty())
                 continue;
@@ -853,13 +921,28 @@ namespace mxvm {
                 const bool untouched = (private_value && (isolated ||
                     (callee != x64_call_access.end() && !callee->second.contains(value)))) ||
                     x64_locals.contains(push.op1.op);
-                if (untouched && getVariable(push.op1.op).type != VarType::VAR_STRING &&
-                    value == getMangledName(pop.op1) && !arguments.contains(value)) {
-                    redundant.insert(saves_end - k);
-                    redundant.insert(n + k);
+                if ((untouched || (drop_dead && private_value)) && getVariable(push.op1.op).type != VarType::VAR_STRING &&
+                    value == getMangledName(pop.op1)) {
+                    if (untouched && !arguments.contains(value)) {
+                        redundant.insert(saves_end - k);
+                        redundant.insert(n + k);
+                    } else if (drop_dead && private_value) {
+                        candidates.emplace_back(saves_end - k, n + k);
+                    }
                 }
                 if (!targets[saves_end - k].empty())
                     break;
+            }
+        }
+        auto ignored = redundant;
+        for (const auto &[push, pop] : candidates) {
+            ignored.insert(push);
+            ignored.insert(pop);
+        }
+        for (const auto &[push, pop] : candidates) {
+            if (x64_deadAfter(getMangledName(inc[pop].op1), pop + 1, first, end, ignored)) {
+                redundant.insert(push);
+                redundant.insert(pop);
             }
         }
         return redundant;
@@ -944,15 +1027,24 @@ namespace mxvm {
                                const std::vector<std::vector<std::string>> &targets,
                                const std::unordered_set<size_t> &redundant_saves) {
         size_t paired_division = end;
+        size_t native_test = end;
         const auto params = x64_parameters.find(symbol);
         const size_t entry = first - (params == x64_parameters.end() ? 0 : params->second.size());
+        bool adjacent_native_returns = true;
+        for (size_t n = first; n < end; ++n) {
+            if (inc[n].instruction == RETURN &&
+                (n == first || inc[n - 1].instruction != INVOKE || !targets[n].empty())) {
+                adjacent_native_returns = false;
+                break;
+            }
+        }
         std::unordered_map<std::string, int64_t> checked;
         auto dead = [&](const Operand &op, size_t next) {
             return x64_privateValue(op) && x64_deadAfter(getMangledName(op), next, entry, end, redundant_saves);
         };
         auto flags_dead = [&](size_t next) { return x64_deadAfter("", next, entry, end, redundant_saves); };
-        auto emit_div_result = [&](const std::string &reg, const Operand &result, size_t &n) {
-            if (n + 1 < end && targets[n + 1].empty()) {
+        auto emit_result = [&](const std::string &reg, const Operand &result, size_t &n, bool safe_join = false) {
+            if (n + 1 < end && (targets[n + 1].empty() || safe_join)) {
                 const auto &copy = inc[n + 1];
                 if (copy.instruction == MOV && getMangledName(copy.op2) == getMangledName(result) &&
                     getVariable(copy.op1.op).type == VarType::VAR_INTEGER && dead(result, n + 2)) {
@@ -963,6 +1055,32 @@ namespace mxvm {
                 }
             }
             x64_emitStoreVar(out, reg, result);
+        };
+        auto emit_cmp = [&](const Instruction &cmp, size_t n) {
+            if (n == native_test) {
+                out << "\ttestl %eax, %eax\n";
+                last_cmp_type = CMP_INTEGER;
+            } else {
+                x64_gen_cmp(out, cmp);
+            }
+        };
+        auto emit_invoke = [&](const Instruction &invoke, size_t n) {
+            const auto *signature = native::find_mxvk_signature(invoke.op1.op);
+            if (adjacent_native_returns && signature && signature->int_result && n + 3 < end && targets[n + 1].empty() &&
+                targets[n + 2].empty() && targets[n + 3].empty()) {
+                const auto &result = inc[n + 1];
+                const auto &cmp = inc[n + 2];
+                const auto branch = inc[n + 3].instruction;
+                if (result.instruction == RETURN && cmp.instruction == CMP && cmp.op2.op == "0" &&
+                    (branch == JE || branch == JNE || branch == JZ || branch == JNZ) &&
+                    getMangledName(result.op1) == getMangledName(cmp.op1) &&
+                    isVariable(result.op1.op) && getVariable(result.op1.op).type == VarType::VAR_INTEGER &&
+                    dead(result.op1, n + 3)) {
+                    native_test = n + 2;
+                    checked.erase(result.op1.op);
+                }
+            }
+            x64_gen_invoke(out, invoke, native_test == end || native_test != n + 2);
         };
         bool needs_trap = false;
         size_t checked_successor = end;
@@ -975,7 +1093,7 @@ namespace mxvm {
                 unreachable = false;
             if (!targets[n].empty() && n != checked_successor)
                 checked.clear();
-            if (unreachable || redundant_saves.contains(n))
+            if (unreachable || redundant_saves.contains(n) || (native_test != end && n + 1 == native_test))
                 continue;
             if (!x64_dynamic_stack && x64_matchBounds(n, end, targets)) {
                 const auto &index = inc[n].op1.op;
@@ -999,13 +1117,59 @@ namespace mxvm {
             if (paired_division != end && n + 1 == paired_division)
                 continue;
             if (n == paired_division) {
-                emit_div_result("%rdx", i.op1, n);
+                emit_result("%rdx", i.op1, n);
                 paired_division = end;
                 continue;
             }
             auto same = [&](const Operand &a, const Operand &b) { return getMangledName(a) == getMangledName(b); };
+            if (i.instruction == CALL) {
+                std::unordered_set<std::string> restored;
+                for (size_t k = n + 1; k < end && targets[k].empty() && inc[k].instruction == POP; ++k) {
+                    if (!redundant_saves.contains(k))
+                        restored.insert(getMangledName(inc[k].op1));
+                }
+                for (const auto &[var, reg] : x64_reg_vars) {
+                    Operand op;
+                    op.op = var;
+                    if (dead(op, n + 1))
+                        restored.insert(getMangledName(op));
+                }
+                const bool can_elide_rax = x64_isolated_foreign_calls && isVariable("rax") &&
+                    !getVariable("rax").is_global && !x64_uncached.contains(getMangledName("rax"));
+                x64_gen_call(out, i, restored,
+                             !can_elide_rax || !x64_fresh_rax.contains(getMangledName(i.op1)),
+                             !can_elide_rax || !x64_deadAfter(getMangledName("rax"), n + 1, entry, end,
+                                                            redundant_saves, &x64_fresh_rax));
+                continue;
+            }
+            if (i.instruction == INVOKE && i.op1.op != "exit") {
+                emit_invoke(i, n);
+                continue;
+            }
+            if (i.instruction == RETURN && n + 1 < end && targets[n + 1].empty() &&
+                getVariable(i.op1.op).type == VarType::VAR_INTEGER && !last_call_returns_owned_ptr) {
+                emit_result("%rax", i.op1, n);
+                continue;
+            }
+            if (i.instruction == MOV && i.op2.type == OperandType::OP_CONSTANT && i.op2.op == "0" &&
+                x64_reg_vars.contains(i.op1.op) && flags_dead(n + 1)) {
+                const auto reg = x64_register32(x64_reg_vars.at(i.op1.op));
+                out << "\txorl " << reg << ", " << reg << "\n";
+                continue;
+            }
             if (i.instruction == MOV && n + 1 < end && targets[n + 1].empty() &&
                 isVariable(i.op1.op) && getVariable(i.op1.op).type == VarType::VAR_INTEGER) {
+                const auto &next = inc[n + 1];
+                if (next.instruction == MOV && same(next.op2, i.op1) &&
+                    getVariable(next.op1.op).type == VarType::VAR_INTEGER && dead(i.op1, n + 2) &&
+                    (n + 2 == end || inc[n + 2].instruction != NOT)) {
+                    Instruction copy = i;
+                    copy.op1 = next.op1;
+                    x64_gen_mov(out, copy);
+                    checked.erase(copy.op1.op);
+                    ++n;
+                    continue;
+                }
                 int64_t immediate;
                 if (inc[n + 1].instruction == INVOKE && x64_integer_literal(i.op2, immediate)) {
                     Instruction invoke = inc[n + 1];
@@ -1023,7 +1187,7 @@ namespace mxvm {
                     if (folded) {
                         if (!dead(i.op1, n + 2))
                             x64_gen_mov(out, i);
-                        x64_gen_invoke(out, invoke);
+                        emit_invoke(invoke, n + 1);
                         ++n;
                         continue;
                     }
@@ -1104,17 +1268,16 @@ namespace mxvm {
                     targets[n + 6].size() == 1 && targets[n + 6][0] == b1.op1.op &&
                     x64_branch_uses.at(b1.op1.op) == 2 && labels.at(jump.op1.op).first == n + 7 &&
                     flags_dead(n + 7)) {
-                    x64_gen_cmp(out, i);
-                    out << "\tset" << x64_condition(b1.instruction) << " %dl\n";
+                    emit_cmp(i, n);
+                    out << "\tset" << x64_condition(b1.instruction, is_and) << " %dl\n";
                     x64_gen_cmp(out, inc[n + 2]);
-                    out << "\tset" << x64_condition(b2.instruction) << " %al\n";
-                    out << "\torb %dl, %al\n";
-                    if (is_and)
-                        out << "\txorb $1, %al\n";
+                    out << "\tset" << x64_condition(b2.instruction, is_and) << " %al\n";
+                    out << (is_and ? "\tandb %dl, %al\n" : "\torb %dl, %al\n");
                     out << "\tmovzbl %al, %eax\n";
-                    x64_emitStoreVar(out, "%rax", fall.op1);
                     checked.clear();
                     n += 6;
+                    emit_result("%rax", fall.op1, n, targets[n + 1].size() == 1 &&
+                        x64_branch_uses.at(jump.op1.op) == 1);
                     continue;
                 }
             }
@@ -1162,7 +1325,7 @@ namespace mxvm {
                     out << "\tcqto\n\tidivq %rcx\n";
                     if (division.instruction == MOD)
                         out << "\txchgq %rax, %rdx\n";
-                    emit_div_result("%rax", division.op1, n);
+                    emit_result("%rax", division.op1, n);
                     continue;
                 }
             }
@@ -1178,11 +1341,13 @@ namespace mxvm {
                     targets[n + 4].size() == 1 && targets[n + 4][0] == inc[n + 1].op1.op &&
                     x64_branch_uses.at(inc[n + 1].op1.op) == 1 &&
                     labels.at(inc[n + 3].op1.op).first == n + 5) {
-                    x64_gen_cmp(out, i);
-                    out << "\tset" << cc << " %al\n\tmovzbq %al, %rax\n";
-                    x64_emitStoreVar(out, "%rax", inc[n + 2].op1);
+                    emit_cmp(i, n);
+                    out << "\tset" << cc << " %al\n\tmovzbl %al, %eax\n";
+                    const auto &dest = inc[n + 2].op1;
+                    const auto &join = inc[n + 3].op1.op;
                     checked.clear();
                     n += 4;
+                    emit_result("%rax", dest, n, targets[n + 1].size() == 1 && x64_branch_uses.at(join) == 1);
                     continue;
                 }
                 std::vector<std::string> cases;
@@ -1205,7 +1370,10 @@ namespace mxvm {
                     continue;
                 }
             }
-            x64_generateInstruction(out, inc[n]);
+            if (n == native_test)
+                emit_cmp(i, n);
+            else
+                x64_generateInstruction(out, inc[n]);
             unreachable = i.instruction == JMP || i.instruction == EXIT || i.instruction == RET ||
                           i.instruction == DONE || (i.instruction == INVOKE && i.op1.op == "exit");
         }
@@ -1331,133 +1499,8 @@ namespace mxvm {
             else
                 targets.at(location.first).push_back(label);
         }
-        std::unordered_map<std::string, size_t> readonly_uses;
-        for (const auto &i : inc) {
-            auto count = [&](const Operand &op) {
-                auto symbol = getMangledName(op);
-                if (x64_readonly.contains(symbol))
-                    ++readonly_uses[symbol];
-            };
-            count(i.op1);
-            count(i.op2);
-            count(i.op3);
-            for (const auto &op : i.vop)
-                count(op);
-        }
-        bool print_line = false;
-        for (size_t n = 0; n < inc.size(); ++n) {
-            auto next = entries.upper_bound(n);
-            auto end = next == entries.end() ? inc.size() : next->first;
-            if (x64_printPair(n, end, targets)) {
-                --readonly_uses.at(getMangledName(inc[n].op1));
-                --readonly_uses.at(getMangledName(inc[++n].op1));
-                print_line = true;
-            }
-        }
-
-        out << ".section .data\n";
-
-        std::vector<std::string> var_names;
-        for (auto &v : vars)
-            var_names.push_back(v.first);
-        std::sort(var_names.begin(), var_names.end());
-
-        for (auto &v : var_names) {
-            auto varx = getVariable(v);
-            const std::string nm = getMangledName(v);
-            if (varx.type == VarType::VAR_INTEGER) {
-                out << "\t" << nm << ": .quad " << vars[v].var_value.int_value << "\n";
-                continue;
-            }
-            if (varx.type == VarType::VAR_FLOAT) {
-                if (!x64_readonly.contains(nm))
-                    out << "\t" << nm << ": .quad 0x" << std::hex
-                        << std::bit_cast<uint64_t>(varx.var_value.float_value) << std::dec << "\n";
-                continue;
-            }
-            if (varx.type == VarType::VAR_BYTE) {
-                out << "\t" << nm << ": .byte " << vars[v].var_value.int_value << "\n";
-            }
-        }
-
-        for (auto &v : var_names) {
-            auto varx = getVariable(v);
-            const std::string nm = getMangledName(v);
-            if (varx.type == VarType::VAR_STRING && varx.var_value.buffer_size == 0 && !x64_readonly.contains(nm))
-                out << "\t" << nm << ": .asciz \"" << escapeNewLines(vars[v].var_value.str_value) << "\"\n";
-        }
-
-        if (!x64_readonly.empty())
-            out << ".section .rdata\n\t.p2align 3\n";
-        for (auto &v : var_names) {
-            const auto nm = getMangledName(v);
-            if (!x64_readonly.contains(nm) || !readonly_uses[nm])
-                continue;
-            const auto &var = getVariable(v);
-            if (var.type == VarType::VAR_FLOAT)
-                out << "\t" << nm << ": .quad 0x" << std::hex
-                    << std::bit_cast<uint64_t>(var.var_value.float_value) << std::dec << "\n";
-            else
-                out << "\t" << nm << ": .asciz \"" << escapeNewLines(var.var_value.str_value) << "\"\n";
-        }
-        if (print_line)
-            out << ".Lmx_print_line: .asciz \"%s\\n\"\n";
-
-        if (base != nullptr) {
-            for (auto &v : var_names) {
-                auto varx = getVariable(v);
-                if (varx.is_global || object) {
-                    switch (varx.type) {
-                    case VarType::VAR_BYTE:
-                    case VarType::VAR_FLOAT:
-                    case VarType::VAR_INTEGER:
-                        out << "\t.globl " << getMangledName(v) << "\n";
-                        break;
-                    default:
-                        break;
-                    }
-                }
-            }
-        }
-
-        out << ".section .bss\n";
-        for (auto &v : var_names) {
-            const std::string nm = getMangledName(v);
-            auto varx = getVariable(v);
-            if (varx.type == VarType::VAR_POINTER)
-                out << "\t.comm " << nm << ", 8\n";
-            else if (varx.type == VarType::VAR_STRING && varx.var_value.buffer_size > 0)
-                out << "\t.comm " << nm << ", " << varx.var_value.buffer_size << "\n";
-        }
-        if (object) {
-            for (auto &v : var_names) {
-                auto varx = getVariable(v);
-                if (varx.type == VarType::VAR_STRING || varx.type == VarType::VAR_POINTER)
-                    out << "\t.globl " << getMangledName(v) << "\n";
-            }
-        }
-
-        out << ".section .text\n";
-
-        out << "\t.extern __acrt_iob_func\n";
-
-        for (auto &lbl : labels)
-            if (lbl.second.second == true)
-                out << "\t.globl " << name + "_" + lbl.first << "\n";
-
-        std::sort(external.begin(), external.end(), [](const ExternalFunction &a, const ExternalFunction &b) {
-            if (a.mod == b.mod)
-                return a.name < b.name;
-            return a.mod < b.mod;
-        });
-        std::unordered_set<std::string> declared{"__acrt_iob_func"};
-        for (const auto &e : external) {
-            const auto symbol = e.module ? e.name : e.mod + "_" + e.name;
-            if (declared.insert(symbol).second)
-                out << "\t.extern " << symbol << "\n";
-        }
-
         x64_call_access.clear();
+        x64_unused_call_inputs.clear();
         x64_uncached.clear();
         x64_parameters.clear();
         x64_branch_uses.clear();
@@ -1546,23 +1589,124 @@ namespace mxvm {
             if (direct)
                 x64_call_access.emplace(it->second, std::move(access));
         }
+        if (x64_isolated_foreign_calls) {
+            for (auto it = entries.begin(); it != entries.end(); ++it) {
+                const auto access = x64_call_access.find(it->second);
+                if (access == x64_call_access.end())
+                    continue;
+                const auto next = std::next(it);
+                size_t end = next == entries.end() ? inc.size() : next->first;
+                auto ignored = x64_redundantSaves(it->first, end, targets);
+                auto &unused = x64_unused_call_inputs[it->second];
+                for (const auto &value : access->second) {
+                    if (value != getMangledName("rax") && !x64_uncached.contains(value) &&
+                        x64_deadAfter(value, it->first, it->first, end, ignored, nullptr, true))
+                        unused.insert(value);
+                }
+            }
+        }
+        x64_analyzeRax();
+        std::ostringstream code;
         if (!object) {
             size_t end = entries.empty() ? inc.size() : entries.begin()->first;
-            x64_emitFunction(out, "main", 0, end, true, uses_std_module, targets);
+            x64_emitFunction(code, "main", 0, end, true, uses_std_module, targets);
         }
         for (auto it = entries.begin(); it != entries.end(); ++it) {
             auto next = std::next(it);
             size_t end = next == entries.end() ? inc.size() : next->first;
-            x64_emitFunction(out, it->second, it->first, end, false, uses_std_module, targets);
+            x64_emitFunction(code, it->second, it->first, end, false, uses_std_module, targets);
         }
         if (x64_bounds_trap) {
             auto trap = name + "$bounds_exit";
-            out << "\t.seh_proc " << trap << "\n" << trap << ":\n";
-            out << "\tsubq $40, %rsp\n\t.seh_stackalloc 40\n\t.seh_endprologue\n";
+            code << "\t.seh_proc " << trap << "\n" << trap << ":\n";
+            code << "\tsubq $40, %rsp\n\t.seh_stackalloc 40\n\t.seh_endprologue\n";
             if (uses_std_module)
-                out << "\tcall free_program_args\n";
-            out << "\tmovl $1, %ecx\n\tcall exit\n\tint3\n\t.seh_endproc\n";
+                code << "\tcall free_program_args\n";
+            code << "\tmovl $1, %ecx\n\tcall exit\n\tint3\n\t.seh_endproc\n";
         }
+
+        const auto body = code.str();
+        auto symbol_char = [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '.' || c == '$'; };
+        std::unordered_set<std::string> referenced;
+        for (size_t start = 0, end = 0; start < body.size(); start = end) {
+            if (!symbol_char(body[start]) || body[start] == '$') {
+                end = start + 1;
+                continue;
+            }
+            end = start + 1;
+            while (end < body.size() && symbol_char(body[end]))
+                ++end;
+            referenced.insert(body.substr(start, end - start));
+        }
+        std::vector<std::string> var_names;
+        const bool address_sensitive = std::any_of(inc.begin(), inc.end(), [&](const Instruction &i) {
+            return i.instruction == LEA && isVariable(i.op2.op) && getVariable(i.op2.op).type != VarType::VAR_STRING;
+        });
+        for (const auto &[var, value] : vars)
+            if (object || address_sensitive || value.is_global || value.type == VarType::VAR_POINTER ||
+                (value.type == VarType::VAR_STRING && value.var_value.buffer_size > 0) ||
+                referenced.contains(getMangledName(var)))
+                var_names.push_back(var);
+        std::sort(var_names.begin(), var_names.end());
+
+        auto emit_data = [&](bool readonly) {
+            for (bool strings : {false, true}) {
+                for (const auto &key : var_names) {
+                    const auto &var = vars.at(key);
+                    const auto symbol = getMangledName(key);
+                    const auto type = var.type;
+                    if ((type == VarType::VAR_STRING) != strings || x64_readonly.contains(symbol) != readonly)
+                        continue;
+                    if (type == VarType::VAR_FLOAT)
+                        out << "\t" << symbol << ": .quad 0x" << std::hex
+                            << std::bit_cast<uint64_t>(var.var_value.float_value) << std::dec << "\n";
+                    else if (type == VarType::VAR_INTEGER || type == VarType::VAR_BYTE)
+                        out << "\t" << symbol << (type == VarType::VAR_INTEGER ? ": .quad " : ": .byte ")
+                            << var.var_value.int_value << "\n";
+                    else if (strings && var.var_value.buffer_size == 0)
+                        out << "\t" << symbol << ": .asciz \"" << escapeNewLines(var.var_value.str_value) << "\"\n";
+                }
+            }
+        };
+        out << ".section .data\n";
+        emit_data(false);
+        if (!x64_readonly.empty() || referenced.contains(".Lmx_print_line")) {
+            out << ".section .rdata\n\t.p2align 3\n";
+            emit_data(true);
+            if (referenced.contains(".Lmx_print_line"))
+                out << ".Lmx_print_line: .asciz \"%s\\n\"\n";
+        }
+        out << ".section .bss\n";
+        for (const auto &key : var_names) {
+            const auto &var = vars.at(key);
+            const auto symbol = getMangledName(key);
+            if (var.type == VarType::VAR_POINTER)
+                out << "\t.comm " << symbol << ", 8\n";
+            else if (var.type == VarType::VAR_STRING && var.var_value.buffer_size > 0)
+                out << "\t.comm " << symbol << ", " << var.var_value.buffer_size << "\n";
+            const bool scalar = var.type == VarType::VAR_INTEGER || var.type == VarType::VAR_FLOAT ||
+                                var.type == VarType::VAR_BYTE;
+            if ((scalar && base != nullptr && (var.is_global || object)) ||
+                (object && (var.type == VarType::VAR_STRING || var.type == VarType::VAR_POINTER)))
+                out << "\t.globl " << symbol << "\n";
+        }
+
+        out << ".section .text\n";
+        for (const auto &[label, location] : labels)
+            if (location.second)
+                out << "\t.globl " << name + "_" + label << "\n";
+        std::set<std::string> declared;
+        if (referenced.contains("__acrt_iob_func"))
+            declared.insert("__acrt_iob_func");
+        for (const auto &e : external) {
+            const auto symbol = e.module ? e.name : e.name.find('.') != std::string::npos
+                ? getMangledName(e.name) : e.mod + "_" + e.name;
+            if (referenced.contains(symbol))
+                declared.insert(symbol);
+        }
+        for (const auto &symbol : declared)
+            out << "\t.extern " << symbol << "\n";
+        out << body;
         if (!x64_float_pool.empty()) {
             out << ".section .rdata\n\t.p2align 3\n";
             for (const auto &[bits, index] : x64_float_pool)
@@ -1820,7 +1964,7 @@ namespace mxvm {
         }
     }
 
-    void Program::x64_gen_invoke(std::ostream &out, const Instruction &i) {
+    void Program::x64_gen_invoke(std::ostream &out, const Instruction &i, bool extend_result) {
         if (i.op1.op.empty())
             throw mx::Exception("invoke requires instruction name");
         std::vector<Operand> op;
@@ -1832,18 +1976,29 @@ namespace mxvm {
         for (const auto &vx : i.vop)
             if (!vx.op.empty())
                 op.push_back(vx);
-        x64_generateInvokeCall(out, op);
+        x64_generateInvokeCall(out, op, extend_result);
     }
 
-    void Program::x64_gen_call(std::ostream &out, const Instruction &i) {
+    void Program::x64_gen_call(std::ostream &out, const Instruction &i,
+                               const std::unordered_set<std::string> &restored, bool load_rax, bool store_rax) {
         if (!isFunctionValid(i.op1.op))
             throw mx::Exception("Function not found");
         std::string target = getMangledName(i.op1);
         auto touched = x64_call_access.find(target);
         auto *access = touched == x64_call_access.end() ? nullptr : &touched->second;
-        if (!x64_isolatedCall(i))
-            x64_emitFlushRegs(out, access);
-        if (isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
+        if (!x64_isolatedCall(i)) {
+            auto unused = x64_unused_call_inputs.find(target);
+            if (access && unused != x64_unused_call_inputs.end() && !restored.empty()) {
+                auto flushed = *access;
+                for (const auto &symbol : restored)
+                    if (unused->second.contains(symbol))
+                        flushed.erase(symbol);
+                x64_emitFlushRegs(out, &flushed);
+            } else {
+                x64_emitFlushRegs(out, access);
+            }
+        }
+        if (load_rax && isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
             Operand rax_op;
             rax_op.op = "rax";
             x64_emitLoadVar(out, "%rax", rax_op);
@@ -1867,13 +2022,13 @@ namespace mxvm {
         }
         out << "\tcall " << target << "\n";
         x64_release_call_area(out, total);
-        if (isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
+        if (store_rax && isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
             Operand rax_op;
             rax_op.op = "rax";
             out << "\tmovq %rax, " << x64_memory(rax_op) << "\n";
         }
         if (!x64_isolatedCall(i))
-            x64_emitReloadRegs(out, false, access);
+            x64_emitReloadRegs(out, false, access, restored);
     }
     void Program::x64_gen_alloc(std::ostream &out, const Instruction &i) {
         if (!isVariable(i.op1.op))

@@ -26,6 +26,8 @@ program WinFrames {
         int remainder = 0
         int scratch = 0
         int boolean = 0
+        int key_raw = 0
+        int unused_scalar = 71
         string line_format = "%s"
         string newline = "\n"
         string message = " ok"
@@ -108,6 +110,27 @@ program WinFrames {
     either_end:
         cmp boolean, 1
         jne failure
+        cmp quotient, 0
+        jge both_false
+        cmp remainder, 0
+        je both_false
+        mov boolean, 1
+        jmp both_end
+    both_false:
+        mov boolean, 0
+    both_end:
+        cmp boolean, 1
+        jne failure
+        invoke mxvk_key_down, 1
+        return key_raw
+        cmp key_raw, 0
+        je failure
+        cmp key_raw, -7
+        jne failure
+        invoke mxvk_key_down, 0
+        return key_raw
+        cmp key_raw, 0
+        jne failure
         print line_format, message
         print newline
         exit 0
@@ -155,6 +178,11 @@ program WinFrames {
         call WinPeer.get_value
         pop preserved
         add preserved, WinPeer.rax
+        mov rax, -17
+        call WinPeer.consume_rax
+        cmp rax, -16
+        je unit_return
+        mov preserved, 0
     unit_return:
         mov rax, preserved
         ret
