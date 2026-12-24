@@ -366,6 +366,7 @@ namespace mxvm {
     bool isFunctionReturningOwnedPtr(const std::string &funcName) {
         static const std::unordered_set<std::string> funcs = {
             "inttostr",
+            "realtostr",
             "floattostr",
         };
         return funcs.count(funcName) > 0;

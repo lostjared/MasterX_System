@@ -499,6 +499,29 @@ extern "C" void mxvm_string_inttostr(mxvm::Program *program, std::vector<mxvm::O
     rax.type = mxvm::VarType::VAR_POINTER;
 }
 
+extern "C" void mxvm_string_realtostr(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
+    if (operand.size() != 1)
+        throw mx::Exception("realtostr requires 1 argument: (real)");
+
+    const double value = program->getVariable(operand[0].op).var_value.float_value;
+    const int length = std::snprintf(nullptr, 0, "%g", value);
+    if (length < 0)
+        throw mx::Exception("failed to format real in realtostr()");
+    char *buffer = static_cast<char *>(std::malloc(static_cast<size_t>(length) + 1));
+    if (!buffer)
+        throw mx::Exception("malloc failed in realtostr()");
+    std::snprintf(buffer, static_cast<size_t>(length) + 1, "%g", value);
+
+    auto &rax = program->vars["%rax"];
+    if (rax.type == mxvm::VarType::VAR_POINTER && rax.var_value.ptr_value && rax.var_value.owns)
+        std::free(rax.var_value.ptr_value);
+    rax.var_value.ptr_value = buffer;
+    rax.var_value.ptr_size = 1;
+    rax.var_value.ptr_count = length + 1;
+    rax.var_value.owns = true;
+    rax.type = mxvm::VarType::VAR_POINTER;
+}
+
 extern "C" void mxvm_string_strtoint(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
     if (operand.size() != 1)
         throw mx::Exception("strtoint requires 1 argument: (string)");

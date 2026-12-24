@@ -141,6 +141,17 @@ char *inttostr(int64_t value) {
     return buf;
 }
 
+char *realtostr(double value) {
+    int length = snprintf(NULL, 0, "%g", value);
+    if (length < 0)
+        return NULL;
+    char *buf = (char *)malloc((size_t)length + 1);
+    if (!buf)
+        return NULL;
+    snprintf(buf, (size_t)length + 1, "%g", value);
+    return buf;
+}
+
 int64_t strtoint(const char *s) {
     if (!s)
         return 0;

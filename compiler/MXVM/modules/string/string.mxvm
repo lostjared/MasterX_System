@@ -12,5 +12,6 @@ module string {
     extern insert
     extern delete
     extern inttostr
+    extern realtostr
     extern strtoint
 }

@@ -1566,7 +1566,7 @@ namespace pascal {
             if (base == "real")
                 return VarType::DOUBLE;
             if (base == "string")
-                return VarType::PTR;
+                return VarType::STRING;
             if (base == "char")
                 return VarType::CHAR;
             if (base == "pointer")

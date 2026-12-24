@@ -100,6 +100,7 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"strat", {"string", "int64_t", "const char *, int64_t", "i"}},
     {"pos", {"string", "int64_t", "const char *, const char *", "i"}},
     {"inttostr", {"string", "char *", "int64_t", "p"}},
+    {"realtostr", {"string", "char *", "double", "p"}},
     {"copy", {"string", "char *", "const char *, int64_t, int64_t", "p"}},
     {"insert", {"string", "char *", "const char *, const char *, int64_t", "p"}},
     {"delete", {"string", "char *", "const char *, int64_t, int64_t", "p", "delete_str"}},

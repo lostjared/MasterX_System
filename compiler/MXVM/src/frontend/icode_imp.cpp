@@ -1066,7 +1066,7 @@ namespace pascal {
 
     bool StringFunctionHandler::canHandle(const std::string &f) const {
         static const std::unordered_set<std::string> funcs = {
-            "length", "pos", "copy", "insert", "delete", "inttostr", "strtoint"};
+            "length", "pos", "copy", "insert", "delete", "inttostr", "realtostr", "strtoint"};
         return funcs.count(toLower(f)) != 0;
     }
 
@@ -1074,7 +1074,7 @@ namespace pascal {
         auto f = toLower(f_);
         if (f == "length" || f == "pos" || f == "strtoint")
             return VarType::INT;
-        if (f == "copy" || f == "insert" || f == "delete" || f == "inttostr")
+        if (f == "copy" || f == "insert" || f == "delete" || f == "inttostr" || f == "realtostr")
             return VarType::PTR;
         return VarType::UNKNOWN;
     }
@@ -1131,6 +1131,10 @@ namespace pascal {
             if (a.size() != 1)
                 throw std::runtime_error("inttostr expects 1 arg");
             emitPtrRet("inttostr");
+        } else if (f == "realtostr") {
+            if (a.size() != 1)
+                throw std::runtime_error("realtostr expects 1 arg");
+            emitPtrRet("realtostr");
         } else if (f == "copy") {
             if (a.size() != 3)
                 throw std::runtime_error("copy expects 3 args");

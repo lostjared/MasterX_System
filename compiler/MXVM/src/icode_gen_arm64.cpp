@@ -934,7 +934,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 if (ins.instruction != INVOKE) return false;
                 const auto &fn = ins.op1.op;
                 if (fn == "strlen" || fn == "puts" || fn == "create_window" || fn == "load_font" ||
-                    fn == "inttostr" || fn == "mxvk_open_window") return index == 1;
+                    fn == "inttostr" || fn == "realtostr" || fn == "mxvk_open_window") return index == 1;
                 return (fn == "load_texture" || fn == "strncpy" || fn == "strncat") && index == 2;
             };
             const auto check = [&](const Operand &arg, size_t i) {
