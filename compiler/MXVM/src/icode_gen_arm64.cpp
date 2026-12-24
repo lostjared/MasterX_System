@@ -395,6 +395,20 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
     finish_block();
 }
 
+/** @brief Extract the symbol from a canonical branch or Mach-O relocation. */
+std::string_view arm64_reference(std::string_view line) {
+    if (line.empty() || line.front() != '\t' || line.starts_with("\t.")) return {};
+    if (const auto at = line.find('@'); at != std::string_view::npos) {
+        const auto begin = line.find_last_of(" ,\t", at);
+        if (begin != std::string_view::npos) return line.substr(begin + 1, at - begin - 1);
+    }
+    if (line.starts_with("\tb ") || line.starts_with("\tbl ") || line.starts_with("\tb.") ||
+        line.starts_with("\tcbz ") || line.starts_with("\tcbnz ") ||
+        line.starts_with("\ttbz ") || line.starts_with("\ttbnz "))
+        return line.substr(line.rfind(' ') + 1);
+    return {};
+}
+
 // Operate on the backend's own canonical assembly, before assembly by clang.
 // Local register-cache moves have no users beyond their basic block.
 void finish_arm64(std::ostream &out, const std::string &body, bool private_slots,
@@ -403,8 +417,8 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
     std::unordered_map<std::string, unsigned> refs;
     std::istringstream input(body);
     for (std::string line; std::getline(input, line);) {
-        if (line.starts_with("\tb") || line.starts_with("\tcb") || line.starts_with("\ttb"))
-            ++refs[line.substr(line.rfind(' ') + 1)];
+        if (const auto symbol = arm64_reference(line); !symbol.empty())
+            ++refs[std::string(symbol)];
         code.push_back(line);
     }
     auto compact = [&] { std::erase(code, std::string{}); };
@@ -704,32 +718,36 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
     }
     compact();
 
-    /** @brief Drop storage with no surviving relocations in a private unit. */
-    if (private_slots) {
-        std::unordered_set<std::string> referenced;
-        for (const auto &line : code) {
-            const auto at = line.find('@');
-            if (at == std::string::npos) continue;
-            const auto begin = line.find_last_of(" ,\t", at);
-            if (begin != std::string::npos) referenced.insert(line.substr(begin+1, at-begin-1));
+    /** @brief Collect surviving references before removing declarations.
+     * A .globl is part of the unit ABI even when no instruction uses it. */
+    std::unordered_set<std::string> referenced, exported;
+    for (const auto &line : code) {
+        if (line.starts_with("\t.globl ")) exported.insert(line.substr(8));
+        if (const auto symbol = arm64_reference(line); !symbol.empty())
+            referenced.emplace(symbol);
+    }
+    const auto prefix = "_" + unit + "_";
+    for (size_t i = 0; i < code.size(); ++i) {
+        auto &line = code[i];
+        if (line.starts_with("\t.extern ")) {
+            if (!referenced.contains(line.substr(9))) line.clear();
+            continue;
         }
-        const auto prefix = "_" + unit + "_";
-        for (size_t i = 0; i < code.size(); ++i) {
-            auto &line = code[i];
-            std::string symbol;
-            if (line.starts_with(prefix) && line.find(": .") != std::string::npos) {
-                symbol = line.substr(0, line.find(':'));
-            } else if (line.starts_with("\t.comm " + prefix)) {
-                symbol = line.substr(7, line.find(',') - 7);
-            } else if (line.starts_with("\t.zerofill __DATA,__bss," + prefix)) {
-                const auto start = line.find(prefix);
-                symbol = line.substr(start, line.find(',', start) - start);
-            }
-            if (symbol.empty() || referenced.contains(symbol)) continue;
-            if (i && code[i-1] == "\t.p2align 3" && line.starts_with(prefix))
-                code[i-1].clear();
-            line.clear();
+        std::string symbol;
+        if (line.starts_with('.') && line.ends_with(':')) {
+            symbol = line.substr(0, line.size() - 1);
+        } else if (line.starts_with(prefix) && line.find(": .") != std::string::npos) {
+            symbol = line.substr(0, line.find(':'));
+        } else if (line.starts_with("\t.comm " + prefix)) {
+            symbol = line.substr(7, line.find(',') - 7);
+        } else if (line.starts_with("\t.zerofill __DATA,__bss," + prefix)) {
+            const auto start = line.find(prefix);
+            symbol = line.substr(start, line.find(',', start) - start);
         }
+        if (symbol.empty() || referenced.contains(symbol) || exported.contains(symbol)) continue;
+        if (i && code[i - 1] == "\t.p2align 3" && line.starts_with(prefix))
+            code[i - 1].clear();
+        line.clear();
     }
     for (const auto &line : code)
         if (!line.empty()) out << line << '\n';

@@ -5,6 +5,8 @@ program Arm64Abi {
         int rcx = 0
         int result = 0
         int piece_y = 17
+        int unused_data = 123
+        ptr unused_pointer = null
         string fmt = "%lld\n"
         string stream_fmt = "%lld %lld %lld\n"
         string buf, 32
@@ -57,6 +59,8 @@ program Arm64Abi {
         ret
     function nested:
         call change
+        ret
+    function exported_only:
         ret
     }
 }
