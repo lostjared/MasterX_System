@@ -1,0 +1,9 @@
+/**
+ * @mainpage MasterX System
+ *
+ * @section overview Project overview and build instructions
+ * @include{doc} README.md
+ *
+ * @section scripting_api MasterX scripting API
+ * @include{doc} MasterX_API.md
+ */
