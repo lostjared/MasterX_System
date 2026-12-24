@@ -52,6 +52,9 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/string.mxvm
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/string
     RENAME string.mxvm
 )
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/string.mxvm
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/mxvm/modules/string
+)
 
 install(TARGETS mxvm_string mxvm_string_static
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/string

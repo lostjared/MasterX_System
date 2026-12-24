@@ -137,6 +137,27 @@ Invoke-Checked cmake -S $MxvmSource -B $MxvmBuild -G Ninja `
 Invoke-Checked cmake --build $MxvmBuild --parallel $Jobs
 Invoke-Checked cmake --install $MxvmBuild --prefix $InstallPrefix
 
+$StringModuleDir = Join-Path $InstallDir "lib/modules/string"
+$StringManifest = Join-Path $StringModuleDir "string.mxvm"
+$StringIncludeManifest = Join-Path $InstallDir "include/mxvm/modules/string/string.mxvm"
+$StringRuntime = Join-Path $StringModuleDir "mxvm_string.dll"
+foreach ($Manifest in @($StringManifest, $StringIncludeManifest)) {
+    if (-not (Test-Path -LiteralPath $Manifest)) {
+        throw "Installed string module manifest is missing: $Manifest"
+    }
+    if (-not (Select-String -LiteralPath $Manifest -Pattern '^\s*extern\s+realtostr\s*$' -Quiet)) {
+        throw "Installed string module manifest does not declare realtostr: $Manifest"
+    }
+}
+if (-not (Test-Path -LiteralPath $StringRuntime)) {
+    throw "Installed string module runtime is missing: $StringRuntime"
+}
+$RuntimeExports = & dumpbin /nologo /exports $StringRuntime
+if ($LASTEXITCODE -ne 0 -or -not (($RuntimeExports -join "`n") -match '\bmxvm_string_realtostr\b')) {
+    throw "Installed string module runtime does not export mxvm_string_realtostr: $StringRuntime"
+}
+Write-Host "Verified installed realtostr support in $StringModuleDir"
+
 Write-Host "Building and installing the MasterX desktop..."
 Invoke-Checked cmake -S $DesktopSource -B $DesktopBuild -G Ninja `
     -DCMAKE_BUILD_TYPE=Release `
