@@ -42,6 +42,15 @@ const native::MxvkSignature *find_native_signature(std::string_view name) {
         MXVM_SIGNATURE(feof), MXVM_SIGNATURE(ferror), MXVM_SIGNATURE(fgetc),
         MXVM_SIGNATURE(fputc), MXVM_SIGNATURE(puts), MXVM_SIGNATURE(putchar),
         MXVM_SIGNATURE(fputs), MXVM_SIGNATURE(remove), MXVM_SIGNATURE(rename), MXVM_SIGNATURE(system),
+        MXVM_SIGNATURE(getchar), MXVM_SIGNATURE(ungetc), MXVM_SIGNATURE(fgetpos),
+        MXVM_SIGNATURE(fsetpos), MXVM_SIGNATURE(strcoll), MXVM_SIGNATURE(getc), MXVM_SIGNATURE(putc),
+        MXVM_SIGNATURE(isalnum), MXVM_SIGNATURE(isblank), MXVM_SIGNATURE(iscntrl), MXVM_SIGNATURE(isgraph),
+        MXVM_SIGNATURE(islower), MXVM_SIGNATURE(isprint), MXVM_SIGNATURE(ispunct), MXVM_SIGNATURE(isupper),
+        MXVM_SIGNATURE(isxdigit), MXVM_SIGNATURE(isdigit), MXVM_SIGNATURE(isalpha), MXVM_SIGNATURE(isspace),
+        MXVM_SIGNATURE(toupper), MXVM_SIGNATURE(tolower),
+        MXVM_SIGNATURE(create_window), MXVM_SIGNATURE(create_renderer), MXVM_SIGNATURE(load_texture),
+        MXVM_SIGNATURE(init_text), MXVM_SIGNATURE(load_font), MXVM_SIGNATURE(poll_event),
+        MXVM_SIGNATURE(get_event_type), MXVM_SIGNATURE(get_key_code),
         MXVM_SIGNATURE(render_texture), MXVM_SIGNATURE(draw_text)
     };
 #undef MXVM_SIGNATURE
@@ -162,9 +171,9 @@ void emit_float_load(Program &program, std::ostream &out, const std::string &reg
     }
     const auto type = program.getVariable(operand.op).type;
     if (type == VarType::VAR_INTEGER || type == VarType::VAR_BYTE) {
-        // Mixed arithmetic and comparisons require a numeric conversion.
-        // Loading the integer bits into a floating-point register changes
-        // values such as the screen width into tiny subnormal numbers.
+        /** @brief Mixed arithmetic and comparisons require a numeric conversion.
+         * Loading the integer bits into a floating-point register changes
+         * values such as the screen width into tiny subnormal numbers. */
         emit_load(program, out, "x17", operand);
         out << "\tscvtf " << reg << ", x17\n";
     } else {
@@ -292,9 +301,9 @@ std::string lower_frame_registers(const std::string &body,
     return out.str();
 }
 
-// Reserve x9-x15 and d17-d23 for repeated scalar accesses. The instruction
-// emitter uses x0-x7/d0-d7 for arguments and x16/x17/d16 for scratch.
-// Only fold the exact address/load and address/store sequences emitted above.
+/** @brief Reserve x9-x15 and d17-d23 for repeated scalar accesses. The instruction
+ * emitter uses x0-x7/d0-d7 for arguments and x16/x17/d16 for scratch.
+ * Only fold the exact address/load and address/store sequences emitted above. */
 void allocate_local_registers(std::ostream &out, const std::string &body,
                               const std::unordered_set<std::string> &aligned) {
     struct Access {
@@ -306,7 +315,7 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
     std::unordered_map<std::string, std::vector<Access>> uses;
     auto finish_block = [&] {
         unsigned integer = 9, floating = 17;
-        // Visit in source order so allocation is deterministic.
+        /** @brief Visit in source order so allocation is deterministic. */
         for (size_t i = 0; i < lines.size(); ++i) {
             if (!lines[i].starts_with("\tadrp x16, "))
                 continue;
@@ -327,8 +336,8 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
             for (const auto &a : accesses)
                 if (a.store) last_store = &a;
             for (const auto &a : accesses) {
-                // Keep the first read and final write in memory. Intermediate
-                // writes stay in the register until overwritten.
+                /** @brief Keep the first read and final write in memory. Intermediate
+                 * writes stay in the register until overwritten. */
                 if (&a == &accesses.front() && !a.store) {
                     lines[a.line + 2] += "\n" + move + slot + ", " + a.reg;
                 } else if (&a == last_store) {
@@ -341,8 +350,8 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
                 }
             }
         }
-        // Darwin's scaled 64-bit PAGEOFF relocation requires 8-byte
-        // alignment. Only fold definitions whose layout we control here.
+        /** @brief Darwin's scaled 64-bit PAGEOFF relocation requires 8-byte
+         * alignment. Only fold definitions whose layout we control here. */
         for (const auto &[address, accesses] : uses) {
             const auto symbol = address.substr(11, address.size() - 16);
             if (!aligned.contains(symbol))
@@ -381,8 +390,8 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
                 }
             }
         }
-        // Calls clobber volatile registers. Indirect memory operations can
-        // alias any variable. Never carry assignments across control flow.
+        /** @brief Calls clobber volatile registers. Indirect memory operations can
+         * alias any variable. Never carry assignments across control flow. */
         if (!line.starts_with('\t') || line.starts_with("\tb") ||
             line.starts_with("\tcb") || line.starts_with("\ttb") ||
             line.starts_with("\tret") || line.find('[') != std::string::npos) {
@@ -409,10 +418,11 @@ std::string_view arm64_reference(std::string_view line) {
     return {};
 }
 
-// Operate on the backend's own canonical assembly, before assembly by clang.
-// Local register-cache moves have no users beyond their basic block.
+/** @brief Operate on the backend's own canonical assembly, before assembly by clang.
+ * Local register-cache moves have no users beyond their basic block. */
 void finish_arm64(std::ostream &out, const std::string &body, bool private_slots,
-                  const std::string &unit) {
+                  const std::string &unit, std::unordered_set<std::string> scratch,
+                  const std::unordered_set<std::string> &procedures) {
     std::vector<std::string> code;
     std::unordered_map<std::string, unsigned> refs;
     std::istringstream input(body);
@@ -422,9 +432,9 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         code.push_back(line);
     }
     auto compact = [&] { std::erase(code, std::string{}); };
-    // A branch diamond with two tests and a shared true/false arm.
-    // The second operand is an ordinary private integer, so loading it
-    // unconditionally is safe. CCMP supplies the skipped test's Z flag.
+    /** @brief A branch diamond with two tests and a shared true/false arm.
+     * The second operand is an ordinary private integer, so loading it
+     * unconditionally is safe. CCMP supplies the skipped test's Z flag. */
     for (size_t i = 0; private_slots && i+13 < code.size(); ++i) {
         auto *a = code.data()+i;
         if (!a[0].starts_with("\tb.") || !a[1].starts_with("\tadrp x16, _" + unit + "_") ||
@@ -465,7 +475,7 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         if (line.starts_with(".") && line.ends_with(':') && !refs.contains(line.substr(0,line.size()-1)))
             line.clear();
     compact();
-    // Forward an immediately stored value to the following load.
+    /** @brief Forward an immediately stored value to the following load. */
     for (size_t i = 0; i+3 < code.size(); ++i) {
         auto *a = code.data()+i;
         if (a[0].starts_with("\tadrp x16, _" + unit + "_") && a[0] == a[2] &&
@@ -475,13 +485,18 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         }
     }
     compact();
-    // Follow both successors when checking whether a private scratch value
-    // can reach a read. Returns and calls into this unit are conservative
-    // barriers. Only scalar slots with no address escape are candidates.
+    /** @brief Only non-escaping scalar slots are candidates for dead stores. */
     std::unordered_map<std::string, size_t> targets;
     for (size_t i = 0; i < code.size(); ++i)
         if (code[i].ends_with(':')) targets[code[i].substr(0, code[i].size()-1)] = i;
+    /** @brief Follow local calls and conservatively join all possible
+     * return continuations. Native entry labels bypass the public slot shim. */
+    std::vector<size_t> continuations;
+    for (size_t j = 0; j < code.size(); ++j)
+        if (code[j].starts_with("\tbl ") && targets.contains(code[j].substr(4)))
+            continuations.push_back(j+1);
     auto dead_after = [&](size_t first, const std::string &symbol) {
+        bool joined_returns = false;
         std::vector<size_t> todo{first};
         std::unordered_set<size_t> seen;
         while (!todo.empty()) {
@@ -491,8 +506,15 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
             if (!seen.insert(j).second) continue;
             const auto &line = code[j];
             if (line == "\tbl _exit") continue;
-            if (line == "\tret" || (line.starts_with("\tbl ") && targets.contains(line.substr(4))))
-                return false;
+            if (line == "\tret") {
+                if (!joined_returns) todo.insert(todo.end(), continuations.begin(), continuations.end());
+                joined_returns = true;
+                continue;
+            }
+            if (line.starts_with("\tbl ") && targets.contains(line.substr(4))) {
+                todo.push_back(targets.at(line.substr(4)));
+                continue;
+            }
             if (line.find(symbol + "@") != std::string::npos && !line.starts_with("\tadrp ")) {
                 if (line.starts_with("\tstr ") && line.ends_with(", " + symbol + "@PAGEOFF]"))
                     continue;
@@ -510,14 +532,13 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         return true;
     };
     if (private_slots) {
-        std::unordered_set<std::string> scratch;
         for (const auto *reg : {"rax","rbx","rcx","rdx","rsi","rdi","r8","r9","r10","r11"})
             scratch.insert("_" + unit + "_" + reg);
         std::unordered_set<std::string> read;
         for (const auto &line : code) {
-            // A load into an argument register can use ADD @PAGEOFF followed
-            // by LDR [x16]. Treat address materialization as a potential read,
-            // just as dead_after does for the individual control-flow paths.
+            /** @brief A load into an argument register can use ADD @PAGEOFF followed
+             * by LDR [x16]. Treat address materialization as a potential read,
+             * just as dead_after does for the individual control-flow paths. */
             for (const auto &symbol : scratch) {
                 if (line.find(symbol + "@PAGEOFF") != std::string::npos &&
                     !(line.starts_with("\tstr ") && line.ends_with(", " + symbol + "@PAGEOFF]")))
@@ -528,7 +549,8 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
             auto &a = code[i];
             if (!a.starts_with("\tadrp x16, ") || !a.ends_with("@PAGE")) continue;
             const auto symbol = a.substr(11,a.size()-16);
-            if (scratch.contains(symbol) && code[i+1] == "\tstr x0, [x16, " + symbol + "@PAGEOFF]" &&
+            if (scratch.contains(symbol) && code[i+1].starts_with("\tstr x") &&
+                code[i+1].ends_with(", [x16, " + symbol + "@PAGEOFF]") &&
                 (!read.contains(symbol) || dead_after(i+2, symbol))) {
                 a.clear();
                 code[i+1].clear();
@@ -536,7 +558,7 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         }
     }
     compact();
-    // Iterate backwards so dropping one copy can expose an earlier pair.
+    /** @brief Iterate backwards so dropping one copy can expose an earlier pair. */
     for (size_t i = code.size(); i-- > 0;) {
         auto &a = code[i];
         if (!a.starts_with("\tmov x") || !a.ends_with(", x0")) continue;
@@ -563,7 +585,7 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
     for (size_t i = 0; i+1 < code.size(); ++i) {
         auto &a = code[i], &b = code[i+1];
         if (a == "\tcmp x0, #0" && (b.starts_with("\tb.eq ") || b.starts_with("\tb.ne "))) {
-            // Only replace CMP when both successors overwrite flags first.
+            /** @brief Only replace CMP when both successors overwrite flags first. */
             auto flags_dead = [&](size_t j) {
                 std::unordered_set<size_t> visited;
                 for (; j < code.size(); ++j) {
@@ -593,9 +615,9 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         }
     }
     compact();
-    // x8 is unused by this scalar backend (no indirect structure returns).
-    // Cache one proven page per straight-line region, without assuming that
-    // different symbols share a page at link time.
+    /** @brief x8 is unused by this scalar backend (no indirect structure returns).
+     * Cache one proven page per straight-line region, without assuming that
+     * different symbols share a page at link time. */
     std::unordered_map<std::string, size_t> pages;
     for (size_t i = 0; i+1 < code.size(); ++i) {
         auto &line = code[i];
@@ -620,16 +642,15 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
             pages.clear();
         }
     }
-    // A scaled access leaves the page base in x16 intact.
+    /** @brief A scaled access leaves the page base in x16 intact. */
     for (size_t i = 2; i < code.size(); ++i)
         if (code[i].starts_with("\tadrp x16, ") && code[i] == code[i-2] &&
             (code[i-1].starts_with("\tldr x0, [x16, ") || code[i-1].starts_with("\tstr x0, [x16, ")))
             code[i].clear();
-    /** @brief Test only recognizable kills of the emitter's x0/x1 scratch
-     * registers. Calls, escapes and unknown transfers are conservative. */
-    targets.clear();
-    for (size_t j = 0; j < code.size(); ++j)
-        if (code[j].ends_with(':')) targets.emplace(code[j].substr(0, code[j].size()-1), j);
+    /** @brief Track scratch uses on both branch successors. Calls consume
+     * argument registers and clobber the volatile register cache. */
+    compact();
+    std::unordered_set<size_t> void_returns;
     const auto scratch_dead = [&](size_t first, std::string_view reg) {
         std::vector<size_t> todo{first};
         std::unordered_set<size_t> seen;
@@ -652,7 +673,12 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
             if (j >= code.size()) return false;
             if (!seen.insert(j).second) continue;
             const std::string_view line(code[j]);
-            if (line.starts_with("\tbl ") || line == "\tret" || line.starts_with("\tbr")) return false;
+            if (void_returns.contains(j) || line == "\tbl _free_program_args" ||
+                (line == "\tbl _exit" && reg != "x0")) continue;
+            if (line.starts_with("\tbl ") || line == "\tret" || line.starts_with("\tbr")) {
+                if (reg == "x0" || (reg == "x1" && line.starts_with("\tbl "))) return false;
+                continue;
+            }
             if (line.starts_with("\tb ") || line.starts_with("\tb.") || line.starts_with("\tcb") ||
                 line.starts_with("\ttb")) {
                 if (mentions(line)) return false;
@@ -669,7 +695,9 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
                     !(line.starts_with("\tldr ") || line.starts_with("\tmov ") ||
                       line.starts_with("\tmovz ") || line.starts_with("\tmovn ") ||
                       line.starts_with("\tadrp ") || line.starts_with("\tadd ") ||
-                      line.starts_with("\tsub ") || line.starts_with("\tmul ")))
+                      line.starts_with("\tsub ") || line.starts_with("\tmul ") ||
+                      line.starts_with("\tsdiv ") || line.starts_with("\tmsub ") ||
+                      line.starts_with("\tmadd ")))
                     return false;
                 continue;
             }
@@ -680,43 +708,107 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
     const auto callee_reg = [](std::string_view reg) {
         return reg.size() == 3 && reg.starts_with("x2") && reg[2] >= '0' && reg[2] <= '8';
     };
-    for (size_t i = 0; i + 1 < code.size(); ++i) {
-        auto &a = code[i], &b = code[i+1];
-        if ((a.starts_with("\tb ") || a == "\tret") && b.starts_with("\tb ")) {
-            b.clear();
-            continue;
+    const auto fold_copies = [&] {
+        targets.clear();
+        void_returns.clear();
+        bool procedure = false;
+        for (size_t j = 0; j < code.size(); ++j) {
+            if (code[j].starts_with("\t.globl ")) procedure = procedures.contains(code[j].substr(8));
+            if (procedure && code[j] == "\tret") void_returns.insert(j);
+            if (code[j].ends_with(':')) targets.emplace(code[j].substr(0, code[j].size()-1), j);
         }
-        if (a.starts_with("\tmov x0, ") && callee_reg(a.substr(9))) {
-            const auto src = a.substr(9);
-            if ((b.starts_with("\tcmp x0, #") || b.starts_with("\tcmn x0, #")) && scratch_dead(i+2, "x0")) {
-                b.replace(5, 2, src);
+        for (size_t i = 0; i + 1 < code.size(); ++i) {
+            auto &a = code[i], &b = code[i+1];
+            if ((a.starts_with("\tb ") || a == "\tret") && b.starts_with("\tb ")) {
+                b.clear();
+                continue;
+            }
+            if (a.starts_with("\tmov x0, ") && scratch_dead(i+1, "x0")) {
                 a.clear();
-            } else if (i+2 < code.size() &&
-                (b.starts_with("\tadd x0, x0, #") || b.starts_with("\tsub x0, x0, #")) &&
-                code[i+2] == "\tmov " + src + ", x0" && scratch_dead(i+3, "x0")) {
-                b.replace(9, 2, src);
-                b.replace(5, 2, src);
-                a.clear();
-                code[i+2].clear();
-            } else if (i+5 < code.size() && b.starts_with("\tmov ") &&
-                callee_reg(b.substr(5, 3)) && b.ends_with(", x0") &&
-                code[i+2] == "\tmov x0, " + b.substr(5, 3) &&
-                code[i+3].starts_with("\tmov x1, #") &&
-                code[i+4] == "\tmul x0, x0, x1" &&
-                code[i+5] == b && scratch_dead(i+6, "x0")) {
-                code[i+4] = "\tmul " + b.substr(5, 3) + ", " + src + ", x1";
+                continue;
+            }
+            if (a.starts_with("\tmov x") && a.find(", x") != std::string::npos &&
+                (b.starts_with("\tadd x") || b.starts_with("\tsub x") || b.starts_with("\tmul x"))) {
+                const auto dst = a.substr(5, a.find(',')-5);
+                const auto src = a.substr(a.rfind(' ')+1);
+                const auto prefix = b.substr(0, 5) + dst + ", " + dst + ", ";
+                if (callee_reg(dst) && b.starts_with(prefix) && !b.ends_with(" " + dst) && src != "xzr") {
+                    b.replace(7 + dst.size(), dst.size(), src);
+                    a.clear();
+                    continue;
+                }
+            }
+            if (a.starts_with("\tmov x") && b.starts_with("\tmov x")) {
+                const auto dst = a.substr(5, a.find(',')-5);
+                const auto src = a.substr(a.find(',')+2);
+                if (b == "\tmov " + src + ", " + dst) {
+                    b.clear();
+                    continue;
+                }
+                if ((dst == "x0" || dst == "x9" || (dst.size() == 3 && dst.starts_with("x1") &&
+                    dst[2] <= '5')) && b.ends_with(", " + dst) && scratch_dead(i+2, dst)) {
+                    b.replace(b.rfind(' ')+1, dst.size(), src);
+                    a.clear();
+                    continue;
+                }
+            }
+            /** Fold an ALU operation into its final destination only when
+             * the intervening copies and both scratch results are dead. */
+            if (i+3 < code.size() && a.starts_with("\tmov x0, x") && b.starts_with("\tmov x1, x") &&
+                b != "\tmov x1, x0" && (code[i+2] == "\tadd x0, x0, x1" ||
+                code[i+2] == "\tsub x0, x0, x1" || code[i+2] == "\tmul x0, x0, x1") &&
+                code[i+3].starts_with("\tmov x") && code[i+3].ends_with(", x0") &&
+                callee_reg(code[i+3].substr(5, 3)) && scratch_dead(i+4, "x0") && scratch_dead(i+4, "x1")) {
+                const auto dst = code[i+3].substr(5, 3);
+                const auto src = a.substr(9);
+                code[i+2] = code[i+2].substr(0, 5) + dst + ", " + src + ", " + b.substr(9);
                 a.clear();
                 b.clear();
-                code[i+2].clear();
-                code[i+5].clear();
+                code[i+3].clear();
+                continue;
             }
-        } else if (a.starts_with("\tmov x1, ") && callee_reg(a.substr(9)) &&
-            b == "\tstr xzr, [x0, x1, lsl #3]" && scratch_dead(i+2, "x1")) {
-            b.replace(b.find(", x1,") + 2, 2, a.substr(9));
-            a.clear();
+            if (a.starts_with("\tmov x0, x") && !a.ends_with("xzr")) {
+                const auto src = a.substr(9);
+                if ((b.starts_with("\tcbz x0, ") || b.starts_with("\tcbnz x0, ")) &&
+                    targets.contains(std::string(arm64_reference(b))) && scratch_dead(i+2, "x0") &&
+                    scratch_dead(targets.at(std::string(arm64_reference(b))), "x0")) {
+                    b.replace(b.find("x0"), 2, src);
+                    a.clear();
+                } else if ((b.starts_with("\tcmp x0, #") || b.starts_with("\tcmn x0, #")) && scratch_dead(i+2, "x0")) {
+                    b.replace(5, 2, src);
+                    a.clear();
+                } else if (i+2 < code.size() && callee_reg(src) &&
+                    (b.starts_with("\tadd x0, x0, #") || b.starts_with("\tsub x0, x0, #")) &&
+                    code[i+2] == "\tmov " + src + ", x0" && scratch_dead(i+3, "x0")) {
+                    b.replace(9, 2, src);
+                    b.replace(5, 2, src);
+                    a.clear();
+                    code[i+2].clear();
+                } else if (i+5 < code.size() && callee_reg(src) && b.starts_with("\tmov ") &&
+                    callee_reg(b.substr(5, 3)) && b.ends_with(", x0") &&
+                    code[i+2] == "\tmov x0, " + b.substr(5, 3) &&
+                    code[i+3].starts_with("\tmov x1, #") &&
+                    code[i+4] == "\tmul x0, x0, x1" &&
+                    code[i+5] == b && scratch_dead(i+6, "x0")) {
+                    code[i+4] = "\tmul " + b.substr(5, 3) + ", " + src + ", x1";
+                    a.clear();
+                    b.clear();
+                    code[i+2].clear();
+                    code[i+5].clear();
+                }
+            } else if (a.starts_with("\tmov x1, ") && callee_reg(a.substr(9)) &&
+                (b.starts_with("\tldr x") || (b.starts_with("\tstr x") && !b.starts_with("\tstr x1, "))) &&
+                b.ends_with("[x0, x1, lsl #3]") && scratch_dead(i+2, "x1")) {
+                b.replace(b.find(", x1,") + 2, 2, a.substr(9));
+                a.clear();
+            }
         }
+    };
+    for (size_t previous = code.size() + 1; previous != code.size();) {
+        previous = code.size();
+        fold_copies();
+        compact();
     }
-    compact();
 
     /** @brief Collect surviving references before removing declarations.
      * A .globl is part of the unit ABI even when no instruction uses it. */
@@ -753,7 +845,7 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         if (!line.empty()) out << line << '\n';
 }
 
-} // namespace
+}
 
 void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::ostringstream out;
@@ -952,8 +1044,10 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             out << "\t.extern " << symbol << "\n";
     }
 
-    // Labels are entry points, including exported procedures. Never consume
-    // one in a multi-instruction rewrite unless it is a private diamond arm.
+    if (declared_externals.insert("_puts").second) out << "\t.extern _puts\n";
+
+    /** @brief Labels are entry points, including exported procedures. Never consume
+     * one in a multi-instruction rewrite unless it is a private diamond arm. */
     std::unordered_set<size_t> entries;
     std::unordered_map<std::string, size_t> references;
     for (const auto &[label, info] : labels)
@@ -976,8 +1070,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         return true;
     };
     std::vector<bool> omit(inc.size());
-    // A separate module receives values in its own named slots. Private
-    // non-address-taken integers other than the CALL result cannot change.
+    /** A separate module receives values in its own named slots. Private
+     * non-address-taken integers other than the CALL result cannot change. */
     if (private_slots) {
         for (size_t i = 0; i < inc.size(); ++i) {
             if (inc[i].instruction != CALL || inc[i].op1.op.find('.') == std::string::npos ||
@@ -1023,6 +1117,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                (op >= ADD && op <= MOD);
     };
     std::unordered_map<size_t, std::unordered_map<std::string, Operand>> call_inputs;
+    std::unordered_map<size_t, size_t> saved_until;
+    std::unordered_set<size_t> void_entries;
     const auto reads = [&](size_t i, const std::string &slot) {
         const auto &ins = inc[i];
         const auto op = ins.instruction;
@@ -1034,7 +1130,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             (op >= ADD && op <= MOD && ins.op3.op.empty());
         return (reads_destination && !branch(op) && op != CALL && op != INVOKE && same(ins.op1)) ||
             same(ins.op2) || same(ins.op3) || std::any_of(ins.vop.begin(), ins.vop.end(), same) ||
-            (op == RET && slot == "rax");
+            (op == RET && slot == "rax" && !void_entries.contains(routine[i]));
     };
     const auto writes = [&](size_t i, const std::string &slot) {
         const auto &ins = inc[i];
@@ -1080,6 +1176,13 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 continue;
             }
             const auto op = inc[i].instruction;
+            /** A balanced save carries its input to the continuation. Only
+             * a real use inside or after the pair makes that input live. */
+            if (saved_until.contains(i) && inc[i].op1.op == slot) {
+                pending.push_back(saved_until.at(i) + 1);
+                pending.push_back(i + 1);
+                continue;
+            }
             if (reads(i, slot)) return true;
             if (writes(i, slot) || op == EXIT || op == DONE) continue;
             if (op == RET) {
@@ -1113,6 +1216,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     const auto remove_saves = [&](const std::vector<bool> *eligible = nullptr) {
         if (!private_slots || crosses_routines) return;
         std::vector<size_t> pushes;
+        saved_until.clear();
         for (size_t i = 0; i < inc.size(); ++i) {
             const auto &ins = inc[i];
             const auto op = ins.instruction;
@@ -1125,6 +1229,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             pushes.pop_back();
             const auto &slot = ins.op1.op;
             if ((eligible && !(*eligible)[i]) || !local_int(ins.op1) || inc[save].op1.op != slot) continue;
+            saved_until.emplace(save, i);
+        }
+        for (const auto &[save, i] : saved_until) {
+            const auto &ins = inc[i];
+            const auto &slot = ins.op1.op;
             const auto symbol = arm_symbol(*this, ins.op1);
             bool changed = false;
             for (size_t j = save + 1; j < i && !changed; ++j) {
@@ -1137,6 +1246,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (!changed || !read_before_write({i + 1}, slot))
                 omit[save] = omit[i] = true;
         }
+        saved_until.clear();
     };
     remove_saves();
 
@@ -1147,6 +1257,20 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::unordered_map<size_t, ArmFrame> frames{{0, {}}};
     for (const auto &[label, info] : labels)
         if (info.second) frames.try_emplace(info.first);
+    /** @brief Share puts selection between frame planning and emission. */
+    const auto use_puts = [&](size_t pc) {
+        const auto &instruction = inc[pc];
+        const auto literal = [&](const Operand &arg, std::string_view text) {
+            return isVariable(arg.op) && read_only_strings.contains(arm_symbol(*this, arg)) &&
+                getVariable(arg.op).var_value.str_value == text;
+        };
+        return instruction.instruction == PRINT && pc + 1 < inc.size() && !entries.contains(pc + 1) &&
+            literal(instruction.op1, "%s") && isVariable(instruction.op2.op) &&
+            getVariable(instruction.op2.op).type == VarType::VAR_STRING &&
+            instruction.op3.op.empty() && instruction.vop.empty() &&
+            inc[pc + 1].instruction == PRINT && literal(inc[pc + 1].op1, "\n") &&
+            inc[pc + 1].op2.op.empty() && inc[pc + 1].op3.op.empty() && inc[pc + 1].vop.empty();
+    };
     std::vector<size_t> frame_owner(inc.size()), stack_slot(inc.size());
     size_t owner = 0, depth = 0;
     for (size_t pc = 0; pc < inc.size(); ++pc) {
@@ -1170,16 +1294,16 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (!depth) frame.fixed = false;
             else stack_slot[pc] = --depth * 8;
         }
-        if (op == PRINT || op == STRING_PRINT || op == INVOKE) {
+        if ((op == PRINT && !use_puts(pc)) || op == STRING_PRINT || op == INVOKE) {
             size_t count = !ins.op2.op.empty() + !ins.op3.op.empty();
             count += std::count_if(ins.vop.begin(), ins.vop.end(), [](const Operand &arg) {
                 return !arg.op.empty();
             });
             if (op == STRING_PRINT && count) --count;
-            /** Overestimate by one word per operand. A fixed call can only
-             * need this area if at least one register bank can overflow. */
-            if (op != INVOKE || count > 8 || variadic_prefix(ins.op1.op))
-                frame.outgoing = std::max(frame.outgoing, count * 8);
+            /** Each fixed register bank holds eight arguments. Unnamed
+             * Darwin arguments start on the stack after the named prefix. */
+            if (op == INVOKE) count -= std::min(count, variadic_prefix(ins.op1.op).value_or(8));
+            frame.outgoing = std::max(frame.outgoing, count * 8);
         }
         frame.uses_x19 |= needs_parity ||
             (op == EXIT && !object && uses_std_module && ins.op1.type != OperandType::OP_CONSTANT);
@@ -1212,6 +1336,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
      * same frame and the first write is on its unconditional entry path.
      */
     std::unordered_map<std::string, unsigned> registers;
+    std::unordered_set<std::string> local_slots;
     std::unordered_map<size_t, std::vector<Operand>> native_parameters;
     if (private_slots && !cross_frame) {
         std::unordered_map<size_t, std::string> function_names;
@@ -1258,6 +1383,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     const bool parameter = inc[use.front()].instruction == MOV &&
                         arg.op == slot && inc[use.front()].op2.op.starts_with("r") &&
                         plain_range(entry + 1, use.front());
+                    local_slots.insert(symbol);
                     candidates.emplace_back(use.size() + (parameter ? inc.size() : 0), symbol);
                 }
             }
@@ -1340,6 +1466,65 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::vector<bool> fixed_slots(inc.size());
     for (size_t i = 0; i < inc.size(); ++i) fixed_slots[i] = frames.at(frame_owner[i]).fixed;
     remove_saves(&fixed_slots);
+    /** @brief Repack surviving saves after argument forwarding. */
+    depth = 0;
+    for (auto &[entry, frame] : frames)
+        if (frame.fixed) frame.saves = 0;
+    for (size_t i = 0; i < end_code; ++i) {
+        auto &frame = frames.at(frame_owner[i]);
+        if (omit[i] || !frame.fixed) continue;
+        if (inc[i].instruction == PUSH) {
+            stack_slot[i] = depth * 8;
+            frame.saves = std::max(frame.saves, ++depth * 8);
+        } else if (inc[i].instruction == POP) stack_slot[i] = --depth * 8;
+    }
+
+    /** @brief Elide implicit procedure results only if no caller observes
+     * them. Propagate result demand through chains of returning procedures. */
+    std::unordered_set<size_t> direct_results;
+    if (private_slots && !cross_frame && isVariable("rax") &&
+        getVariable("rax").type == VarType::VAR_INTEGER) {
+        for (const auto &[label, location] : labels)
+            if (location.second && label.starts_with("PROC_") && returns_to.contains(location.first))
+                void_entries.insert(location.first);
+        for (bool change = true; change;) {
+            change = false;
+            for (const auto &[entry, callers] : returns_to)
+                if (void_entries.contains(entry) && read_before_write(callers, "rax")) {
+                    void_entries.erase(entry);
+                    change = true;
+                }
+        }
+        /** Each predecessor must materialize the result immediately before
+         * the common exit. Reject aliases, other uses and alternate entries. */
+        for (const auto &[label, location] : labels) {
+            if (!location.second || !label.starts_with("FUNC_")) continue;
+            const auto suffix = label.substr(5);
+            const auto end = "FUNC_END_" + suffix;
+            if (!labels.contains(end)) continue;
+            const auto last = labels.at(end).first;
+            const auto slot = "__funcret_" + suffix;
+            if (labels.at(end).second || last <= location.first || last + 1 >= end_code || routine[last] != location.first ||
+                inc[last].instruction != MOV || inc[last].op1.op != "rax" ||
+                inc[last].op2.op != slot || !local_int(inc[last].op2) ||
+                inc[last+1].instruction != RET || entries.contains(last+1)) continue;
+            const auto assigns = [&](size_t j) {
+                return j >= location.first && j < last && inc[j].instruction == MOV &&
+                    inc[j].op1.op == slot && inc[j].op2.type == OperandType::OP_CONSTANT;
+            };
+            bool valid = assigns(last-1);
+            for (size_t j = 0; valid && j < end_code; ++j) {
+                if ((reads(j, slot) && j != last) || (writes(j, slot) && !assigns(j))) valid = false;
+                if (valid && (branch(inc[j].instruction) || inc[j].instruction == CALL) && destination(j) == last)
+                    valid = j && assigns(j-1) && inc[j].instruction == JMP && !entries.contains(j);
+            }
+            if (!valid) continue;
+            for (size_t j = location.first; j < last; ++j)
+                if (assigns(j)) direct_results.insert(j);
+            omit[last] = true;
+            direct_results.insert(last+1);
+        }
+    }
 
     /** @brief The value restored from a fixed slot is still in that slot
      * when the next operation immediately saves the same variable again. */
@@ -1368,9 +1553,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             out << "\tbl _set_program_args\n";
     }
 
-    // Pack consecutive, balanced scalar saves immediately surrounding an
-    // MXVM procedure call. Preserve reverse restore order. Values are raw
-    // 64-bit words, including doubles. Leave indexed VM stack frames alone.
+    /** @brief Pack consecutive, balanced scalar saves immediately surrounding an
+     * MXVM procedure call. Preserve reverse restore order. Values are raw
+     * 64-bit words, including doubles. Leave indexed VM stack frames alone. */
     struct SpillGroup { size_t count = 0; bool restore = false; };
     std::unordered_map<size_t, SpillGroup> groups;
     if (std::none_of(inc.begin(), inc.end(), [](const Instruction &op) {
@@ -1469,6 +1654,10 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             continue;
         }
         if (omit[pc] || reused_saves.contains(pc)) continue;
+        if (direct_results.contains(pc) && instruction.instruction == MOV) {
+            emit_load(*this, out, "x0", instruction.op2);
+            continue;
+        }
         if (instruction.instruction == DONE && pc && inc[pc-1].instruction == EXIT &&
             !entries.contains(pc)) {
             done_found = true;
@@ -1503,7 +1692,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 continue;
             }
         }
-        // Collapse a single-entry branch diamond assigning opposite booleans.
+        /** @brief Collapse a single-entry branch diamond assigning opposite booleans. */
         if (pc + 4 < inc.size() && (instruction.instruction == JE || instruction.instruction == JNE) &&
             inc[pc+1].instruction == MOV && inc[pc+2].instruction == JMP &&
             inc[pc+3].instruction == MOV && plain_range(pc+1, pc+2)) {
@@ -1519,7 +1708,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 }) == 1) {
                 const bool eq = (instruction.instruction == JE) == (b.op2.op == "1");
                 out << "\tcset x0, " << (eq ? "eq" : "ne") << "\n";
-                emit_store(*this, out, "x0", a.op1);
+                if (!direct_results.contains(pc+1)) emit_store(*this, out, "x0", a.op1);
                 pc += 3;
                 continue;
             }
@@ -1568,8 +1757,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 continue;
             }
         }
-        // t = n; t /= k; q = t; t = n; t %= k. The quotient
-        // remains in x0 across the two stores (only x16 is scratch).
+        /** @brief t = n; t /= k; q = t; t = n; t %= k. The quotient
+         * remains in x0 across the two stores (only x16 is scratch). */
         if (pc + 4 < inc.size() && instruction.instruction == MOV &&
             inc[pc+1].instruction == DIV && inc[pc+2].instruction == MOV &&
             inc[pc+3].instruction == MOV && inc[pc+4].instruction == MOD &&
@@ -1610,8 +1799,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         if (auto group = groups.find(pc); group != groups.end()) {
             const auto [count, restore] = group->second;
             const size_t bytes = (count*8 + 15) & ~size_t(15);
-            // Layout follows pop order. Fold allocation into the first STP
-            // and release into the last LDP when there is a single pair.
+            /** @brief Layout follows pop order. Fold allocation into the first STP
+             * and release into the last LDP when there is a single pair. */
             if (!restore && count > 2) adjust_stack(out, "sub", bytes);
             for (size_t k = 0; k < count;) {
                 const bool pair = count-k >= 2;
@@ -1723,18 +1912,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             break;
         case PRINT:
         case STRING_PRINT: {
-            const auto literal = [&](const Operand &arg, std::string_view text) {
-                return isVariable(arg.op) && read_only_strings.contains(arm_symbol(*this, arg)) &&
-                    getVariable(arg.op).var_value.str_value == text;
-            };
-            if (instruction.instruction == PRINT && pc + 1 < inc.size() && !entries.contains(pc + 1) &&
-                literal(instruction.op1, "%s") && isVariable(instruction.op2.op) &&
-                getVariable(instruction.op2.op).type == VarType::VAR_STRING &&
-                instruction.op3.op.empty() && instruction.vop.empty() &&
-                inc[pc + 1].instruction == PRINT && literal(inc[pc + 1].op1, "\n") &&
-                inc[pc + 1].op2.op.empty() && inc[pc + 1].op3.op.empty() && inc[pc + 1].vop.empty()) {
+            if (use_puts(pc)) {
                 emit_load(*this, out, "x0", instruction.op2);
-                out << "\tbl _puts\n";
+                out << "\tbl _puts\n\tsxtw x0, w0\n";
                 ++pc;
                 break;
             }
@@ -1743,7 +1923,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (!into_buffer && !instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
-            // Darwin ARM64 passes variadic arguments on the stack.
+            /** @brief Darwin ARM64 passes variadic arguments on the stack. */
             const size_t stack_bytes = (args.size() * 8 + 15) & ~size_t(15);
             if (stack_bytes != 0) {
                 if (!frame.fixed) adjust_stack(out, "sub", stack_bytes);
@@ -1762,10 +1942,10 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_load(*this, out, "x0", instruction.op1, bytes != 0);
                 emit_imm(out, "x1", std::to_string(bytes ? bytes : 4096));
                 emit_load(*this, out, "x2", instruction.op2);
-                out << "\tbl _snprintf\n";
+                out << "\tbl _snprintf\n\tsxtw x0, w0\n";
             } else {
                 emit_load(*this, out, "x0", instruction.op1);
-                out << "\tbl _printf\n";
+                out << "\tbl _printf\n\tsxtw x0, w0\n";
             }
             if (stack_bytes != 0) {
                 if (!frame.fixed) adjust_stack(out, "add", stack_bytes);
@@ -1816,9 +1996,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 out << "\tcmp x0, x1\n";
                 if (!needs_parity)
                     break;
-                // Keep the x86 parity-flag equivalent in x19 for JP/JNP.
-                // ARM has no parity flag, so calculate parity of the low byte
-                // of the subtraction result explicitly.
+                /** @brief Keep the x86 parity-flag equivalent in x19 for JP/JNP.
+                 * ARM has no parity flag, so calculate parity of the low byte
+                 * of the subtraction result explicitly. */
                 out << "\tsub x17, x0, x1\n\tand x17, x17, #255\n"
                     << "\teor x17, x17, x17, lsr #4\n\teor x17, x17, x17, lsr #2\n"
                     << "\teor x17, x17, x17, lsr #1\n\tand x19, x17, #1\n";
@@ -1868,7 +2048,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             } else {
                 out << "\tbl " << getPlatformSymbolName(getMangledName(instruction.op1)) << "\n";
             }
-            if (isVariable("rax")) {
+            if (isVariable("rax") && !void_entries.contains(destination(pc))) {
                 Operand result;
                 result.op = "rax";
                 if (getVariable("rax").type == VarType::VAR_FLOAT) {
@@ -1913,7 +2093,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 } else if (!unnamed && !floating && integer_register < 8) {
                     emit_integer_argument(*this, out, "x" + std::to_string(integer_register++), arg);
                 } else {
-                    // Darwin packs fixed stack arguments at their natural size and alignment.
+                    /** @brief Darwin packs fixed stack arguments at their natural size and alignment. */
                     stack_size = (stack_size + parameter.size - 1) & ~(parameter.size - 1);
                     stack_args.push_back({arg, parameter, stack_size});
                     stack_size += parameter.size;
@@ -1941,8 +2121,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             }
             out << "\tbl " << getPlatformSymbolName(name == "abs" ? "llabs" : name) << "\n";
             emit_call_result(out, signature);
-            if (variadic || name == "isdigit" || name == "isalpha" || name == "isspace" ||
-                name == "toupper" || name == "tolower")
+            if (variadic)
                 out << "\tsxtw x0, w0\n";
             if (stack_bytes != 0) {
                 if (!frame.fixed) adjust_stack(out, "add", stack_bytes);
@@ -1990,7 +2169,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_store(*this, out, "x0", instruction.op1);
             break;
         case RET:
-            if (isVariable("rax")) {
+            if (isVariable("rax") && !void_entries.contains(routine[pc]) && !direct_results.contains(pc)) {
                 Operand result;
                 result.op = "rax";
                 if (getVariable("rax").type == VarType::VAR_FLOAT)
@@ -2205,9 +2384,13 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     }
     std::ostringstream allocated;
     allocate_local_registers(allocated, lower_frame_registers(out.str(), registers), aligned);
-    finish_arm64(output, allocated.str(), private_slots, name);
+    std::unordered_set<std::string> procedures;
+    for (const auto &[label, location] : labels)
+        if (location.second && void_entries.contains(location.first))
+            procedures.insert(getPlatformSymbolName(name + "_" + label));
+    finish_arm64(output, allocated.str(), private_slots && !cross_frame, name, std::move(local_slots), procedures);
     std::cout << Col("MXVM: Compiled: ", mx::Color::BRIGHT_BLUE) << name << ".s"
               << Col(" platform: ", mx::Color::BRIGHT_CYAN) << "macOS ARM64\n";
 }
 
-} // namespace mxvm
+}

@@ -4,6 +4,11 @@ program Arm64Abi {
         int rbx = 0
         int rcx = 0
         int result = 0
+        int __funcret_Choice = 0
+        int r8 = 0
+        int counter = 2
+        string text_format = "%s"
+        string newline = "\n"
         int piece_y = 17
         int unused_data = 123
         ptr unused_pointer = null
@@ -49,6 +54,21 @@ program Arm64Abi {
         pop rbx
         cmp rbx, 67
         jne fail
+        print text_format, negative
+        print newline
+    loop:
+        push r8
+        call PROC_Scratch
+        pop r8
+        sub counter, 1
+        cmp counter, 0
+        jne loop
+        call FUNC_Choice
+        cmp rax, 1
+        jne fail
+        call PROC_Observed
+        cmp rax, 77
+        jne fail
         done
     fail:
         exit 1
@@ -59,6 +79,22 @@ program Arm64Abi {
         ret
     function nested:
         call change
+        ret
+    function PROC_Scratch:
+        mov r8, 100
+        ret
+    function PROC_Observed:
+        mov rax, 77
+        ret
+    function FUNC_Choice:
+        cmp counter, 0
+        jne other
+        mov __funcret_Choice, 1
+        jmp FUNC_END_Choice
+    other:
+        mov __funcret_Choice, 0
+    FUNC_END_Choice:
+        mov rax, __funcret_Choice
         ret
     function exported_only:
         ret
