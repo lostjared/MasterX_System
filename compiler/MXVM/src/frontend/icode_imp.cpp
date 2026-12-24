@@ -233,6 +233,15 @@ namespace pascal {
         return stdFunctions.find(toLower(funcName)) != stdFunctions.end();
     }
 
+    VarType StdFunctionHandler::getReturnType(const std::string &funcName) const {
+        const auto name = toLower(funcName);
+        if (name == "argv")
+            return VarType::PTR;
+        if (name == "argc")
+            return VarType::INT;
+        return VarType::UNKNOWN;
+    }
+
     void StdFunctionHandler::generate(CodeGenVisitor &visitor, const std::string &funcName,
                                       const std::vector<std::unique_ptr<ASTNode>> &arguments) {
         visitor.usedModules.insert("std");
@@ -308,7 +317,28 @@ namespace pascal {
             "exp", "log", "log10", "sqrt", "pow", "fmod", "ceil", "floor", "fabs",
             "round", "trunc", "hypot"};
 
-        if (floatMathFuncs.find(funcName) != floatMathFuncs.end()) {
+        if (funcName == "argc") {
+            if (!arguments.empty())
+                throw std::runtime_error("Error on line " + std::to_string(lineNum) +
+                                         ": argc requires 0 arguments");
+            visitor.emit_invoke("argc", {});
+            std::string resultReg = visitor.allocReg();
+            visitor.emit("return " + resultReg);
+            visitor.pushValue(resultReg);
+            return true;
+        } else if (funcName == "argv") {
+            if (arguments.size() != 1)
+                throw std::runtime_error("Error on line " + std::to_string(lineNum) +
+                                         ": argv requires 1 argument");
+            std::string index = visitor.eval(arguments[0].get());
+            visitor.emit_invoke("argv", {index});
+            std::string resultReg = visitor.allocReg();
+            visitor.emit("return " + resultReg);
+            visitor.pushValue(resultReg);
+            if (visitor.isReg(index) && !visitor.isParmReg(index))
+                visitor.freeReg(index);
+            return true;
+        } else if (floatMathFuncs.find(funcName) != floatMathFuncs.end()) {
             int requiredArgs = (funcName == "pow" || funcName == "fmod" || funcName == "hypot") ? 2 : 1;
             if (static_cast<int>(arguments.size()) != requiredArgs)
                 throw std::runtime_error("Error on line " + std::to_string(lineNum) +
