@@ -194,7 +194,11 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
                     command << '"' << library.string() << "\" ";
             }
         } else {
+#ifdef __APPLE__
+            command << "-L\"" << directory.string() << "\" -L/opt/homebrew/lib -L/usr/local/lib -lSDL3 -lSDL3_ttf ";
+#else
             command << "-L\"" << directory.string() << "\" -lSDL3 -lSDL3_ttf ";
+#endif
         }
     }
     if (!msvc && args.platform == mxvm::Platform::LINUX && modules.contains("mxvk"))
