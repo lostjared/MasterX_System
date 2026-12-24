@@ -186,6 +186,25 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
         command << '"' << archive->string() << "\" ";
     }
     if (include_sdl_dependencies && modules.contains("sdl")) {
+#ifdef __APPLE__
+        if (!msvc && (args.platform == mxvm::Platform::DARWIN || args.target == vm_target::generic)) {
+            std::error_code error;
+            const auto libraries = std::filesystem::weakly_canonical(args.module_path, error);
+            if (!error) {
+                const auto frameworks = libraries.parent_path().parent_path().parent_path() / "Frameworks";
+                const auto sdl = frameworks / "libSDL3.0.dylib";
+                const auto ttf = frameworks / "libSDL3_ttf.0.dylib";
+                if (std::filesystem::is_regular_file(sdl, error) &&
+                    std::filesystem::is_regular_file(ttf, error)) {
+                    // MXVK in the app already uses this SDL pair. Link the same
+                    // copies so dyld registers each Objective-C class only once.
+                    command << shell_quote_path(sdl) << ' ' << shell_quote_path(ttf)
+                            << " -Xlinker -rpath -Xlinker " << shell_quote_path(frameworks) << ' ';
+                    return;
+                }
+            }
+        }
+#endif
         const auto directory = module_directory(args, "sdl");
         if (msvc) {
             for (const auto &name : {"SDL3.lib", "SDL3_ttf.lib"}) {
@@ -685,25 +704,6 @@ int process_arguments(Args *args) {
                     if (arch.contains("mxvk")) {
                         if (const auto runtime = find_macos_mxvk_runtime_dir(*args))
                             ldflags += " -Xlinker -rpath -Xlinker " + shell_quote_path(*runtime);
-                    }
-#endif
-#ifdef __APPLE__
-                    if (arch.count("sdl") && (!ldf || !*ldf)) {
-                        const auto frameworks = std::filesystem::weakly_canonical(args->module_path)
-                            .parent_path().parent_path().parent_path() / "Frameworks";
-                        std::filesystem::path sdl, ttf;
-                        if (std::filesystem::is_directory(frameworks)) {
-                            for (const auto &entry : std::filesystem::directory_iterator(frameworks)) {
-                                const auto name = entry.path().filename().string();
-                                if (name.starts_with("libSDL3_ttf.") && entry.path().extension() == ".dylib")
-                                    ttf = entry.path();
-                                else if (name.starts_with("libSDL3.") && entry.path().extension() == ".dylib")
-                                    sdl = entry.path();
-                            }
-                        }
-                        if (!sdl.empty() && !ttf.empty())
-                            ldflags += " \"" + ttf.string() + "\" \"" + sdl.string() +
-                                       "\" -Wl,-rpath,\"" + frameworks.string() + "\"";
                     }
 #endif
                     std::ostringstream clang_link_cmd;
