@@ -1,0 +1,42 @@
+#version 130
+varying vec2 vUV;
+// Adapted from the OpenGL GLSL Shader Collection (MIT), Copyright (c) 2026 Jared Bruni.
+uniform float uTime;
+uniform vec2 uResolution;
+uniform sampler2D uTex;
+
+vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+vec3 sacredGeometry(vec2 uv, float time) {
+    float angle = atan(uv.y, uv.x);
+    float radius = length(uv);
+    float frequency = 5.0;
+    float amplitude = 0.5;
+
+    float sacredPattern = sin(radius * frequency + time) * amplitude + 0.5;
+    float hue = fract(sacredPattern + time * 0.1);
+    float saturation = 1.0;
+    float value = 1.0;
+
+    return hsv2rgb(vec3(hue, saturation, value));
+}
+
+void main() {
+    vec2 uv = vUV * 2.0 - 1.0;
+    uv *= vec2(uResolution.x / uResolution.y, 1.0);
+    float time = uTime * 0.1;
+
+    vec3 sacredColor = sacredGeometry(uv, time);
+
+    vec2 complexCoord = uv * vec2(cos(time), sin(time));
+    vec3 complexColor = sacredGeometry(complexCoord, time);
+
+    vec4 textureColor = texture2D(uTex, vUV);
+    vec3 combinedColor = mix(sacredColor, complexColor, 0.5);
+
+    gl_FragColor = vec4(mix(textureColor.rgb, combinedColor, 0.5), 1.0);
+}
