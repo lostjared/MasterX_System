@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <iomanip>
@@ -2166,6 +2167,52 @@ namespace mxvm {
     }
 
     void Program::exec_invoke(const Instruction &instr) {
+        const auto &functionName = instr.op1.op;
+        if (functionName == "strlen" || functionName == "strncpy" || functionName == "strncat") {
+            auto stringValue = [&](const Operand &operand) -> const char * {
+                if (!isVariable(operand.op))
+                    return operand.op.c_str();
+                const Variable &value = getVariable(operand.op);
+                if (value.type == VarType::VAR_STRING)
+                    return value.var_value.str_value.c_str();
+                if (value.type == VarType::VAR_POINTER || value.type == VarType::VAR_EXTERN)
+                    return value.var_value.ptr_value
+                        ? static_cast<const char *>(value.var_value.ptr_value) : "";
+                return "";
+            };
+            auto integerValue = [&](const Operand &operand) -> size_t {
+                if (isVariable(operand.op))
+                    return static_cast<size_t>(std::max<int64_t>(0, getVariable(operand.op).var_value.int_value));
+                return static_cast<size_t>(std::stoull(operand.op, nullptr, 0));
+            };
+
+            if (functionName == "strlen") {
+                Variable &ret = getVariable(result.op);
+                ret.type = VarType::VAR_INTEGER;
+                ret.var_value.type = VarType::VAR_INTEGER;
+                ret.var_value.int_value = static_cast<int64_t>(std::strlen(stringValue(instr.op2)));
+            } else {
+                if (!isVariable(instr.op2.op) || instr.vop.empty())
+                    throw mx::Exception("INVOKE: " + functionName + " requires destination, source, and length");
+                Variable &destination = getVariable(instr.op2.op);
+                if (destination.type != VarType::VAR_POINTER || !destination.var_value.ptr_value)
+                    throw mx::Exception("INVOKE: " + functionName + " destination is not allocated");
+                const char *source = stringValue(instr.op3);
+                const size_t length = integerValue(instr.vop.front());
+                char *target = static_cast<char *>(destination.var_value.ptr_value);
+                if (functionName == "strncpy")
+                    std::strncpy(target, source, length);
+                else
+                    std::strncat(target, source, length);
+                Variable &ret = getVariable(result.op);
+                ret.type = VarType::VAR_POINTER;
+                ret.var_value.type = VarType::VAR_POINTER;
+                ret.var_value.ptr_value = target;
+                ret.var_value.owns = false;
+            }
+            return;
+        }
+
         auto it = external_functions.find(instr.op1.op);
         if (it == external_functions.end()) {
             throw mx::Exception("INVOKE: external function not found: " + instr.op1.op);
