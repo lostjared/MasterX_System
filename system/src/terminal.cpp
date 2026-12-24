@@ -3496,12 +3496,55 @@ bool Terminal::event(mxApp &app, SDL_Event &e) {
     SDL_Rect scrollbarTrack = rc;
     if (altScreen && shellScreenTerminal)
       scrollbarTrack = textViewportRect();
+    const SDL_Rect track{scrollbarTrack.x + scrollbarTrack.w - scrollBarWidth,
+                         scrollbarTrack.y, scrollBarWidth, scrollbarTrack.h};
     const SDL_Rect thumb{
         scrollbarTrack.x + scrollbarTrack.w - scrollBarWidth, scrollBarPosY,
         scrollBarWidth, scrollBarHeight};
     if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&pointer, &thumb)) {
       isScrolling = true;
       scrollBarDragOffset = mouseY - scrollBarPosY;
+    } else if (e.button.button == SDL_BUTTON_LEFT && scrollBarHeight > 0 &&
+               SDL_PointInRect(&pointer, &track)) {
+      const bool shellScroll = altScreen && shellScreenTerminal;
+      const int scrollableRange = scrollbarTrack.h - scrollBarHeight;
+      const int outputCount = static_cast<int>(outputLines.size());
+      int maxScroll = 0;
+      if (shellScroll) {
+        const int visibleRows = std::max(
+            1, scrollbarTrack.h / std::max(1, mx::fontHeight(font)));
+        maxScroll = std::max(0, outputCount - visibleRows);
+      } else {
+        int reservedInputRows = 0;
+#ifdef MASTERX_LSC
+        reservedInputRows = lsCInputRows();
+#else
+        int promptW = 0;
+        if (font)
+          mx::textSize(font, prompt.c_str(), &promptW, nullptr);
+        const int reqInput = calculateWrappedLinesForText(
+            inputText, scrollbarTrack.w - scrollBarWidth - promptW, promptW);
+        reservedInputRows = std::max(1, reqInput);
+#if !defined(MASTERX_LSC) && !defined(FOR_WASM)
+        if (!waitingForInput)
+          reservedInputRows = 0;
+#endif
+#endif
+        const int visibleOutputRows =
+            std::max(1, maxVisibleLines - reservedInputRows);
+        maxScroll = std::max(0, outputCount - visibleOutputRows);
+      }
+      if (scrollableRange > 0 && maxScroll > 0) {
+        const int thumbTop = mouseY - scrollBarHeight / 2;
+        const int position = std::clamp(thumbTop - scrollbarTrack.y, 0,
+                                        scrollableRange);
+        scrollOffset = static_cast<int>(
+            (static_cast<long long>(position) * maxScroll +
+             scrollableRange / 2) /
+            scrollableRange);
+      }
+      render_text = false;
+      return true;
     } else if (e.button.button == SDL_BUTTON_LEFT) {
       int row, col;
       if (pointToCell(mouseX, mouseY, row, col)) {
