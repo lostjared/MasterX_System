@@ -1642,9 +1642,15 @@ namespace pascal {
         std::string v = eval(node.operand.get());
         switch (node.operator_) {
         case UnaryOpNode::MINUS: {
-            std::string t = allocReg();
-            emit2("mov", t, "0");
+            const bool floating = getExpressionType(node.operand.get()) == VarType::DOUBLE ||
+                isFloatReg(v);
+            std::string t = floating ? allocFloatReg() : allocReg();
+            emit2("mov", t, floating ? ensureFloatConstSymbol("0.0") : "0");
             emit2("sub", t, v);
+            if (isFloatReg(v) && !isParmReg(v))
+                freeFloatReg(v);
+            else if (isReg(v) && !isParmReg(v))
+                freeReg(v);
             pushValue(t);
             break;
         }

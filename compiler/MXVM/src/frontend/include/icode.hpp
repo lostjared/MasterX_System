@@ -1639,6 +1639,9 @@ namespace pascal {
             }
             if (dynamic_cast<BooleanNode *>(node))
                 return VarType::BOOL;
+            if (auto unary = dynamic_cast<UnaryOpNode *>(node))
+                return unary->operator_ == UnaryOpNode::NOT ? VarType::BOOL :
+                    getExpressionType(unary->operand.get());
             if (auto derefNode = dynamic_cast<PointerDerefNode *>(node)) {
                 if (auto varNode = dynamic_cast<VariableNode *>(derefNode->pointer.get())) {
                     return getPointerDerefType(varNode->name);

@@ -696,7 +696,8 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
                 shared[r] &= ~mask;
                 if (first && (in[first] & mask)) fn.parameters.insert(key);
                 if (live_out[r] & mask) {
-                    if (!fn.exits && raw == "rax" && vars.at(key).type == VarType::VAR_INTEGER)
+                    if (!fn.exits && ((raw == "rax" && vars.at(key).type == VarType::VAR_INTEGER) ||
+                                      (raw == "xmm0" && vars.at(key).type == VarType::VAR_FLOAT)))
                         fn.result = key;
                     else fn.outputs.insert(key);
                 }
@@ -1089,6 +1090,21 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
             std::fill(omit.begin() + first, omit.begin() + first + count, true);
         }
     }
+    /** A private string slot with writes and no reads has no observable value. */
+    if (simple) {
+        for (const auto &[key, variable] : vars) {
+            if ((variable.type != VarType::VAR_POINTER && variable.type != VarType::VAR_STRING) ||
+                !uses.contains(key) || escaped.contains(key)) continue;
+            const auto &references = uses.at(key);
+            if (std::all_of(references.begin(), references.end(), [&](size_t i) {
+                return inc[i].instruction == MOV && slot(inc[i].op1.op) == key;
+            })) {
+                for (auto i : references) omit[i] = true;
+                globals.erase(key);
+                for (auto &fn : info) fn.locals.erase(key);
+            }
+        }
+    }
     for (const auto &[name, variable] : vars) {
         const auto symbol = c_name(getMangledName(name));
         if (!globals.contains(name)) continue;
@@ -1176,7 +1192,11 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
         out << "typedef struct { int zero, less, greater, status; } mxv_flags;\n";
     if (!direct_results)
         out << "static int64_t mxv_rax_i;\nstatic double mxv_rax_f;\n";
-    out << "#ifndef MXV_BOUNDS_CHECK\n#define MXV_BOUNDS_CHECK 1\n#endif\n";
+    if (std::any_of(inc.begin(), inc.end(), [&](const auto &instruction) {
+        return instruction.op1.op.starts_with("IDX_OOB_") ||
+            instruction.op1.op.starts_with("IDX_OK_");
+    }))
+        out << "#ifndef MXV_BOUNDS_CHECK\n#define MXV_BOUNDS_CHECK 1\n#endif\n";
     std::unordered_map<size_t, std::string> calls;
     for (size_t r = 0; r < regions.size() && n; ++r) {
         const auto &region = regions[r];
@@ -1487,6 +1507,15 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
         if (defines(instruction.instruction)) checked.erase(slot(instruction.op1.op));
         const auto dst = [&] { return c_name(getMangledName(instruction.op1.op)); };
         const auto value = [&](const Operand &operand, VarType type = VarType::VAR_INTEGER) {
+            if (!obj && operand.op.starts_with("real_const_") &&
+                isVariable(operand.op) && getVariable(operand.op).type == VarType::VAR_FLOAT &&
+                !written.contains(slot(operand.op)) && !escaped.contains(slot(operand.op))) {
+                std::ostringstream literal;
+                literal << std::showpoint
+                        << std::setprecision(std::numeric_limits<double>::max_digits10)
+                        << getVariable(operand.op).var_value.float_value;
+                return literal.str();
+            }
             return c_operand(*this, operand, type);
         };
         switch (instruction.instruction) {
@@ -2047,6 +2076,20 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             ++counts[std::to_string(function) + token];
             if (token.starts_with("mxv_label_") && start) referenced.insert(token);
         });
+    }
+    for (size_t i = 0; i + 4 < source.size(); ++i) {
+        const auto first = source[i].find("goto mxv_label_");
+        if (!source[i].starts_with("if (") || first == std::string::npos ||
+            !source[i + 1].starts_with("goto mxv_label_") ||
+            !source[i + 2].starts_with("mxv_label_") ||
+            !source[i + 3].starts_with("goto mxv_label_") ||
+            source[i + 4] != source[i + 1].substr(5, source[i + 1].size() - 6) + ": ;") continue;
+        const auto label = source[i].substr(first + 5, source[i].size() - first - 6);
+        if (source[i + 2] != label + ": ;" || counts[label] != 2) continue;
+        source[i].replace(first, std::string::npos, source[i + 3]);
+        source[i + 1].clear();
+        source[i + 2].clear();
+        source[i + 3].clear();
     }
     std::unordered_set<std::string> emitted;
     std::ostringstream body;
