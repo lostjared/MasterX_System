@@ -1207,7 +1207,8 @@ namespace pascal {
                                 VarType paramType = getTypeFromString(param->type);
                                 std::string incomingReg;
 
-                                if (paramType == VarType::STRING || paramType == VarType::RECORD || isArrayParam) {
+                                if (paramType == VarType::PTR || paramType == VarType::STRING ||
+                                    paramType == VarType::RECORD || isArrayParam) {
                                     if (static_cast<size_t>(ptrParamIndex) < ptrRegisters.size())
                                         incomingReg = ptrRegisters[ptrParamIndex++];
                                     paramType = VarType::PTR;
