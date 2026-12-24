@@ -481,6 +481,8 @@ namespace pascal {
             }
 
             emit3("alloc", sym, std::to_string(elemSize), std::to_string(allocCount));
+            /** @brief Keep named pointer allocations alive until explicit dispose. */
+            allocatedPtrs.erase(sym);
             return;
         }
 
