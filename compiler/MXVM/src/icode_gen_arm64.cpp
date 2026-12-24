@@ -850,7 +850,7 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
 void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::ostringstream out;
     add_standard();
-    /** @brief Promote only startup allocations with a private pointer and
+    /** @brief Promote only multi-element startup allocations with a private pointer and
      * no use beyond indexed loads, stores, and the terminal release. */
     std::unordered_map<std::string, size_t> static_arrays;
     std::unordered_set<size_t> entry_points;
@@ -873,7 +873,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             });
             if (reentered) continue;
             const auto count = std::stoll(ins.op3.op, nullptr, 0);
-            if (count <= 0 || count > 1048576) continue;
+            if (count < 2 || count > 1048576) continue;
             const auto symbol = arm_symbol(*this, ins.op1);
             bool valid = true;
             for (size_t i = 0; i < inc.size() && valid; ++i) {
