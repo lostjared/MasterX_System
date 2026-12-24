@@ -2167,6 +2167,10 @@ namespace mxvm {
     }
 
     void Program::exec_invoke(const Instruction &instr) {
+        result.op = "%rax";
+        auto [returnIt, insertedReturn] = vars.try_emplace("%rax");
+        if (insertedReturn)
+            returnIt->second.var_name = "%rax";
         const auto &functionName = instr.op1.op;
         if (functionName == "strlen" || functionName == "strncpy" || functionName == "strncat") {
             auto stringValue = [&](const Operand &operand) -> const char * {
