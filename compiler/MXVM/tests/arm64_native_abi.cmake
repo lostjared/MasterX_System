@@ -1,0 +1,30 @@
+file(MAKE_DIRECTORY "${WORK_DIR}")
+execute_process(
+    COMMAND "${MXVMC}" "${FIXTURES}/arm64_native_abi.mxvm" --action translate --target macos-arm
+    WORKING_DIRECTORY "${WORK_DIR}"
+    RESULT_VARIABLE translated
+    OUTPUT_VARIABLE output
+    ERROR_VARIABLE errors
+)
+if(NOT translated STREQUAL "0")
+    message(FATAL_ERROR "ARM64 ABI fixture translation failed\n${output}\n${errors}")
+endif()
+execute_process(
+    COMMAND clang -std=c11 -arch arm64 Arm64Abi.s "${FIXTURES}/arm64_native_abi.c" -o Arm64Abi
+    WORKING_DIRECTORY "${WORK_DIR}"
+    RESULT_VARIABLE compiled
+    ERROR_VARIABLE errors
+)
+if(NOT compiled STREQUAL "0")
+    message(FATAL_ERROR "ARM64 ABI fixture build failed\n${errors}")
+endif()
+execute_process(
+    COMMAND "${WORK_DIR}/Arm64Abi"
+    WORKING_DIRECTORY "${WORK_DIR}"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE output
+    ERROR_VARIABLE errors
+)
+if(NOT result STREQUAL "0" OR NOT output STREQUAL "-42 23 45\n987\n")
+    message(FATAL_ERROR "ARM64 ABI fixture failed with ${result}\n${output}\n${errors}")
+endif()

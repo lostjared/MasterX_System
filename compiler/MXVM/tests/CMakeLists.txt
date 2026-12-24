@@ -11,6 +11,13 @@ set_tests_properties(mxvm_icode_opt_tests PROPERTIES
 )
 
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    add_test(NAME mxvm_arm64_native_abi
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/arm64_native_abi"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/arm64_native_abi.cmake"
+    )
     add_test(NAME mxvm_arm64_mixed_float
         COMMAND ${CMAKE_COMMAND}
             "-DMXVMC=$<TARGET_FILE:mxvmc>"

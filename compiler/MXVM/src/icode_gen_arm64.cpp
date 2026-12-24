@@ -8,6 +8,11 @@
  */
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
+#include "../modules/sdl/mx_sdl.h"
+#include "../modules/std/mx_std.h"
+
+#include <bit>
+#include <optional>
 
 #include <cstdint>
 #include <cstring>
@@ -24,6 +29,38 @@ namespace {
 
 using native::RealType;
 
+/** @brief Describe native signatures that differ from the VM word ABI. */
+const native::MxvkSignature *find_native_signature(std::string_view name) {
+    if (const auto *signature = native::find_mxvk_signature(name))
+        return signature;
+#define MXVM_SIGNATURE(function) {#function, native::mxvk_signature(&::function)}
+    static const std::unordered_map<std::string_view, native::MxvkSignature> signatures{
+        MXVM_SIGNATURE(argc), MXVM_SIGNATURE(rand), MXVM_SIGNATURE(strcmp),
+        MXVM_SIGNATURE(strncmp), MXVM_SIGNATURE(memcmp), MXVM_SIGNATURE(atoi),
+        MXVM_SIGNATURE(fclose), MXVM_SIGNATURE(fflush), MXVM_SIGNATURE(fseek),
+        MXVM_SIGNATURE(feof), MXVM_SIGNATURE(ferror), MXVM_SIGNATURE(fgetc),
+        MXVM_SIGNATURE(fputc), MXVM_SIGNATURE(puts), MXVM_SIGNATURE(putchar),
+        MXVM_SIGNATURE(fputs), MXVM_SIGNATURE(remove), MXVM_SIGNATURE(rename), MXVM_SIGNATURE(system),
+        MXVM_SIGNATURE(render_texture), MXVM_SIGNATURE(draw_text)
+    };
+#undef MXVM_SIGNATURE
+    const auto found = signatures.find(name);
+    return found == signatures.end() ? nullptr : &found->second;
+}
+
+/** @brief Number of named arguments before the Darwin variadic stack area. */
+std::optional<size_t> variadic_prefix(std::string_view name) {
+    if (name == "printf") return 1;
+    if (name == "fprintf" || name == "sprintf") return 2;
+    if (name == "snprintf") return 3;
+    return std::nullopt;
+}
+
+bool is_stream(const Variable &var) {
+    return var.type == VarType::VAR_EXTERN &&
+        (var.var_name == "stdin" || var.var_name == "stdout" || var.var_name == "stderr");
+}
+
 void emit_call_result(std::ostream &out, const native::MxvkSignature *signature) {
     if (signature && signature->float_result)
         out << "\tfcvt d0, s0\n";
@@ -32,6 +69,9 @@ void emit_call_result(std::ostream &out, const native::MxvkSignature *signature)
 }
 
 std::string arm_symbol(Program &program, const Operand &operand) {
+    if ((operand.op == "stdin" || operand.op == "stdout" || operand.op == "stderr") &&
+        program.isVariable(operand.op) && is_stream(program.getVariable(operand.op)))
+        return program.getPlatformSymbolName(program.name + "_" + operand.op);
     return program.getPlatformSymbolName(program.getMangledName(operand));
 }
 
@@ -43,15 +83,29 @@ void emit_imm(std::ostream &out, const std::string &reg, const std::string &text
         throw mx::Exception("ARM64: invalid integer constant: " + text);
     }
     const uint64_t bits = static_cast<uint64_t>(value);
-    if (value >= -65536 && value <= 4095) {
+    if (value >= -65536 && value <= 65535) {
         out << "\tmov " << reg << ", #" << value << "\n";
         return;
     }
-    out << "\tmovz " << reg << ", #" << (bits & 0xffffu) << "\n";
-    for (unsigned shift = 16; shift < 64; shift += 16) {
-        const uint64_t part = (bits >> shift) & 0xffffu;
-        if (part != 0)
-            out << "\tmovk " << reg << ", #" << part << ", lsl #" << shift << "\n";
+    const bool invert = [&] {
+        unsigned zero = 0, ones = 0;
+        for (unsigned shift = 0; shift < 64; shift += 16) {
+            const auto word = (bits >> shift) & 0xffffu;
+            zero += word == 0;
+            ones += word == 0xffffu;
+        }
+        return ones > zero;
+    }();
+    const uint64_t seed = invert ? ~bits : bits;
+    const unsigned first = seed == 0 ? 0 : std::countr_zero(seed) / 16 * 16;
+    out << (invert ? "\tmovn " : "\tmovz ") << reg << ", #" << ((seed >> first) & 0xffffu);
+    if (first) out << ", lsl #" << first;
+    out << "\n";
+    for (unsigned shift = 0; shift < 64; shift += 16) {
+        if (shift == first || ((seed >> shift) & 0xffffu) == 0) continue;
+        out << "\tmovk " << reg << ", #" << ((bits >> shift) & 0xffffu);
+        if (shift) out << ", lsl #" << shift;
+        out << "\n";
     }
 }
 
@@ -166,12 +220,65 @@ void adjust_stack(std::ostream &out, const char *op, size_t bytes) {
     }
 }
 
-void emit_prologue(std::ostream &out) {
-    out << "\tstp x29, x30, [sp, #-32]!\n\tmov x29, sp\n\tstr x19, [sp, #16]\n";
+struct ArmFrame {
+    size_t outgoing = 0;
+    size_t saves = 0;
+    bool fixed = true;
+    bool uses_x19 = false;
+    std::unordered_map<std::string, unsigned> registers;
+
+    size_t size() const { return (outgoing + saves + 15) & ~size_t(15); }
+    size_t header() const { return (16 + 8 * (uses_x19 + registers.size()) + 15) & ~size_t(15); }
+};
+
+void emit_prologue(std::ostream &out, const ArmFrame &frame) {
+    out << "\tstp x29, x30, [sp, #-" << frame.header() << "]!\n\tmov x29, sp\n";
+    if (frame.uses_x19) out << "\tstr x19, [sp, #16]\n";
+    const size_t first = frame.uses_x19 ? 24 : 16;
+    for (size_t i = 0; i < frame.registers.size(); ++i)
+        out << "\tstr x" << 20 + i << ", [sp, #" << first + 8 * i << "]\n";
+    if (frame.size()) adjust_stack(out, "sub", frame.size());
 }
 
-void emit_epilogue(std::ostream &out) {
-    out << "\tldr x19, [sp, #16]\n\tldp x29, x30, [sp], #32\n\tret\n";
+void emit_epilogue(std::ostream &out, const ArmFrame &frame) {
+    if (frame.size()) out << "\tmov sp, x29\n";
+    if (frame.uses_x19) out << "\tldr x19, [sp, #16]\n";
+    const size_t first = frame.uses_x19 ? 24 : 16;
+    for (size_t i = 0; i < frame.registers.size(); ++i)
+        out << "\tldr x" << 20 + i << ", [sp, #" << first + 8 * i << "]\n";
+    out << "\tldp x29, x30, [sp], #" << frame.header() << "\n\tret\n";
+}
+
+/** @brief Replace canonical scalar accesses to private, initialized locals
+ * with their assigned callee-saved registers. These symbols have no aliases.
+ */
+std::string lower_frame_registers(const std::string &body,
+                                  const std::unordered_map<std::string, unsigned> &registers) {
+    if (registers.empty()) return body;
+    std::istringstream input(body);
+    std::vector<std::string> code;
+    for (std::string line; std::getline(input, line);) code.push_back(std::move(line));
+    std::ostringstream out;
+    for (size_t i = 0; i < code.size(); ++i) {
+        const auto &line = code[i];
+        if (i + 2 < code.size() && line.starts_with("\tadrp x16, ") && line.ends_with("@PAGE")) {
+            const auto symbol = line.substr(11, line.size() - 16);
+            const auto found = registers.find(symbol);
+            const auto &mem = code[i + 2];
+            if (found != registers.end() && code[i + 1] == "\tadd x16, x16, " + symbol + "@PAGEOFF" &&
+                (mem.starts_with("\tldr x") || mem.starts_with("\tstr x")) &&
+                mem.ends_with(", [x16]")) {
+                const auto reg = mem.substr(5, mem.find(',') - 5);
+                const auto local = "x" + std::to_string(found->second);
+                if (mem.starts_with("\tldr ")) out << "\tmov " << reg << ", " << local << "\n";
+                else out << "\tmov " << local << ", " << reg << "\n";
+                i += 2;
+                continue;
+            }
+        }
+        out << line << '\n';
+    }
+    return out.str();
 }
 
 // Reserve x9-x15 and d17-d23 for repeated scalar accesses. The instruction
@@ -502,6 +609,62 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
 void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::ostringstream out;
     add_standard();
+    /** @brief Promote only startup allocations with a private pointer and
+     * no use beyond indexed loads, stores, and the terminal release. */
+    std::unordered_map<std::string, size_t> static_arrays;
+    std::unordered_set<size_t> entry_points;
+    for (const auto &[label, location] : labels)
+        entry_points.insert(location.first);
+    if (!object) {
+        for (size_t pc = 0; pc < inc.size(); ++pc) {
+            const auto &ins = inc[pc];
+            if (pc && entry_points.contains(pc)) break;
+            if (ins.instruction != ALLOC) break;
+            if (ins.op2.op != "8" || ins.op3.type != OperandType::OP_CONSTANT ||
+                ins.op1.op.find('.') != std::string::npos || !vars.contains(name + "." + ins.op1.op) ||
+                getVariable(ins.op1.op).type != VarType::VAR_POINTER) continue;
+            const bool reentered = std::any_of(inc.begin(), inc.end(), [&](const Instruction &op) {
+                const auto kind = op.instruction;
+                if (!((kind >= JMP && kind <= JB) || (kind >= JAE && kind <= JNS) || kind == CALL))
+                    return false;
+                const auto dest = labels.find(op.op1.op);
+                return dest != labels.end() && dest->second.first <= pc;
+            });
+            if (reentered) continue;
+            const auto count = std::stoll(ins.op3.op, nullptr, 0);
+            if (count <= 0 || count > 1048576) continue;
+            const auto symbol = arm_symbol(*this, ins.op1);
+            bool valid = true;
+            for (size_t i = 0; i < inc.size() && valid; ++i) {
+                if (i == pc) continue;
+                const auto &use = inc[i];
+                const auto matches = [&](const Operand &arg) {
+                    return isVariable(arg.op) && arm_symbol(*this, arg) == symbol;
+                };
+                if (matches(use.op1)) {
+                    /** The allocation may be freed only on straight-line
+                     * termination, with no surviving aliases. */
+                    size_t next = i + 1;
+                    while (next < inc.size() && !entry_points.contains(next) &&
+                           inc[next].instruction == FREE) ++next;
+                    valid = use.instruction == FREE && next < inc.size() &&
+                        (inc[next].instruction == DONE || inc[next].instruction == EXIT);
+                }
+                if (matches(use.op2) && use.instruction != LOAD && use.instruction != STORE) valid = false;
+                if (matches(use.op3) || std::any_of(use.vop.begin(), use.vop.end(), matches)) valid = false;
+            }
+            if (valid) static_arrays.emplace(symbol, count * 8);
+        }
+    }
+    std::unordered_set<std::string> used_symbols;
+    for (const auto &ins : inc) {
+        const auto mark = [&](const Operand &arg) {
+            if (isVariable(arg.op)) used_symbols.insert(arm_symbol(*this, arg));
+        };
+        mark(ins.op1); mark(ins.op2); mark(ins.op3);
+        for (const auto &arg : ins.vop) mark(arg);
+    }
+    std::vector<std::pair<std::string, std::string>> streams;
     std::unordered_set<std::string> aligned;
     const bool needs_parity = std::any_of(inc.begin(), inc.end(), [](const Instruction &op) {
         return op.instruction == JP || op.instruction == JNP;
@@ -513,6 +676,10 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     out << ".section __DATA, __data\n";
     for (const auto &[name, variable] : vars) {
         const std::string symbol = getPlatformSymbolName(getMangledName(name));
+        if (is_stream(variable)) {
+            if (!used_symbols.contains(symbol)) continue;
+            streams.emplace_back(symbol, "___" + variable.var_name + "p");
+        }
         if (object && (variable.type == VarType::VAR_INTEGER || variable.type == VarType::VAR_EXTERN ||
                        variable.type == VarType::VAR_BYTE || variable.type == VarType::VAR_FLOAT ||
                        variable.type == VarType::VAR_POINTER || variable.type == VarType::VAR_STRING))
@@ -525,7 +692,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         switch (variable.type) {
         case VarType::VAR_INTEGER:
         case VarType::VAR_EXTERN:
-            out << symbol << ": .quad " << variable.var_value.int_value << "\n";
+            out << symbol << ": .quad " << (is_stream(variable) ? 0 : variable.var_value.int_value) << "\n";
             break;
         case VarType::VAR_POINTER:
             break;
@@ -551,22 +718,35 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     out << ".section __DATA,__bss\n";
     for (const auto &[name, variable] : vars) {
         const std::string symbol = getPlatformSymbolName(getMangledName(name));
-        if (variable.type == VarType::VAR_POINTER)
+        if (static_arrays.contains(symbol))
+            out << "\t.zerofill __DATA,__bss," << symbol << "," << static_arrays.at(symbol) << ",3\n";
+        else if (variable.type == VarType::VAR_POINTER)
             out << "\t.comm " << symbol << ", 8\n";
         else if (variable.type == VarType::VAR_STRING && variable.var_value.buffer_size > 0)
             out << "\t.comm " << symbol << ", " << variable.var_value.buffer_size << "\n";
     }
 
+    if (!streams.empty())
+        out << ".section __DATA,__data\n.arm64_streams_ready: .byte 0\n";
+    size_t stream_entries = 0;
+    const auto initialize_streams = [&] {
+        if (streams.empty()) return;
+        const auto done = ".arm64_streams_initialized_" + std::to_string(stream_entries++);
+        out << "\tadrp x17, .arm64_streams_ready@PAGE\n"
+            << "\tldrb w16, [x17, .arm64_streams_ready@PAGEOFF]\n\tcbnz w16, " << done << "\n";
+        for (const auto &[slot, symbol] : streams) {
+            out << "\tadrp x16, " << symbol << "@GOTPAGE\n"
+                << "\tldr x16, [x16, " << symbol << "@GOTPAGEOFF]\n\tldr x16, [x16]\n";
+            emit_address(out, "x17", slot);
+            out << "\tstr x16, [x17]\n";
+        }
+        out << "\tadrp x17, .arm64_streams_ready@PAGE\n\tmov w16, #1\n"
+            << "\tstrb w16, [x17, .arm64_streams_ready@PAGEOFF]\n" << done << ":\n";
+    };
+
     out << ".section __TEXT,__text\n";
     for (const auto &ext : external)
         out << "\t.extern " << getPlatformSymbolName(ext.module ? ext.name : ext.mod + "_" + ext.name) << "\n";
-
-    if (!object) {
-        out << "\t.globl _main\n_main:\n";
-        emit_prologue(out);
-        if (uses_std_module)
-            out << "\tbl _set_program_args\n";
-    }
 
     // Labels are entry points, including exported procedures. Never consume
     // one in a multi-instruction rewrite unless it is a private diamond arm.
@@ -664,6 +844,177 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             }
         }
     }
+    /** @brief Assign a fixed outgoing-argument area and save slots when all
+     * labels see an empty VM save stack. Preserve the dynamic stack for
+     * explicit stack operands and control flow through a nonempty stack.
+     */
+    std::unordered_map<size_t, ArmFrame> frames{{0, {}}};
+    for (const auto &[label, info] : labels)
+        if (info.second) frames.try_emplace(info.first);
+    std::vector<size_t> frame_owner(inc.size()), stack_slot(inc.size());
+    size_t owner = 0, depth = 0;
+    for (size_t pc = 0; pc < inc.size(); ++pc) {
+        if (frames.contains(pc) && pc != owner) {
+            if (depth) frames.at(owner).fixed = false;
+            owner = pc;
+            depth = 0;
+        }
+        frame_owner[pc] = owner;
+        auto &frame = frames.at(owner);
+        const auto &ins = inc[pc];
+        const auto op = ins.instruction;
+        const auto jump = (op >= JMP && op <= JB) || (op >= JAE && op <= JNS);
+        if (op == STACK_SUB || op == STACK_LOAD || op == STACK_STORE ||
+            (depth && (jump || entries.contains(pc) || op == RET || op == DONE || op == EXIT)))
+            frame.fixed = false;
+        if (op == PUSH && !omit[pc]) {
+            stack_slot[pc] = depth * 8;
+            frame.saves = std::max(frame.saves, ++depth * 8);
+        } else if (op == POP && !omit[pc]) {
+            if (!depth) frame.fixed = false;
+            else stack_slot[pc] = --depth * 8;
+        }
+        if (op == PRINT || op == STRING_PRINT || op == INVOKE) {
+            size_t count = !ins.op2.op.empty() + !ins.op3.op.empty();
+            count += std::count_if(ins.vop.begin(), ins.vop.end(), [](const Operand &arg) {
+                return !arg.op.empty();
+            });
+            if (op == STRING_PRINT && count) --count;
+            /** Overestimate by one word per operand. A fixed call can only
+             * need this area if at least one register bank can overflow. */
+            if (op != INVOKE || count > 8 || variadic_prefix(ins.op1.op))
+                frame.outgoing = std::max(frame.outgoing, count * 8);
+        }
+        frame.uses_x19 |= needs_parity ||
+            (op == EXIT && !object && uses_std_module && ins.op1.type != OperandType::OP_CONSTANT);
+    }
+    if (depth) frames.at(owner).fixed = false;
+    /** Cross-frame jumps or fallthrough require a shared stack layout. */
+    bool cross_frame = false;
+    const bool indexed_stack = std::any_of(inc.begin(), inc.end(), [](const Instruction &ins) {
+        return ins.instruction == STACK_LOAD || ins.instruction == STACK_STORE || ins.instruction == STACK_SUB;
+    });
+    for (size_t pc = 0; pc < inc.size(); ++pc) {
+        const auto op = inc[pc].instruction;
+        const auto jump = (op >= JMP && op <= JB) || (op >= JAE && op <= JNS);
+        if (jump) {
+            const auto dest = labels.find(inc[pc].op1.op);
+            if (dest != labels.end() && dest->second.first < inc.size() &&
+                frame_owner[pc] != frame_owner[dest->second.first]) cross_frame = true;
+        }
+        if (pc + 1 < inc.size() && frame_owner[pc] != frame_owner[pc + 1] &&
+            op != JMP && op != RET && op != EXIT && op != DONE) cross_frame = true;
+    }
+    for (auto &[entry, frame] : frames) {
+        if (cross_frame || indexed_stack || frame.size() > 4080) frame.fixed = false;
+        if (!frame.fixed) frame.outgoing = frame.saves = 0;
+        if (cross_frame || indexed_stack) frame.uses_x19 = true;
+    }
+
+    /** @brief The value restored from a fixed slot is still in that slot
+     * when the next operation immediately saves the same variable again. */
+    std::unordered_set<size_t> reused_saves;
+    for (size_t pc = 1; pc < inc.size(); ++pc) {
+        if (inc[pc].instruction != PUSH || inc[pc - 1].instruction != POP ||
+            !frames.at(frame_owner[pc]).fixed) continue;
+        std::unordered_set<std::string> restored;
+        for (size_t count = 0; count < pc && pc + count < inc.size(); ++count) {
+            const size_t save = pc + count, restore = pc - count - 1;
+            if (entries.contains(save) || (count && entries.contains(save - 1)) ||
+                (count && entries.contains(restore + 1)) ||
+                frame_owner[save] != frame_owner[restore] || omit[save] || omit[restore] ||
+                inc[save].instruction != PUSH || inc[restore].instruction != POP ||
+                inc[save].op1.op != inc[restore].op1.op || stack_slot[save] != stack_slot[restore] ||
+                !local_int(inc[save].op1) || !restored.insert(inc[save].op1.op).second) break;
+            reused_saves.insert(save);
+        }
+    }
+
+    /** @brief Privatize initialized integer locals in nonrecursive functions.
+     * Function prefixes alone are insufficient: verify every use is in the
+     * same frame and the first write is on its unconditional entry path.
+     */
+    std::unordered_map<std::string, unsigned> registers;
+    std::unordered_map<size_t, std::vector<Operand>> native_parameters;
+    if (private_slots && !cross_frame) {
+        std::unordered_map<size_t, std::string> function_names;
+        for (const auto &[label, location] : labels)
+            if (location.second && (label.starts_with("PROC_") || label.starts_with("FUNC_")))
+                function_names.emplace(location.first, label.substr(5) + "_");
+        std::unordered_map<size_t, std::vector<size_t>> calls;
+        std::unordered_map<std::string, std::vector<size_t>> uses;
+        for (size_t pc = 0; pc < inc.size(); ++pc) {
+            const auto &ins = inc[pc];
+            const auto record = [&](const Operand &arg) {
+                if (local_int(arg)) uses[arg.op].push_back(pc);
+                else if (isVariable(arg.op)) uses[arm_symbol(*this, arg)].push_back(pc);
+            };
+            record(ins.op1); record(ins.op2); record(ins.op3);
+            for (const auto &arg : ins.vop) record(arg);
+            if (ins.instruction == CALL && labels.contains(ins.op1.op))
+                calls[frame_owner[pc]].push_back(labels.at(ins.op1.op).first);
+        }
+        for (const auto &[entry, prefix] : function_names) {
+            if (!entry || entry >= inc.size() || !frames.at(entry).fixed) continue;
+            std::vector<size_t> pending(calls[entry]);
+            std::unordered_set<size_t> visited;
+            bool recursive = false;
+            while (!pending.empty() && !recursive) {
+                const auto next = pending.back();
+                pending.pop_back();
+                recursive = next == entry;
+                if (visited.insert(next).second)
+                    pending.insert(pending.end(), calls[next].begin(), calls[next].end());
+            }
+            if (recursive) continue;
+            std::vector<std::pair<size_t, std::string>> candidates;
+            for (size_t pc = entry; pc < inc.size() && frame_owner[pc] == entry; ++pc) {
+                const auto &ins = inc[pc];
+                if ((pc != entry && entries.contains(pc)) || ins.instruction != MOV) break;
+                if (!ins.op1.op.starts_with(prefix) || !local_int(ins.op1) || ins.op2.op == ins.op1.op ||
+                    omit[pc]) continue;
+                const auto symbol = arm_symbol(*this, ins.op1);
+                const auto &use = uses.at(ins.op1.op);
+                if (use.front() == pc && use.size() >= 2 && !uses.contains(symbol) &&
+                    std::all_of(use.begin(), use.end(), [&](size_t i) { return frame_owner[i] == entry; }))
+                    candidates.emplace_back(use.size(), symbol);
+            }
+            std::sort(candidates.rbegin(), candidates.rend());
+            auto &allocated = frames.at(entry).registers;
+            for (const auto &[count, symbol] : candidates) {
+                if (allocated.size() == 9) break;
+                const unsigned reg = 20 + allocated.size();
+                allocated.emplace(symbol, reg);
+                registers.emplace(symbol, reg);
+            }
+            /** Keep the exported slot-ABI entry for external callers. Local
+             * calls enter after that shim with the inputs already in x0-x7. */
+            if (std::count_if(labels.begin(), labels.end(), [&](const auto &item) {
+                    return item.second.first == entry;
+                }) != 1) continue;
+            std::vector<Operand> parameters;
+            for (size_t pc = entry; pc < inc.size() && parameters.size() < 8; ++pc) {
+                const auto &ins = inc[pc];
+                if (frame_owner[pc] != entry || (pc != entry && entries.contains(pc)) ||
+                    ins.instruction != MOV || !local_int(ins.op2) ||
+                    !allocated.contains(arm_symbol(*this, ins.op1))) break;
+                const auto &arg = ins.op2.op;
+                if (arg != "rbx" && arg != "rcx" && arg != "rdx" && arg != "rsi" && arg != "rdi" &&
+                    arg != "r8" && arg != "r9" && arg != "r10" && arg != "r11") break;
+                parameters.push_back(ins.op2);
+            }
+            if (!parameters.empty()) native_parameters.emplace(entry, std::move(parameters));
+        }
+    }
+
+    if (!object) {
+        out << "\t.globl _main\n_main:\n";
+        emit_prologue(out, frames.at(0));
+        initialize_streams();
+        if (uses_std_module)
+            out << "\tbl _set_program_args\n";
+    }
+
     // Pack consecutive, balanced scalar saves immediately surrounding an
     // MXVM procedure call. Preserve reverse restore order. Values are raw
     // 64-bit words, including doubles. Leave indexed VM stack frames alone.
@@ -674,7 +1025,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                    op.instruction == STACK_SUB;
         })) {
         for (size_t i = 0; i < inc.size(); ++i) {
-            if (inc[i].instruction != CALL || !labels.contains(inc[i].op1.op)) continue;
+            if (inc[i].instruction != CALL || !labels.contains(inc[i].op1.op) ||
+                frames.at(frame_owner[i]).fixed) continue;
             size_t count = 0;
             while (count < 62 && count < i && i+count+1 < inc.size()) {
                 const size_t left = i-count-1, right = i+count+1;
@@ -693,26 +1045,110 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             }
         }
     }
-    bool done_found = false;
+    const auto immediate_static_store = [&](const Instruction &ins) {
+        if (ins.instruction != STORE || !isVariable(ins.op2.op) ||
+            !static_arrays.contains(arm_symbol(*this, ins.op2)) ||
+            (!ins.vop.empty() && ins.vop.front().op != "8") ||
+            (isVariable(ins.op1.op) && getVariable(ins.op1.op).type == VarType::VAR_BYTE))
+            return false;
+        if (ins.op3.op.empty()) return true;
+        if (ins.op3.type != OperandType::OP_CONSTANT) return false;
+        const auto index = std::stoll(ins.op3.op, nullptr, 0);
+        return index >= 0 && index <= 4095;
+    };
+    const auto index_address = [&](const Instruction &ins, unsigned scale) -> std::string {
+        const auto &index = ins.op3;
+        if (index.op.empty() || (index.type == OperandType::OP_CONSTANT && index.op == "0"))
+            return "[x0]";
+        const auto *stride = ins.vop.empty() || ins.vop.front().op.empty() ? nullptr : &ins.vop.front();
+        const bool constant = !stride || stride->type == OperandType::OP_CONSTANT;
+        const auto bytes = !stride ? 8 : constant ? std::stoll(stride->op, nullptr, 0) : 0;
+        if (constant && bytes > 0 && index.type == OperandType::OP_CONSTANT) {
+            const auto offset = std::stoll(index.op, nullptr, 0);
+            if (offset >= 0 && offset <= (4095LL << scale) / bytes &&
+                (offset * bytes) % (1LL << scale) == 0)
+                return "[x0, #" + std::to_string(offset * bytes) + "]";
+        }
+        emit_load(*this, out, "x1", index);
+        const auto shift = !stride ? 3u : constant ? stride_shift(*stride) : 99u;
+        if (shift == 0 || shift == scale)
+            return shift == 0 ? "[x0, x1]" : "[x0, x1, lsl #" + std::to_string(shift) + "]";
+        if (shift != 99)
+            out << "\tadd x0, x0, x1, lsl #" << shift << "\n";
+        else {
+            emit_load(*this, out, "x3", *stride);
+            out << "\tmadd x0, x1, x3, x0\n";
+        }
+        return "[x0]";
+    };
+    bool done_found = false, needs_bounds_trap = false;
     for (size_t pc = 0; pc < inc.size(); ++pc) {
         const Instruction &instruction = inc[pc];
+        const auto &frame = frames.at(frame_owner[pc]);
         for (const auto &[label, info] : labels) {
             if (info.first != static_cast<uint64_t>(pc))
                 continue;
             if (info.second) {
                 out << "\t.globl " << getPlatformSymbolName(name + "_" + label) << "\n"
                     << getPlatformSymbolName(name + "_" + label) << ":\n";
-                emit_prologue(out);
+                const auto native_entry = native_parameters.find(pc);
+                if (native_entry != native_parameters.end()) {
+                    const auto &args = native_entry->second;
+                    for (size_t index = 0; index < args.size(); ++index)
+                        emit_load(*this, out, "x" + std::to_string(index), args[index]);
+                    out << ".arm64_native_entry_" << pc << ":\n";
+                    emit_prologue(out, frame);
+                    for (size_t index = 0; index < args.size(); ++index) {
+                        const auto symbol = arm_symbol(*this, inc[pc + index].op1);
+                        out << "\tmov x" << frame.registers.at(symbol) << ", x" << index << "\n";
+                    }
+                } else {
+                    emit_prologue(out, frame);
+                }
+                if (object) initialize_streams();
             } else {
                 out << "." << label << ":\n";
             }
         }
 
-        if (omit[pc]) continue;
+        if (const auto native_entry = native_parameters.find(pc); native_entry != native_parameters.end()) {
+            pc += native_entry->second.size() - 1;
+            continue;
+        }
+        if (omit[pc] || reused_saves.contains(pc)) continue;
         if (instruction.instruction == DONE && pc && inc[pc-1].instruction == EXIT &&
             !entries.contains(pc)) {
             done_found = true;
             continue;
+        }
+        if (!needs_parity && pc + 5 < inc.size() && instruction.instruction == CMP && instruction.op2.op == "0" &&
+            local_int(instruction.op1) && inc[pc + 1].instruction == JL &&
+            inc[pc + 2].instruction == CMP && inc[pc + 2].op1.op == instruction.op1.op &&
+            inc[pc + 2].op2.type == OperandType::OP_CONSTANT && inc[pc + 3].instruction == JLE &&
+            inc[pc + 4].instruction == EXIT && inc[pc + 4].op1.op == "1" &&
+            plain_range(pc + 1, pc + 3)) {
+            const auto failure = labels.find(inc[pc + 1].op1.op);
+            const auto success = labels.find(inc[pc + 3].op1.op);
+            const auto max = std::stoll(inc[pc + 2].op2.op, nullptr, 0);
+            if (max >= 0 && failure != labels.end() && success != labels.end() &&
+                failure->first.starts_with("IDX_OOB_") && success->first.starts_with("IDX_OK_") &&
+                failure->second.first == pc + 4 && !failure->second.second &&
+                success->second.first == pc + 5 && !success->second.second &&
+                references[failure->first] == 1 &&
+                std::count_if(labels.begin(), labels.end(), [&](const auto &entry) {
+                    return entry.second.first == pc + 4;
+                }) == 1) {
+                emit_load(*this, out, "x0", instruction.op1);
+                if (max <= 4095) out << "\tcmp x0, #" << max << "\n";
+                else {
+                    emit_imm(out, "x1", inc[pc + 2].op2.op);
+                    out << "\tcmp x0, x1\n";
+                }
+                out << "\tb.hi .arm64_bounds_trap\n";
+                needs_bounds_trap = true;
+                pc += 4;
+                continue;
+            }
         }
         // Collapse a single-entry branch diamond assigning opposite booleans.
         if (pc + 4 < inc.size() && (instruction.instruction == JE || instruction.instruction == JNE) &&
@@ -731,6 +1167,26 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 const bool eq = (instruction.instruction == JE) == (b.op2.op == "1");
                 out << "\tcset x0, " << (eq ? "eq" : "ne") << "\n";
                 emit_store(*this, out, "x0", a.op1);
+                pc += 3;
+                continue;
+            }
+        }
+        /** Reuse the quotient when adjacent div and mod consume the same value. */
+        if (pc + 3 < inc.size() && instruction.instruction == MOV &&
+            inc[pc + 1].instruction == DIV && inc[pc + 2].instruction == MOV &&
+            inc[pc + 3].instruction == MOD && plain_range(pc + 1, pc + 3)) {
+            const auto &div = inc[pc + 1], &reload = inc[pc + 2], &mod = inc[pc + 3];
+            const auto &q = instruction.op1, &n = instruction.op2, &rem = reload.op1;
+            if (local_int(q) && local_int(n) && local_int(rem) &&
+                n.op != q.op && n.op != rem.op && q.op != rem.op && reload.op2.op == n.op &&
+                div.op1.op == q.op && mod.op1.op == rem.op && div.op3.op.empty() && mod.op3.op.empty() &&
+                div.op2.type == OperandType::OP_CONSTANT && div.op2.op == mod.op2.op) {
+                emit_load(*this, out, "x2", n);
+                emit_load(*this, out, "x1", div.op2);
+                out << "\tsdiv x0, x2, x1\n";
+                emit_store(*this, out, "x0", q);
+                out << "\tmsub x0, x0, x1, x2\n";
+                emit_store(*this, out, "x0", rem);
                 pc += 3;
                 continue;
             }
@@ -755,6 +1211,22 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 out << "\tmsub x0, x0, x1, x2\n";
                 emit_store(*this, out, "x0", t);
                 pc += 4;
+                continue;
+            }
+        }
+        if (instruction.instruction == MUL && pc + 1 < inc.size() && !entries.contains(pc + 1) &&
+            local_int(instruction.op1)) {
+            const auto &add = inc[pc + 1];
+            const auto &source = instruction.op3.op.empty() ? instruction.op1 : instruction.op2;
+            const auto &factor = instruction.op3.op.empty() ? instruction.op2 : instruction.op3;
+            if (add.instruction == ADD && add.op1.op == instruction.op1.op && add.op3.op.empty() &&
+                add.op2.op != instruction.op1.op && (local_int(add.op2) || add.op2.type == OperandType::OP_CONSTANT)) {
+                emit_load(*this, out, "x0", source);
+                emit_load(*this, out, "x1", factor);
+                emit_load(*this, out, "x2", add.op2);
+                out << "\tmadd x0, x0, x1, x2\n";
+                emit_store(*this, out, "x0", add.op1);
+                ++pc;
                 continue;
             }
         }
@@ -789,6 +1261,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         case MOV:
             if (!isVariable(instruction.op1.op))
                 throw mx::Exception("ARM64: MOV destination must be a variable");
+            if (instruction.op2.type == OperandType::OP_CONSTANT && instruction.op2.op == "0" &&
+                getVariable(instruction.op1.op).type != VarType::VAR_FLOAT) {
+                emit_store(*this, out, "xzr", instruction.op1);
+                break;
+            }
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 if (!isVariable(instruction.op2.op) || getVariable(instruction.op2.op).type == VarType::VAR_FLOAT)
                     emit_float_load(*this, out, "d0", instruction.op2);
@@ -838,6 +1315,16 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                         break;
                     }
                 }
+                if (instruction.instruction == MUL && rhs.type == OperandType::OP_CONSTANT &&
+                    !isVariable(rhs.op)) {
+                    const auto bits = static_cast<uint64_t>(std::stoll(rhs.op, nullptr, 0));
+                    if (std::has_single_bit(bits)) {
+                        const auto shift = std::countr_zero(bits);
+                        if (shift) out << "\tlsl x0, x0, #" << shift << "\n";
+                        emit_store(*this, out, "x0", dst);
+                        break;
+                    }
+                }
                 emit_load(*this, out, "x1", rhs);
                 const char *op = instruction.instruction == ADD ? "add" : instruction.instruction == SUB ? "sub" :
                                  instruction.instruction == MUL ? "mul" : instruction.instruction == AND ? "and" :
@@ -860,13 +1347,14 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         case PRINT:
         case STRING_PRINT: {
             std::vector<Operand> args;
-            if (!instruction.op2.op.empty()) args.push_back(instruction.op2);
+            const bool into_buffer = instruction.instruction == STRING_PRINT;
+            if (!into_buffer && !instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
             // Darwin ARM64 passes variadic arguments on the stack.
             const size_t stack_bytes = (args.size() * 8 + 15) & ~size_t(15);
             if (stack_bytes != 0) {
-                adjust_stack(out, "sub", stack_bytes);
+                if (!frame.fixed) adjust_stack(out, "sub", stack_bytes);
                 for (size_t i = 0; i < args.size(); ++i) {
                     if (isVariable(args[i].op) && getVariable(args[i].op).type == VarType::VAR_FLOAT) {
                         emit_float_load(*this, out, "d0", args[i]);
@@ -877,10 +1365,18 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     }
                 }
             }
-            emit_load(*this, out, "x0", instruction.op1, true);
-            out << "\tbl _printf\n";
+            if (into_buffer) {
+                const auto bytes = getVariable(instruction.op1.op).var_value.buffer_size;
+                emit_load(*this, out, "x0", instruction.op1, bytes != 0);
+                emit_imm(out, "x1", std::to_string(bytes ? bytes : 4096));
+                emit_load(*this, out, "x2", instruction.op2);
+                out << "\tbl _snprintf\n";
+            } else {
+                emit_load(*this, out, "x0", instruction.op1);
+                out << "\tbl _printf\n";
+            }
             if (stack_bytes != 0) {
-                adjust_stack(out, "add", stack_bytes);
+                if (!frame.fixed) adjust_stack(out, "add", stack_bytes);
             }
             break;
         }
@@ -917,6 +1413,10 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     const auto immediate = std::stoll(instruction.op2.op, nullptr, 0);
                     if (immediate >= 0 && immediate <= 4095) {
                         out << "\tcmp x0, #" << immediate << "\n";
+                        break;
+                    }
+                    if (immediate < 0 && immediate >= -4095) {
+                        out << "\tcmn x0, #" << -immediate << "\n";
                         break;
                     }
                 }
@@ -964,11 +1464,18 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         case JNS: out << "\tb.pl ." << instruction.op1.op << "\n"; break;
         case JP: out << "\tcbz x19, ." << instruction.op1.op << "\n"; break;
         case JNP: out << "\tcbnz x19, ." << instruction.op1.op << "\n"; break;
-        case CALL:
+        case CALL: {
             if (!isFunctionValid(instruction.op1.op))
                 throw mx::Exception("ARM64: function not found: " + instruction.op1.op);
-            out << "\tbl " << getPlatformSymbolName(getMangledName(instruction.op1)) << "\n";
-            emit_call_result(out, native::find_mxvk_signature(instruction.op1.op));
+            const auto dest = labels.find(instruction.op1.op);
+            if (dest != labels.end() && native_parameters.contains(dest->second.first)) {
+                const auto &args = native_parameters.at(dest->second.first);
+                for (size_t index = 0; index < args.size(); ++index)
+                    emit_load(*this, out, "x" + std::to_string(index), args[index]);
+                out << "\tbl .arm64_native_entry_" << dest->second.first << "\n";
+            } else {
+                out << "\tbl " << getPlatformSymbolName(getMangledName(instruction.op1)) << "\n";
+            }
             if (isVariable("rax")) {
                 Operand result;
                 result.op = "rax";
@@ -979,11 +1486,13 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 }
             }
             break;
+        }
         case INVOKE: {
             const auto &name = instruction.op1.op;
             if (name.empty())
                 throw mx::Exception("ARM64: invoke requires a function name");
-            const auto *mxvk = native::find_mxvk_signature(name);
+            const auto *signature = find_native_signature(name);
+            const auto variadic = variadic_prefix(name);
             std::vector<Operand> args;
             if (!instruction.op2.op.empty()) args.push_back(instruction.op2);
             if (!instruction.op3.op.empty()) args.push_back(instruction.op3);
@@ -1002,12 +1511,14 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 native::MxvkParameter parameter{
                     isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT
                         ? RealType::double_precision : RealType::none, 8};
-                if (mxvk && index < mxvk->parameters.size())
-                    parameter = mxvk->parameters[index];
+                if (signature && index < signature->parameters.size())
+                    parameter = signature->parameters[index];
+                const bool unnamed = variadic && index >= *variadic;
+                if (unnamed) parameter.size = 8;
                 const bool floating = parameter.real != RealType::none;
-                if (floating && float_register < 8) {
+                if (!unnamed && floating && float_register < 8) {
                     emit_float_argument(*this, out, float_register++, arg, parameter.real);
-                } else if (!floating && integer_register < 8) {
+                } else if (!unnamed && !floating && integer_register < 8) {
                     emit_integer_argument(*this, out, "x" + std::to_string(integer_register++), arg);
                 } else {
                     // Darwin packs fixed stack arguments at their natural size and alignment.
@@ -1018,7 +1529,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             }
             const size_t stack_bytes = (stack_size + 15) & ~size_t(15);
             if (stack_bytes != 0) {
-                adjust_stack(out, "sub", stack_bytes);
+                if (!frame.fixed) adjust_stack(out, "sub", stack_bytes);
                 for (const auto &arg : stack_args) {
                     if (arg.parameter.real != RealType::none) {
                         emit_float_argument(*this, out, 16, arg.operand, arg.parameter.real);
@@ -1035,9 +1546,12 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 break;
             }
             out << "\tbl " << getPlatformSymbolName(name == "abs" ? "llabs" : name) << "\n";
-            emit_call_result(out, mxvk);
+            emit_call_result(out, signature);
+            if (variadic || name == "isdigit" || name == "isalpha" || name == "isspace" ||
+                name == "toupper" || name == "tolower")
+                out << "\tsxtw x0, w0\n";
             if (stack_bytes != 0) {
-                adjust_stack(out, "add", stack_bytes);
+                if (!frame.fixed) adjust_stack(out, "add", stack_bytes);
             }
             break;
         }
@@ -1090,25 +1604,31 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 else
                     emit_load(*this, out, "x0", result);
             }
-            emit_epilogue(out);
+            emit_epilogue(out, frame);
             break;
         case DONE:
             if (!object && uses_std_module)
                 out << "\tbl _free_program_args\n";
             out << "\tmov x0, #0\n";
             done_found = true;
-            emit_epilogue(out);
+            emit_epilogue(out, frame);
             break;
         case EXIT:
             if (!object && uses_std_module) {
-                emit_load(*this, out, "x19", instruction.op1);
-                out << "\tbl _free_program_args\n\tmov x0, x19\n";
+                if (instruction.op1.type == OperandType::OP_CONSTANT) {
+                    out << "\tbl _free_program_args\n";
+                    emit_load(*this, out, "x0", instruction.op1);
+                } else {
+                    emit_load(*this, out, "x19", instruction.op1);
+                    out << "\tbl _free_program_args\n\tmov x0, x19\n";
+                }
             } else {
                 emit_load(*this, out, "x0", instruction.op1);
             }
             out << "\tbl _exit\n";
             break;
         case ALLOC:
+            if (static_arrays.contains(arm_symbol(*this, instruction.op1))) break;
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_POINTER)
                 throw mx::Exception("ARM64: alloc destination must be a pointer variable");
             if (!instruction.op3.op.empty()) emit_load(*this, out, "x0", instruction.op3);
@@ -1140,6 +1660,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             break;
         }
         case FREE:
+            if (static_arrays.contains(arm_symbol(*this, instruction.op1))) break;
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_POINTER)
                 throw mx::Exception("ARM64: free requires a pointer variable");
             emit_load(*this, out, "x0", instruction.op1);
@@ -1149,22 +1670,18 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         case LOAD: {
             if (!isVariable(instruction.op1.op) || !isVariable(instruction.op2.op))
                 throw mx::Exception("ARM64: load requires destination and pointer operands");
-            if (getVariable(instruction.op2.op).type == VarType::VAR_STRING)
-                emit_load(*this, out, "x0", instruction.op2, true);
+            if (static_arrays.contains(arm_symbol(*this, instruction.op2)))
+                emit_address(out, "x0", arm_symbol(*this, instruction.op2));
             else
                 emit_load(*this, out, "x0", instruction.op2);
-            if (!instruction.op3.op.empty()) emit_load(*this, out, "x1", instruction.op3);
-            else emit_imm(out, "x1", "0");
-            const Operand *stride = instruction.vop.empty() || instruction.vop[0].op.empty() ? nullptr : &instruction.vop[0];
-            if (stride == nullptr) out << "\tadd x0, x0, x1, lsl #3\n";
-            else if (!isVariable(stride->op) && stride_shift(*stride) != 99) out << "\tadd x0, x0, x1, lsl #" << stride_shift(*stride) << "\n";
-            else { emit_load(*this, out, "x2", *stride); out << "\tmul x1, x1, x2\n\tadd x0, x0, x1\n"; }
+            const auto address = index_address(instruction,
+                getVariable(instruction.op1.op).type == VarType::VAR_BYTE ? 0 : 3);
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
-                out << "\tldr d0, [x0]\n";
+                out << "\tldr d0, " << address << "\n";
                 emit_float_store(*this, out, "d0", instruction.op1);
             } else {
-                if (getVariable(instruction.op1.op).type == VarType::VAR_BYTE) out << "\tldrb w2, [x0]\n";
-                else out << "\tldr x2, [x0]\n";
+                if (getVariable(instruction.op1.op).type == VarType::VAR_BYTE) out << "\tldrb w2, " << address << "\n";
+                else out << "\tldr x2, " << address << "\n";
                 emit_store(*this, out, "x2", instruction.op1);
             }
             break;
@@ -1172,29 +1689,41 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         case STORE: {
             if (!isVariable(instruction.op2.op))
                 throw mx::Exception("ARM64: store requires a pointer destination");
-            if (getVariable(instruction.op2.op).type == VarType::VAR_STRING)
-                emit_load(*this, out, "x0", instruction.op2, true);
-            else emit_load(*this, out, "x0", instruction.op2);
-            if (!instruction.op3.op.empty()) emit_load(*this, out, "x1", instruction.op3);
-            else emit_imm(out, "x1", "0");
-            const Operand *stride = instruction.vop.empty() || instruction.vop[0].op.empty() ? nullptr : &instruction.vop[0];
-            if (stride == nullptr) out << "\tadd x0, x0, x1, lsl #3\n";
-            else if (!isVariable(stride->op) && stride_shift(*stride) != 99) out << "\tadd x0, x0, x1, lsl #" << stride_shift(*stride) << "\n";
-            else { emit_load(*this, out, "x3", *stride); out << "\tmul x1, x1, x3\n\tadd x0, x0, x1\n"; }
+            if (static_arrays.contains(arm_symbol(*this, instruction.op2))) {
+                const bool cached = pc && !entries.contains(pc) && immediate_static_store(instruction) &&
+                    immediate_static_store(inc[pc - 1]) && inc[pc - 1].op2.op == instruction.op2.op;
+                if (!cached) emit_address(out, "x0", arm_symbol(*this, instruction.op2));
+            } else {
+                emit_load(*this, out, "x0", instruction.op2);
+            }
+            const bool byte = isVariable(instruction.op1.op) &&
+                getVariable(instruction.op1.op).type == VarType::VAR_BYTE;
+            const auto address = index_address(instruction, byte ? 0 : 3);
             if (isVariable(instruction.op1.op) && getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 emit_float_load(*this, out, "d0", instruction.op1);
-                out << "\tstr d0, [x0]\n";
+                out << "\tstr d0, " << address << "\n";
+            } else if (instruction.op1.type == OperandType::OP_CONSTANT && instruction.op1.op == "0") {
+                out << "\tstr xzr, " << address << "\n";
             } else {
                 if (isVariable(instruction.op1.op) && getVariable(instruction.op1.op).type == VarType::VAR_STRING)
                     emit_load(*this, out, "x2", instruction.op1, true);
                 else emit_load(*this, out, "x2", instruction.op1);
                 if (isVariable(instruction.op1.op) && getVariable(instruction.op1.op).type == VarType::VAR_BYTE)
-                    out << "\tstrb w2, [x0]\n";
-                else out << "\tstr x2, [x0]\n";
+                    out << "\tstrb w2, " << address << "\n";
+                else out << "\tstr x2, " << address << "\n";
             }
             break;
         }
         case PUSH:
+            if (frame.fixed) {
+                const bool floating = isVariable(instruction.op1.op) &&
+                    getVariable(instruction.op1.op).type == VarType::VAR_FLOAT;
+                if (floating) emit_float_load(*this, out, "d0", instruction.op1);
+                else emit_load(*this, out, "x0", instruction.op1);
+                out << "\tstr " << (floating ? "d0" : "x0") << ", [sp, #"
+                    << frame.outgoing + stack_slot[pc] << "]\n";
+                break;
+            }
             if (isVariable(instruction.op1.op) && getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 emit_float_load(*this, out, "d0", instruction.op1);
                 out << "\tstr d0, [sp, #-16]!\n";
@@ -1206,6 +1735,14 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             break;
         case POP:
             if (!isVariable(instruction.op1.op)) throw mx::Exception("ARM64: pop destination must be a variable");
+            if (frame.fixed) {
+                const bool floating = getVariable(instruction.op1.op).type == VarType::VAR_FLOAT;
+                out << "\tldr " << (floating ? "d0" : "x0") << ", [sp, #"
+                    << frame.outgoing + stack_slot[pc] << "]\n";
+                if (floating) emit_float_store(*this, out, "d0", instruction.op1);
+                else emit_store(*this, out, "x0", instruction.op1);
+                break;
+            }
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 out << "\tldr d0, [sp], #16\n";
                 emit_float_store(*this, out, "d0", instruction.op1);
@@ -1267,8 +1804,13 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
 
     if (!object && !done_found)
         throw mx::Exception("Program missing done to signal completion.");
+    if (needs_bounds_trap) {
+        out << ".arm64_bounds_trap:\n";
+        if (!object && uses_std_module) out << "\tbl _free_program_args\n";
+        out << "\tmov w0, #1\n\tbl _exit\n\tbrk #0\n";
+    }
     std::ostringstream allocated;
-    allocate_local_registers(allocated, out.str(), aligned);
+    allocate_local_registers(allocated, lower_frame_registers(out.str(), registers), aligned);
     finish_arm64(output, allocated.str(), private_slots, name);
     std::cout << Col("MXVM: Compiled: ", mx::Color::BRIGHT_BLUE) << name << ".s"
               << Col(" platform: ", mx::Color::BRIGHT_CYAN) << "macOS ARM64\n";

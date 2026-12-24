@@ -1,0 +1,50 @@
+program Arm64Abi {
+    section data {
+        int rax = 0
+        int rbx = 0
+        int rcx = 0
+        int result = 0
+        int piece_y = 17
+        string fmt = "%lld\n"
+        string stream_fmt = "%lld %lld %lld\n"
+        string buf, 32
+        string negative = "-42"
+    }
+    section code {
+        invoke atoi, negative
+        return result
+        cmp result, -42
+        jne fail
+        invoke fprintf, stdout, stream_fmt, result, 23, 45
+        invoke snprintf, buf, 32, fmt, 987
+        return result
+        cmp result, 4
+        jne fail
+        print buf
+        invoke mxvk_camera, 1, 2, 3, 4, 5, 6, 7, 8, 9
+        return result
+        cmp result, -7
+        jne fail
+        invoke render_texture, 1, 2, 3, 4, 5, 6, 7, 8, 4294967297, 4294967298
+        invoke draw_text, 1, 2, fmt, 4, 5, 6, 7, 8, 4294967299
+        mov rbx, piece_y
+        add rbx, 1
+        mov rcx, rbx
+        push rbx
+        mov rbx, 3
+        call change
+        pop rbx
+        cmp rbx, 18
+        jne fail
+        cmp rax, 108
+        jne fail
+        done
+    fail:
+        exit 1
+    function change:
+        mov rax, rcx
+        add rax, 90
+        mov rbx, 10
+        ret
+    }
+}
