@@ -161,6 +161,19 @@ namespace pascal {
                     std::string memLoc = visitor.slotVar(slot);
 
                     auto varType = visitor.getVarType(varName);
+                    auto storeStringInput = [&](const std::string &input) {
+                        std::string length = visitor.allocReg();
+                        visitor.emit_invoke("strlen", {input});
+                        visitor.emit("return " + length);
+                        std::string allocationSize = visitor.allocReg();
+                        visitor.emit2("mov", allocationSize, length);
+                        visitor.emit2("add", allocationSize, "1");
+                        visitor.emit3("realloc", memLoc, "1", allocationSize);
+                        visitor.emit_invoke("strncpy", {memLoc, input, length});
+                        visitor.emit4("store", "0", memLoc, length, "1");
+                        visitor.freeReg(allocationSize);
+                        visitor.freeReg(length);
+                    };
 
                     if (fileInput) {
                         // Read line from file using mxvm_fgets
@@ -171,6 +184,8 @@ namespace pascal {
                             visitor.emit2("to_float", memLoc, retReg);
                         } else if (varType == VarType::INT) {
                             visitor.emit2("to_int", memLoc, retReg);
+                        } else if (visitor.isDeclaredString(varName)) {
+                            storeStringInput(retReg);
                         } else {
                             visitor.emit2("mov", memLoc, retReg);
                         }
@@ -181,6 +196,8 @@ namespace pascal {
                             visitor.emit2("to_float", memLoc, "input_buffer");
                         } else if (varType == VarType::INT) {
                             visitor.emit2("to_int", memLoc, "input_buffer");
+                        } else if (visitor.isDeclaredString(varName)) {
+                            storeStringInput("input_buffer");
                         }
                     }
 

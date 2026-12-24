@@ -329,6 +329,10 @@ namespace pascal {
             VarType vType = getTypeFromString(typeName);
             setVarType(varName, vType);
             setSlotType(slot, vType);
+            if (normalizedTypeName == "string") {
+                declaredStringVars.insert(varName);
+                declaredStringVars.insert(mangledName);
+            }
 
             if (!currentFunctionName.empty())
                 currentFuncLocalSlots.push_back(slotVar(slot));

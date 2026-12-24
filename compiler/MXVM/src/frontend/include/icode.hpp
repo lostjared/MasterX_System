@@ -280,6 +280,7 @@ namespace pascal {
         std::unordered_map<std::string, FuncInfo> funcSignatures;
         std::unordered_map<std::string, VarType> varTypes;
         std::unordered_map<int, VarType> slotToType;
+        std::unordered_set<std::string> declaredStringVars;
 
         bool needsEmptyString = false;
         std::string funcLabel(const char *prefix, const std::string &name) { return std::string(prefix) + name; }
@@ -315,6 +316,10 @@ namespace pascal {
 
         void setVarType(const std::string &name, VarType t) { varTypes[name] = t; }
         void setSlotType(int slot, VarType t) { slotToType[slot] = t; }
+        bool isDeclaredString(const std::string &name) const {
+            return declaredStringVars.count(name) ||
+                   declaredStringVars.count(findMangledName(name));
+        }
         bool isStringVar(const std::string &name) const {
             auto t = getVarType(name);
             return t == VarType::STRING || t == VarType::PTR;
@@ -972,6 +977,8 @@ namespace pascal {
                 VarType vt = getTypeFromString(typeName);
                 importedVarTypes[qualifiedName] = vt;
                 setVarType(qualifiedName, vt);
+                if (resolveTypeName(lc(typeName)) == "string")
+                    declaredStringVars.insert(qualifiedName);
             }
         }
 
@@ -1016,6 +1023,7 @@ namespace pascal {
             isUnit = false;
 
             varTypes.clear();
+            declaredStringVars.clear();
             globalArrays.clear();
             auto savedConstants = compileTimeConstants;
             compileTimeConstants.clear();
