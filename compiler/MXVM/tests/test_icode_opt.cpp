@@ -35,12 +35,20 @@ namespace {
     bool test_unreachable_code_cleanup(mxvm::Program &program) {
         const std::string input =
             "\tjmp .live\n"
+            ".dead:\n"
             "\tmovq $1, %rax\n"
+            "\tjmp .other\n"
             ".live:\n"
+            "\tje 1f\n"
+            "\tjmp .other\n"
+            "1:\n"
+            "\tmovq $2, %rax\n"
+            ".other:\n"
             "\tret\n";
         const std::string output = program.gen_optimize(input, mxvm::Platform::LINUX);
         return check(not_contains(output, "movq $1, %rax"),
                      "instruction after unconditional jump was retained") &&
+               check(contains(output, "movq $2, %rax"), "numeric branch target lost its instructions") &&
                check(contains(output, ".live:"), "live target label was removed");
     }
 

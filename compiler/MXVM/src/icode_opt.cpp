@@ -200,14 +200,16 @@ namespace mxvm {
         for (size_t i = 0; i < lines.size(); ++i) {
             std::string label;
             if (parse_label(lines[i], label)) {
-                unreachable = false;
                 if (!table_targets.contains(label) && (label_aliases.find(label) != label_aliases.end() ||
                     (label.size() > 1 && label.front() == '.' &&
                      referenced_labels.find(label) == referenced_labels.end())))
                     continue;
+                unreachable = false;
                 simplified.push_back(lines[i]);
                 continue;
             }
+            if (is_label(lines[i]))
+                unreachable = false;
 
             if (unreachable) {
                 // Keep assembler metadata intact, but discard instructions in

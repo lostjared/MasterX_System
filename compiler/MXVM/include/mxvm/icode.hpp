@@ -660,7 +660,16 @@ namespace mxvm {
         std::unordered_map<std::string, std::string> x64_locals;
         std::unordered_set<std::string> x64_readonly;
         bool x64_bounds_trap = false;
-        bool x64_print_line = false;
+        bool x64_isolated_foreign_calls = false;
+        std::unordered_set<std::string> x64_foreign_units;
+        bool x64_privateValue(const Operand &op);
+        bool x64_isolatedCall(const Instruction &i);
+        bool x64_restoredByCallers(const std::string &value, size_t entry);
+        std::unordered_set<size_t> x64_redundantSaves(size_t first, size_t end,
+            const std::vector<std::vector<std::string>> &targets);
+        bool x64_deadAfter(const std::string &value, size_t next, size_t first, size_t end,
+                           const std::unordered_set<size_t> &ignored);
+        bool x64_printPair(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);
         size_t x64_pairedDivision(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);
         std::string x64_memory(const Operand &op);
         size_t x64_matchBounds(size_t n, size_t end, const std::vector<std::vector<std::string>> &targets);

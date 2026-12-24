@@ -1,4 +1,7 @@
 program WinFrames {
+    section object {
+        WinPeer
+    }
     section data {
         int rax = 0
         int input = 0
@@ -17,6 +20,15 @@ program WinFrames {
         ptr array = null
         string fmt = "%lld %lld %lld %lld %.2f"
         float real = 2.5
+        int preserved = 0
+        int dividend = 0
+        int quotient = 0
+        int remainder = 0
+        int scratch = 0
+        int boolean = 0
+        string line_format = "%s"
+        string newline = "\n"
+        string message = " ok"
     }
     section code {
     start:
@@ -61,6 +73,44 @@ program WinFrames {
         free array
         cmp code, 23
         jne failure
+        call check_unit
+        cmp rax, 41
+        jne failure
+        mov dividend, -19
+        mov scratch, dividend
+        div scratch, 6
+        mov quotient, scratch
+        mov scratch, dividend
+        mod scratch, 6
+        mov remainder, scratch
+        cmp quotient, -3
+        jne failure
+        cmp remainder, -1
+        jne failure
+        mov scratch, 4294967296
+        neg scratch
+        invoke abs, scratch
+        return scratch
+        cmp scratch, 4294967296
+        jne failure
+        mov scratch, remainder
+        not scratch
+        cmp scratch, 0
+        jne failure
+        cmp quotient, 0
+        jl either_true
+        cmp remainder, 0
+        jne either_true
+        mov boolean, 0
+        jmp either_end
+    either_true:
+        mov boolean, 1
+    either_end:
+        cmp boolean, 1
+        jne failure
+        print line_format, message
+        print newline
+        exit 0
         done
     failure:
         exit 2
@@ -94,6 +144,19 @@ program WinFrames {
         ret
     function dynamic_call:
         mov rax, 0
+        ret
+    function check_unit:
+        mov preserved, 37
+        cmp preserved, 37
+        jne unit_return
+    save_unit:
+        push preserved
+        mov WinPeer.input, 4
+        call WinPeer.get_value
+        pop preserved
+        add preserved, WinPeer.rax
+    unit_return:
+        mov rax, preserved
         ret
     }
 }
