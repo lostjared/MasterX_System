@@ -10,6 +10,11 @@ program MixedFloatTest {
         int quotient = 0
         int r9 = 0
         int count = 0
+        int rax = 0
+        int rbx = 0
+        int result = 0
+        string fmt_int = "%lld"
+        string newline = "\n"
     }
     section code {
         cmp value, zero
@@ -56,9 +61,18 @@ program MixedFloatTest {
         jne L_fail
         cmp pending, -16000
         jge L_fail
+        call return_value
+        mov rbx, rax
+        print fmt_int, rbx
+        print newline
         exit 0
     L_fail:
         exit 1
         done
+    function return_value:
+        mov result, 10
+    return_value_end:
+        mov rax, result
+        ret
     }
 }

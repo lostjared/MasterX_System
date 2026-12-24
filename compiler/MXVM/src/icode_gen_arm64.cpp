@@ -383,9 +383,14 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
             scratch.insert("_" + unit + "_" + reg);
         std::unordered_set<std::string> read;
         for (const auto &line : code) {
-            if (!line.starts_with("\tldr ")) continue;
-            for (const auto &symbol : scratch)
-                if (line.ends_with(", " + symbol + "@PAGEOFF]")) read.insert(symbol);
+            // A load into an argument register can use ADD @PAGEOFF followed
+            // by LDR [x16]. Treat address materialization as a potential read,
+            // just as dead_after does for the individual control-flow paths.
+            for (const auto &symbol : scratch) {
+                if (line.find(symbol + "@PAGEOFF") != std::string::npos &&
+                    !(line.starts_with("\tstr ") && line.ends_with(", " + symbol + "@PAGEOFF]")))
+                    read.insert(symbol);
+            }
         }
         for (size_t i = 0; i+1 < code.size(); ++i) {
             auto &a = code[i];
