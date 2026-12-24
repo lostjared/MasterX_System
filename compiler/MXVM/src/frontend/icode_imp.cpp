@@ -185,6 +185,64 @@ namespace pascal {
                     }
 
                     visitor.recordLocation(varName, {CodeGenVisitor::ValueLocation::MEMORY, memLoc});
+                } else if (auto arrayNode = dynamic_cast<ArrayAccessNode *>(arg.get())) {
+                    ArrayInfo *info = visitor.getArrayInfoForArrayAccess(arrayNode);
+                    if (!info)
+                        throw std::runtime_error("Error on line " + std::to_string(arg->getLineNumber()) +
+                                                 ": readln array is not declared");
+
+                    const auto valueType = visitor.getExpressionType(arg.get());
+                    if (valueType != VarType::INT && valueType != VarType::DOUBLE)
+                        throw std::runtime_error("Error on line " + std::to_string(arg->getLineNumber()) +
+                                                 ": readln array elements must be integer or real");
+
+                    std::string input;
+                    if (fileInput) {
+                        visitor.emit_invoke("mxvm_fgets", {fileSlot});
+                        input = visitor.allocReg();
+                        visitor.emit("return " + input);
+                    } else {
+                        visitor.emit1("getline", "input_buffer");
+                        input = "input_buffer";
+                    }
+                    std::string value = valueType == VarType::DOUBLE
+                        ? visitor.allocFloatReg() : visitor.allocReg();
+                    visitor.emit2(valueType == VarType::DOUBLE ? "to_float" : "to_int", value, input);
+                    if (fileInput)
+                        visitor.freeReg(input);
+
+                    std::string index = visitor.eval(arrayNode->index.get());
+                    if (visitor.getExpressionType(arrayNode->index.get()) == VarType::DOUBLE) {
+                        std::string intIndex = visitor.allocReg();
+                        visitor.emit2("mov", intIndex, index);
+                        if (visitor.isReg(index) && !visitor.isParmReg(index))
+                            visitor.freeReg(index);
+                        index = intIndex;
+                    }
+                    const auto arrayName = visitor.getArrayNameFromBase(arrayNode->base.get());
+                    std::string elementIndex = visitor.arrayIndex(index, *info, arrayName,
+                        dynamic_cast<VariableNode *>(arrayNode->base.get()) != nullptr);
+                    std::string base;
+                    if (auto array = dynamic_cast<VariableNode *>(arrayNode->base.get())) {
+                        const auto mangled = visitor.findMangledArrayName(array->name);
+                        base = visitor.ensurePtrBase(visitor.storageSymbolFor(mangled));
+                    } else {
+                        throw std::runtime_error("Error on line " + std::to_string(arg->getLineNumber()) +
+                                                 ": readln supports array variables directly");
+                    }
+                    visitor.emit4("store", value, base, elementIndex, std::to_string(info->elementSize));
+                    if (valueType == VarType::DOUBLE) {
+                        if (visitor.isFloatReg(value) && !visitor.isParmReg(value))
+                            visitor.freeFloatReg(value);
+                    } else if (visitor.isReg(value) && !visitor.isParmReg(value)) {
+                        visitor.freeReg(value);
+                    }
+                    if (elementIndex != index && visitor.isReg(index) && !visitor.isParmReg(index))
+                        visitor.freeReg(index);
+                    if (visitor.isReg(elementIndex) && !visitor.isParmReg(elementIndex))
+                        visitor.freeReg(elementIndex);
+                    if (visitor.isReg(base) && !visitor.isParmReg(base))
+                        visitor.freeReg(base);
                 } else {
                     int lineNum = arg->getLineNumber();
                     throw std::runtime_error("Error on line " + std::to_string(lineNum) +
