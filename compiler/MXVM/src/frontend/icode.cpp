@@ -203,7 +203,9 @@ namespace pascal {
                 if (!isLabelDef(mat[6].second, endLabel))
                     continue;
 
-                auto rest = nextNonEmpty(code, mat[6].first + 1, 30);
+                /** Only an adjacent consumer may replace the diamond. Moving its
+                 * jump earlier would bypass intervening tests or side effects. */
+                auto rest = nextNonEmpty(code, mat[6].first + 1, 2);
                 bool found = false;
                 for (size_t j = 0; j + 1 < rest.size(); ++j) {
                     if (rest[j].second.back() == ':')
@@ -218,15 +220,16 @@ namespace pascal {
                         if (j + 1 < rest.size() && parseJump(rest[j + 1].second, jTest, target) &&
                             (jTest == "je" || jTest == "jne")) {
                             std::string newJ = (jTest == "je") ? invertJump(jCC) : jCC;
-                            if (newJ.empty())
+                            if (newJ.empty() || (isFcmp && jTest == "je" && jCC != "je" && jCC != "jne"))
                                 break;
 
                             bool labelUsedElsewhere = false;
                             for (size_t k = 0; k < code.size(); ++k) {
-                                if (k == mat[1].first || k == rest[j + 1].first)
+                                if (k == mat[1].first || k == mat[3].first)
                                     continue;
                                 std::string t = trim(rtrim_comment(code[k]));
-                                if (!t.empty() && t.back() != ':' && t.find(trueLabel) != std::string::npos) {
+                                if (!t.empty() && t.back() != ':' &&
+                                    (t.ends_with(" " + trueLabel) || t.ends_with(" " + endLabel))) {
                                     labelUsedElsewhere = true;
                                     break;
                                 }

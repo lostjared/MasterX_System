@@ -1,0 +1,22 @@
+program GenericIntegerLimits {
+    section data {
+        int value = 9223372036854775807
+    }
+    section code {
+        add value, 1
+        cmp value, -9223372036854775808
+        jne failed
+        neg value
+        cmp value, -9223372036854775808
+        jne failed
+        sub value, 1
+        cmp value, 9223372036854775807
+        jne failed
+        mul value, 2
+        cmp value, -2
+        jne failed
+        done
+    failed:
+        exit 1
+    }
+}

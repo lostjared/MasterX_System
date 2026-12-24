@@ -201,6 +201,7 @@ namespace {
         program.add_extern("io", "fsize", true);
         program.add_extern("std", "argv", true);
         program.add_extern("string", "delete", true);
+        program.add_extern("std", "argc", true);
 
         mxvm::Instruction invoke{};
         invoke.instruction = INVOKE;
@@ -211,6 +212,16 @@ namespace {
         invoke.op2.op = "97";
         program.add_instruction(invoke);
         invoke.op1.op = "int_to_float";
+        program.add_instruction(invoke);
+        invoke.op1.op = "fsize";
+        invoke.op2.op = "0";
+        program.add_instruction(invoke);
+        invoke.op1.op = "lock_texture";
+        invoke.op3.op = "0";
+        invoke.vop.push_back(invoke.op2);
+        program.add_instruction(invoke);
+        invoke.op1.op = "delete";
+        invoke.op2.op = "\"abc\"";
         program.add_instruction(invoke);
 
         std::ostringstream generated;
@@ -224,7 +235,8 @@ namespace {
                check(contains(source, "mxv_rax_i = (int64_t)(intptr_t)argv(1);") &&
                      contains(source, "mxv_rax_i = toupper(97);") &&
                      contains(source, "mxv_rax_f = int_to_float(97);") &&
-                     not_contains(source, "extern void toupper"),
+                     not_contains(source, "extern void toupper") &&
+                     not_contains(source, "extern int argc("),
                      "native calls must use their declared return type directly");
     }
 
