@@ -32,6 +32,14 @@ if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
             "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/arm64_native_abi"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/arm64_native_abi.cmake"
     )
+    add_test(NAME mxvm_arm64_heap_ownership
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+            "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/arm64_heap_ownership.mxvm"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/arm64_heap_ownership"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/arm64_heap_ownership.cmake"
+    )
     add_test(NAME mxvm_arm64_mixed_float
         COMMAND ${CMAKE_COMMAND}
             "-DMXVMC=$<TARGET_FILE:mxvmc>"

@@ -905,6 +905,47 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         mark(ins.op1); mark(ins.op2); mark(ins.op3);
         for (const auto &arg : ins.vop) mark(arg);
     }
+    // Mutable strings may be integer or pointer slots. VAR_STRING symbols
+    // hold their bytes inline, so they can supply addresses but are not slots.
+    const auto word_slot = [&](const Operand &arg) {
+        if (!isVariable(arg.op)) return false;
+        const auto &var = getVariable(arg.op);
+        return var.obj_name == name &&
+            (var.type == VarType::VAR_POINTER || var.type == VarType::VAR_INTEGER) &&
+            !static_arrays.contains(arm_symbol(*this, arg));
+    };
+    const auto slot_name = [&](const Operand &arg) {
+        const auto &key = getVariable(arg.op).var_name;
+        return std::string_view(key).substr(key.find('.') + 1);
+    };
+    const std::unordered_set<std::string_view> heap_functions{
+        "calloc", "malloc", "strdup", "inttostr", "realtostr", "copy", "insert", "delete"
+    };
+    std::vector<bool> heap_results(inc.size());
+    std::unordered_set<std::string> heap_temps, transfer_temps, owned_slots;
+    for (size_t pc = 0; pc < inc.size(); ++pc) {
+        const auto &ins = inc[pc];
+        if ((ins.instruction != ALLOC && ins.instruction != RETURN) ||
+            !word_slot(ins.op1) || !slot_name(ins.op1).starts_with("_tmpptr"))
+            continue;
+        if (ins.instruction == RETURN &&
+            (!pc || entry_points.contains(pc) || inc[pc - 1].instruction != INVOKE ||
+             !heap_functions.contains(inc[pc - 1].op1.op)))
+            continue;
+        heap_results[pc] = true;
+        heap_temps.insert(arm_symbol(*this, ins.op1));
+    }
+    for (const auto &ins : inc) {
+        if (ins.instruction != MOV || !word_slot(ins.op1) || !word_slot(ins.op2)) continue;
+        const auto dest = slot_name(ins.op1);
+        // The frontend passes function results through these ABI slots.
+        if (dest.starts_with("_tmpptr") || dest.starts_with("__funcret_") || dest == "rax") continue;
+        const auto source = arm_symbol(*this, ins.op2);
+        if (heap_temps.contains(source)) {
+            transfer_temps.insert(source);
+            owned_slots.insert(arm_symbol(*this, ins.op1));
+        }
+    }
     /** @brief Only place a string in __cstring when all its uses are known
      * reads. Passing it to unknown code or storing its pointer can escape. */
     std::unordered_set<std::string> read_only_strings;
@@ -1016,6 +1057,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         }
         else if (variable.type == VarType::VAR_STRING && variable.var_value.buffer_size > 0)
             out << "\t.comm " << symbol << ", " << variable.var_value.buffer_size << "\n";
+        if (owned_slots.contains(symbol) || transfer_temps.contains(symbol))
+            out << "\t.zerofill __DATA,__bss," << symbol << "_heap_owned,1,0\n";
     }
 
     if (!streams.empty())
@@ -1062,7 +1105,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     auto local_int = [&](const Operand &op) {
         return op.op.find('.') == std::string::npos && isVariable(op.op) &&
                getVariable(op.op).type == VarType::VAR_INTEGER &&
-               vars.contains(name + "." + op.op);
+               vars.contains(name + "." + op.op) &&
+               !owned_slots.contains(arm_symbol(*this, op)) &&
+               !transfer_temps.contains(arm_symbol(*this, op));
     };
     auto plain_range = [&](size_t first, size_t last) {
         for (size_t i = first; i <= last; ++i)
@@ -1572,7 +1617,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 if (omit[left] || omit[right] || inc[left].instruction != PUSH ||
                     inc[right].instruction != POP || slot.op != inc[right].op1.op ||
                     !plain_range(left+1, right) || slot.op.find('.') != std::string::npos ||
-                    !vars.contains(name + "." + slot.op)) break;
+                    !vars.contains(name + "." + slot.op) ||
+                    owned_slots.contains(arm_symbol(*this, slot))) break;
                 const auto type = getVariable(slot.op).type;
                 if (type != VarType::VAR_INTEGER && type != VarType::VAR_FLOAT) break;
                 ++count;
@@ -1618,6 +1664,43 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             out << "\tmadd x0, x1, x3, x0\n";
         }
         return "[x0]";
+    };
+    size_t heap_cleanup_label = 0;
+    const auto store_ownership = [&](const std::string &slot, const char *flag) {
+        emit_address(out, "x16", slot + "_heap_owned");
+        out << "\tstrb " << flag << ", [x16]\n";
+    };
+    const auto release_owned = [&](const std::string &slot, std::string_view value = {}) {
+        const auto skip = ".arm64_heap_release_" + std::to_string(heap_cleanup_label++);
+        emit_address(out, "x16", slot + "_heap_owned");
+        out << "\tldrb w17, [x16]\n\tcbz w17, " << skip << "\n";
+        // VM moves can appear between a compare and its conditional branch.
+        out << "\tmrs x17, nzcv\n";
+        if (value.empty()) out << "\tstr x17, [sp, #-16]!\n";
+        else out << "\tstp x17, " << value << ", [sp, #-16]!\n";
+        emit_address(out, "x16", slot);
+        out << "\tldr x0, [x16]\n\tbl _free\n";
+        if (value.empty()) out << "\tldr x17, [sp], #16\n";
+        else out << "\tldp x17, " << value << ", [sp], #16\n";
+        out << "\tmsr nzcv, x17\n";
+        emit_address(out, "x16", slot);
+        out << "\tstr xzr, [x16]\n";
+        store_ownership(slot, "wzr");
+        out << skip << ":\n";
+    };
+    const auto store_assignment = [&](const std::string &reg, const Operand &dest,
+                                      bool heap_result = false) {
+        const auto slot = arm_symbol(*this, dest);
+        const bool owns_value = owned_slots.contains(slot);
+        if (owns_value) release_owned(slot, reg == "xzr" ? std::string_view{} : reg);
+        emit_store(*this, out, reg, dest);
+        if (owns_value || transfer_temps.contains(slot)) {
+            if (heap_result) out << "\tmov w17, #1\n";
+            store_ownership(slot, heap_result ? "w17" : "wzr");
+        }
+    };
+    const auto release_program_slots = [&] {
+        for (const auto &slot : owned_slots) release_owned(slot);
     };
     bool done_found = false, needs_bounds_trap = false;
     for (size_t pc = 0; pc < inc.size(); ++pc) {
@@ -1708,7 +1791,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 }) == 1) {
                 const bool eq = (instruction.instruction == JE) == (b.op2.op == "1");
                 out << "\tcset x0, " << (eq ? "eq" : "ne") << "\n";
-                if (!direct_results.contains(pc+1)) emit_store(*this, out, "x0", a.op1);
+                if (!direct_results.contains(pc+1)) store_assignment("x0", a.op1);
                 pc += 3;
                 continue;
             }
@@ -1726,9 +1809,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_load(*this, out, "x2", n);
                 emit_load(*this, out, "x1", div.op2);
                 out << "\tsdiv x0, x2, x1\n";
-                emit_store(*this, out, "x0", q);
+                store_assignment("x0", q);
                 out << "\tmsub x0, x0, x1, x2\n";
-                emit_store(*this, out, "x0", rem);
+                store_assignment("x0", rem);
                 pc += 3;
                 continue;
             }
@@ -1747,12 +1830,12 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 div.op2.type == OperandType::OP_CONSTANT && div.op2.op == mod.op2.op &&
                 div.op3.op.empty() && mod.op3.op.empty()) {
                 emit_load(*this, out, "x2", value);
-                emit_store(*this, out, "x2", saved);
+                store_assignment("x2", saved);
                 emit_load(*this, out, "x1", div.op2);
                 out << "\tsdiv x0, x2, x1\n";
-                emit_store(*this, out, "x0", q.op1);
+                store_assignment("x0", q.op1);
                 out << "\tmsub x0, x0, x1, x2\n";
-                emit_store(*this, out, "x0", value);
+                store_assignment("x0", value);
                 pc += 4;
                 continue;
             }
@@ -1773,9 +1856,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_load(*this, out, "x2", n);
                 emit_load(*this, out, "x1", div.op2);
                 out << "\tsdiv x0, x2, x1\n";
-                emit_store(*this, out, "x0", q.op1);
+                store_assignment("x0", q.op1);
                 out << "\tmsub x0, x0, x1, x2\n";
-                emit_store(*this, out, "x0", t);
+                store_assignment("x0", t);
                 pc += 4;
                 continue;
             }
@@ -1791,7 +1874,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_load(*this, out, "x1", factor);
                 emit_load(*this, out, "x2", add.op2);
                 out << "\tmadd x0, x0, x1, x2\n";
-                emit_store(*this, out, "x0", add.op1);
+                store_assignment("x0", add.op1);
                 ++pc;
                 continue;
             }
@@ -1809,8 +1892,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 if (restore) {
                     if (count == 2) out << "\tldp x1, x0, [sp], #16\n";
                     else out << (pair ? "\tldp x1, x0" : "\tldr x0") << ", [sp, #" << offset << "]\n";
-                    emit_store(*this, out, pair ? "x1" : "x0", first);
-                    if (pair) emit_store(*this, out, "x0", inc[pc+k+1].op1);
+                    store_assignment(pair ? "x1" : "x0", first);
+                    if (pair) store_assignment("x0", inc[pc+k+1].op1);
                 } else {
                     emit_load(*this, out, "x0", first);
                     if (pair) emit_load(*this, out, "x1", inc[pc+k+1].op1);
@@ -1824,12 +1907,32 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             continue;
         }
         switch (instruction.instruction) {
-        case MOV:
+        case MOV: {
             if (!isVariable(instruction.op1.op))
                 throw mx::Exception("ARM64: MOV destination must be a variable");
+            const auto slot = arm_symbol(*this, instruction.op1);
+            const auto source = isVariable(instruction.op2.op)
+                ? arm_symbol(*this, instruction.op2) : std::string{};
+            if (source == slot && (owned_slots.contains(slot) || transfer_temps.contains(slot))) break;
+            if (owned_slots.contains(slot) && transfer_temps.contains(source)) {
+                release_owned(slot);
+                emit_load(*this, out, "x0", instruction.op2);
+                emit_store(*this, out, "x0", instruction.op1);
+
+                // The frontend can reuse a temporary for a borrowed address.
+                // Transfer and clear it only on paths that produced a heap value.
+                emit_address(out, "x16", source + "_heap_owned");
+                out << "\tldrb w17, [x16]\n\tstrb wzr, [x16]\n";
+                store_ownership(slot, "w17");
+                const auto done = ".arm64_heap_transfer_" + std::to_string(pc);
+                out << "\tcbz w17, " << done << "\n";
+                emit_store(*this, out, "xzr", instruction.op2);
+                out << done << ":\n";
+                break;
+            }
             if (instruction.op2.type == OperandType::OP_CONSTANT && instruction.op2.op == "0" &&
                 getVariable(instruction.op1.op).type != VarType::VAR_FLOAT) {
-                emit_store(*this, out, "xzr", instruction.op1);
+                store_assignment("xzr", instruction.op1);
                 break;
             }
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
@@ -1849,8 +1952,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_load(*this, out, "x0", instruction.op2, true);
             else
                 emit_load(*this, out, "x0", instruction.op2);
-            emit_store(*this, out, "x0", instruction.op1);
+            store_assignment("x0", instruction.op1);
             break;
+        }
         case ADD:
         case SUB:
         case MUL:
@@ -1877,7 +1981,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     if (amount >= 0 && amount <= 4095) {
                         out << (instruction.instruction == ADD ? "\tadd" : "\tsub")
                             << " x0, x0, #" << amount << "\n";
-                        emit_store(*this, out, "x0", dst);
+                        store_assignment("x0", dst);
                         break;
                     }
                 }
@@ -1887,7 +1991,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     if (std::has_single_bit(bits)) {
                         const auto shift = std::countr_zero(bits);
                         if (shift) out << "\tlsl x0, x0, #" << shift << "\n";
-                        emit_store(*this, out, "x0", dst);
+                        store_assignment("x0", dst);
                         break;
                     }
                 }
@@ -1896,19 +2000,19 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                                  instruction.instruction == MUL ? "mul" : instruction.instruction == AND ? "and" :
                                  instruction.instruction == OR ? "orr" : "eor";
                 out << "\t" << op << " x0, x0, x1\n";
-                emit_store(*this, out, "x0", dst);
+                store_assignment("x0", dst);
             }
             break;
         }
         case NEG:
             emit_load(*this, out, "x0", instruction.op1);
             out << "\tneg x0, x0\n";
-            emit_store(*this, out, "x0", instruction.op1);
+            store_assignment("x0", instruction.op1);
             break;
         case NOT:
             emit_load(*this, out, "x0", instruction.op1);
             out << "\tcmp x0, #0\n\tcset x0, eq\n";
-            emit_store(*this, out, "x0", instruction.op1);
+            store_assignment("x0", instruction.op1);
             break;
         case PRINT:
         case STRING_PRINT: {
@@ -1969,7 +2073,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 out << "\tsdiv x0, x0, x1\n";
                 if (instruction.instruction == MOD)
                     out << "\tmsub x0, x0, x1, x2\n";
-                emit_store(*this, out, "x0", instruction.op1);
+                store_assignment("x0", instruction.op1);
             }
             break;
         case CMP:
@@ -2054,7 +2158,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 if (getVariable("rax").type == VarType::VAR_FLOAT) {
                     emit_float_store(*this, out, "d0", result);
                 } else {
-                    emit_store(*this, out, "x0", result);
+                    store_assignment("x0", result);
                 }
             }
             break;
@@ -2140,7 +2244,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             } else {
                 emit_load(*this, out, "x0", instruction.op2);
             }
-            emit_store(*this, out, "x0", instruction.op1);
+            store_assignment("x0", instruction.op1);
             break;
         case TO_FLOAT:
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_FLOAT)
@@ -2164,11 +2268,16 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT)
                 emit_float_store(*this, out, "d0", instruction.op1);
             else if (getVariable(instruction.op1.op).type == VarType::VAR_BYTE)
-                emit_store(*this, out, "w0", instruction.op1);
+                store_assignment("w0", instruction.op1);
             else
-                emit_store(*this, out, "x0", instruction.op1);
+                store_assignment("x0", instruction.op1, heap_results[pc]);
             break;
         case RET:
+            if (!object && frame_owner[pc] == 0 && !owned_slots.empty()) {
+                out << "\tstr x0, [sp, #-16]!\n\tstr d0, [sp, #8]\n";
+                release_program_slots();
+                out << "\tldr d0, [sp, #8]\n\tldr x0, [sp], #16\n";
+            }
             if (isVariable("rax") && !void_entries.contains(routine[pc]) && !direct_results.contains(pc)) {
                 Operand result;
                 result.op = "rax";
@@ -2180,6 +2289,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             emit_epilogue(out, frame);
             break;
         case DONE:
+            release_program_slots();
             if (!object && uses_std_module)
                 out << "\tbl _free_program_args\n";
             out << "\tmov x0, #0\n";
@@ -2187,6 +2297,14 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             emit_epilogue(out, frame);
             break;
         case EXIT:
+            if (!owned_slots.empty()) {
+                emit_load(*this, out, "x0", instruction.op1);
+                out << "\tstr x0, [sp, #-16]!\n";
+                release_program_slots();
+                if (!object && uses_std_module) out << "\tbl _free_program_args\n";
+                out << "\tldr x0, [sp], #16\n\tbl _exit\n";
+                break;
+            }
             if (!object && uses_std_module) {
                 if (instruction.op1.type == OperandType::OP_CONSTANT) {
                     out << "\tbl _free_program_args\n";
@@ -2209,12 +2327,17 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (!instruction.op2.op.empty()) emit_load(*this, out, "x1", instruction.op2);
             else emit_imm(out, "x1", "8");
             out << "\tbl _calloc\n";
-            emit_store(*this, out, "x0", instruction.op1);
+            store_assignment("x0", instruction.op1, true);
             break;
         case REALLOC: {
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_POINTER)
                 throw mx::Exception("ARM64: realloc destination must be a pointer variable");
             emit_load(*this, out, "x0", instruction.op1);
+            const auto slot = arm_symbol(*this, instruction.op1);
+            if (owned_slots.contains(slot)) {
+                emit_address(out, "x16", slot + "_heap_owned");
+                out << "\tldrb w17, [x16]\n\tcmp w17, #0\n\tcsel x0, xzr, x0, eq\n";
+            }
             if (!instruction.op3.op.empty()) emit_load(*this, out, "x1", instruction.op3);
             else emit_imm(out, "x1", "1");
             if (!instruction.op2.op.empty()) emit_load(*this, out, "x2", instruction.op2);
@@ -2227,19 +2350,32 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             out << "\tmul x1, x1, x2\n\ttbnz x1, #63, " << done << "\n";
             out << "\tbl _realloc\n\tcbz x0, " << done << "\n";
             emit_store(*this, out, "x0", instruction.op1);
+            const bool tracks_ownership = owned_slots.contains(slot) || transfer_temps.contains(slot);
+            if (tracks_ownership) {
+                out << "\tmov w17, #1\n";
+                store_ownership(slot, "w17");
+            }
             out << "\tb " << done << "\n" << zero << ":\n\tbl _free\n";
             emit_store(*this, out, "xzr", instruction.op1);
+            if (tracks_ownership) store_ownership(slot, "wzr");
             out << done << ":\n";
             break;
         }
-        case FREE:
-            if (static_arrays.contains(arm_symbol(*this, instruction.op1))) break;
+        case FREE: {
+            const auto slot = arm_symbol(*this, instruction.op1);
+            if (static_arrays.contains(slot)) break;
+            if (owned_slots.contains(slot)) {
+                release_owned(slot);
+                emit_store(*this, out, "xzr", instruction.op1);
+                break;
+            }
             if (!isVariable(instruction.op1.op) || getVariable(instruction.op1.op).type != VarType::VAR_POINTER)
                 throw mx::Exception("ARM64: free requires a pointer variable");
             emit_load(*this, out, "x0", instruction.op1);
             out << "\tcbz x0, .arm64_free_done_" << pc << "\n\tbl _free\n.arm64_free_done_" << pc << ":\n";
-            emit_store(*this, out, "xzr", instruction.op1);
+            store_assignment("xzr", instruction.op1);
             break;
+        }
         case LOAD: {
             if (!isVariable(instruction.op1.op) || !isVariable(instruction.op2.op))
                 throw mx::Exception("ARM64: load requires destination and pointer operands");
@@ -2255,7 +2391,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             } else {
                 if (getVariable(instruction.op1.op).type == VarType::VAR_BYTE) out << "\tldrb w2, " << address << "\n";
                 else out << "\tldr x2, " << address << "\n";
-                emit_store(*this, out, "x2", instruction.op1);
+                store_assignment("x2", instruction.op1);
             }
             break;
         }
@@ -2313,7 +2449,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 out << "\tldr " << (floating ? "d0" : "x0") << ", [sp, #"
                     << frame.outgoing + stack_slot[pc] << "]\n";
                 if (floating) emit_float_store(*this, out, "d0", instruction.op1);
-                else emit_store(*this, out, "x0", instruction.op1);
+                else store_assignment("x0", instruction.op1);
                 break;
             }
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
@@ -2321,7 +2457,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 emit_float_store(*this, out, "d0", instruction.op1);
             } else {
                 out << "\tldr x0, [sp], #16\n";
-                emit_store(*this, out, "x0", instruction.op1);
+                store_assignment("x0", instruction.op1);
             }
             break;
         case STACK_LOAD:
@@ -2331,7 +2467,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (getVariable(instruction.op1.op).type == VarType::VAR_FLOAT) {
                 out << "\tfmov d0, x1\n";
                 emit_float_store(*this, out, "d0", instruction.op1);
-            } else emit_store(*this, out, "x1", instruction.op1);
+            } else store_assignment("x1", instruction.op1);
             break;
         case STACK_STORE:
             if (!isVariable(instruction.op1.op)) throw mx::Exception("ARM64: stack_store source must be a variable");
@@ -2367,7 +2503,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         }
         case LEA:
             emit_load(*this, out, "x0", instruction.op2, true);
-            emit_store(*this, out, "x0", instruction.op1);
+            store_assignment("x0", instruction.op1);
             break;
         default:
             throw mx::Exception("ARM64: unsupported instruction " + std::to_string(static_cast<unsigned>(instruction.instruction)) +
@@ -2379,6 +2515,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         throw mx::Exception("Program missing done to signal completion.");
     if (needs_bounds_trap) {
         out << ".arm64_bounds_trap:\n";
+        release_program_slots();
         if (!object && uses_std_module) out << "\tbl _free_program_args\n";
         out << "\tmov w0, #1\n\tbl _exit\n\tbrk #0\n";
     }

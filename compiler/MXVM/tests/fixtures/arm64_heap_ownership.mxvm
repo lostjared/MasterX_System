@@ -1,0 +1,45 @@
+program r {
+    section module { string }
+    section data {
+        int s = 0
+        ptr p = null
+        ptr _tmpptr1 = null
+        float value = 2.5
+        string str_0 = "literal"
+        string fmt = "%s\n"
+    }
+    section code {
+        alloc _tmpptr1, 1, 8
+        mov s, _tmpptr1
+        cmp _tmpptr1, 0
+        jne failed
+
+        cmp _tmpptr1, 0
+        mov s, str_0
+        jne failed
+        print fmt, s
+
+        invoke realtostr, value
+        return _tmpptr1
+        mov p, _tmpptr1
+        cmp _tmpptr1, 0
+        jne failed
+        print fmt, p
+
+        // The same temporary may also contain a borrowed address.
+        mov _tmpptr1, str_0
+        mov s, _tmpptr1
+        cmp _tmpptr1, 0
+        je failed
+        print fmt, s
+
+        alloc _tmpptr1, 1, 8
+        mov s, _tmpptr1
+        cmp _tmpptr1, 0
+        je cleanup
+    failed:
+        exit 1
+    cleanup:
+        done
+    }
+}
