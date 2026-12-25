@@ -7,7 +7,9 @@
 #include <stdlib.h>
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
-
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #if defined(__GNUC__) && !defined(__clang__)
 /* Existing generated Windows code can reach a native helper with an
  * 8-byte stack skew.  GCC may emit aligned SSE stores for SDL FRect
@@ -489,7 +491,11 @@ int64_t get_ticks(void) {
 }
 
 void delay(int64_t ms) {
-    SDL_Delay((Uint32)ms);
+#ifdef __EMSCRIPTEN__
+	emscripten_sleep((unsigned int)ms);
+#else
+	SDL_Delay((Uint32)ms);
+#endif
 }
 
 int64_t open_audio(int64_t freq, int64_t format, int64_t channels, int64_t samples) {
