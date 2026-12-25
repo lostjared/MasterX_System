@@ -195,6 +195,38 @@ namespace {
         return verify() && inherited;
     }
 
+    bool test_generic_text_pointer_conversion() {
+        mxvm::Program program;
+        program.name = "TextCall";
+        for (const auto &name : {"renderer", "font", "text"}) {
+            mxvm::Variable variable{};
+            variable.type = mxvm::VarType::VAR_INTEGER;
+            variable.obj_name = program.name;
+            variable.var_name = name;
+            variable.var_value.int_value = 0;
+            program.add_variable(program.name + "." + name, variable);
+        }
+
+        mxvm::Instruction invoke{};
+        invoke.instruction = INVOKE;
+        invoke.op1.op = "draw_text";
+        invoke.op2.op = "renderer";
+        invoke.op3.op = "font";
+        for (const auto &value : {"text", "1", "2", "255", "255", "255", "255"}) {
+            mxvm::Operand operand;
+            operand.op = value;
+            invoke.vop.push_back(operand);
+        }
+        program.add_instruction(invoke);
+
+        std::ostringstream generated;
+        program.generic_generateCode(true, generated);
+        return check(contains(generated.str(),
+                              "draw_text(mxv_TextCall_renderer, mxv_TextCall_font, "
+                              "(const char *)(uintptr_t)mxv_TextCall_text"),
+                     "text parameters must cast integer-carried VM pointers at the C ABI boundary");
+    }
+
     bool test_generic_module_and_libc_calls() {
         mxvm::Program program;
         program.add_extern("sdl", "lock_texture", true);
@@ -316,6 +348,7 @@ int main() {
     passed = test_darwin_prefixed_symbols(program) && passed;
     passed = test_native_mxvk_arguments() && passed;
     passed = test_generic_native_prototype() && passed;
+    passed = test_generic_text_pointer_conversion() && passed;
     passed = test_generic_module_and_libc_calls() && passed;
     passed = test_generic_local_lowering() && passed;
     passed = test_generic_unknown_signature() && passed;

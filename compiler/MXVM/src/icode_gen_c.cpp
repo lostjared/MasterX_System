@@ -2340,7 +2340,11 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                         ((function == "strlen" || function == "puts") && arg == 0) ||
                         ((function == "strncpy" || function == "strncat" || function == "strcmp" ||
                           function == "strncmp") && arg < 2) || arg == format_at;
-                    if (text && operand_type(*this, source) == VarType::VAR_INTEGER && isVariable(source.op))
+                    // VM pointers may be carried in integer slots.  Native C
+                    // APIs with text parameters still need an explicit cast
+                    // at the ABI boundary; otherwise GCC/Clang diagnose the
+                    // generated call as passing an integer to const char *.
+                    if (text && operand_type(*this, source) == VarType::VAR_INTEGER)
                         out << (parameter.find("const char *") != std::string::npos ||
                                 function == "strlen" || function == "puts" || arg == format_at ||
                                 arg == 1 || function == "strcmp" || function == "strncmp"
