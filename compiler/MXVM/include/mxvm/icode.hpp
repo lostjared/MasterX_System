@@ -747,7 +747,7 @@ namespace mxvm {
         /** @brief Analyze variable usage and assign System V callee-saved registers
          * @param uses_std_module true if the program uses the std module
          */
-        void sysv_analyzeRegAlloc(bool uses_std_module);
+        void sysv_analyzeRegAlloc(bool uses_std_module, size_t begin, size_t end);
 
         /** @brief Write all register-allocated variables back to memory */
         void sysv_emitFlushRegs(std::ostream &out);

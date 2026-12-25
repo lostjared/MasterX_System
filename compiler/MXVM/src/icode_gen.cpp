@@ -7,6 +7,8 @@
 #include "mxvk_native_signature.hpp"
 
 #include <algorithm>
+#include <set>
+#include <unordered_set>
 
 namespace mxvm {
 
@@ -24,7 +26,7 @@ namespace mxvm {
         return name;
     }
 
-    void Program::sysv_analyzeRegAlloc(bool uses_std_module) {
+    void Program::sysv_analyzeRegAlloc(bool uses_std_module, size_t begin, size_t end) {
         sysv_reg_vars.clear();
         sysv_reg_save_order.clear();
 
@@ -37,16 +39,31 @@ namespace mxvm {
         }
 
         std::unordered_map<std::string, int> usage_count;
+        std::unordered_set<std::string> address_taken;
+        for (size_t index = begin; index < end; ++index)
+            if (inc[index].instruction == LEA)
+                address_taken.insert(inc[index].op2.op);
+        std::string function_prefix;
+        for (const auto &[label, position] : labels)
+            if (position.second && position.first == begin)
+                function_prefix = label.substr(label.find('_') + 1) + "_";
         auto countOp = [&](const Operand &op) {
             if (!op.op.empty() && isVariable(op.op)) {
                 Variable &v = getVariable(op.op);
-                if (v.type == VarType::VAR_INTEGER && !v.is_global) {
+                if (v.type == VarType::VAR_INTEGER && !v.is_global &&
+                    !function_prefix.empty() && op.op.starts_with(function_prefix) &&
+                    !address_taken.contains(op.op) &&
+                    op.op.find('.') == std::string::npos &&
+                    op.op.find("_tmpptr") == std::string::npos) {
                     usage_count[op.op]++;
                 }
             }
         };
 
-        for (const auto &instr : inc) {
+        for (size_t index = begin; index < end; ++index) {
+            const auto &instr = inc[index];
+            if (instr.instruction == PUSH || instr.instruction == POP)
+                continue;
             countOp(instr.op1);
             countOp(instr.op2);
             countOp(instr.op3);
@@ -81,14 +98,7 @@ namespace mxvm {
 
     void Program::sysv_emitReloadRegs(std::ostream &out, bool initial_load) {
         for (const auto &[var, reg] : sysv_reg_vars) {
-            // The frontend commonly begins a program with an unconditional
-            // initialization (for example, `mov i, 0`).  Do not load the
-            // old data-section value when that first instruction immediately
-            // overwrites the register.  Restrict this to the first IR
-            // instruction so reads on other control-flow paths remain safe.
-            if (!inc.empty() && inc.front().instruction == MOV &&
-                inc.front().op1.op == var && inc.front().op3.op.empty())
-                continue;
+            // Function entry loads must reflect writes made by earlier calls.
             if (initial_load) {
                 if (isVariable(var)) {
                     const auto &initial = getVariable(var);
@@ -187,26 +197,38 @@ namespace mxvm {
         }
         std::sort(var_names.begin(), var_names.end());
 
+        auto exported = [&](const std::string &v) {
+            if (!object || v.find("_tmpptr") != std::string::npos) return false;
+            const std::string local_name = v.starts_with(name + ".") ? v.substr(name.size() + 1) : v;
+            for (const auto &[label, position] : labels)
+                if (position.second && local_name.starts_with(label.substr(label.find('_') + 1) + "_"))
+                    return false;
+            return true; // Unit storage and transfer slots without a function prefix are shared.
+        };
         for (auto &v : var_names) {
             const std::string var_out_name = getPlatformSymbolName(getMangledName(v));
             auto varx = getVariable(v);
             if (varx.type == VarType::VAR_INTEGER) {
+                if (exported(v)) out << "\t.global " << var_out_name << "\n";
+                out << "\t.balign 8\n";
                 out << "\t" << var_out_name << ": .quad " << vars[v].var_value.int_value << "\n";
                 continue;
             }
             if (varx.type == VarType::VAR_FLOAT) {
+                if (exported(v)) out << "\t.global " << var_out_name << "\n";
+                out << "\t.balign 8\n";
                 out << "\t" << var_out_name << ": .double " << vars[v].var_value.float_value << "\n";
                 continue;
             }
             if (varx.type == VarType::VAR_BYTE) {
+                if (exported(v)) out << "\t.global " << var_out_name << "\n";
                 out << "\t" << var_out_name << ": .byte " << vars[v].var_value.int_value << "\n";
             }
         }
-        if (platform == Platform::LINUX) {
-            out << "\t.extern " << getPlatformSymbolName("stderr") << "\n";
-            out << "\t.extern " << getPlatformSymbolName("stdin") << "\n";
-            out << "\t.extern " << getPlatformSymbolName("stdout") << "\n";
-        }
+        if (platform == Platform::DARWIN)
+            out << ".section __TEXT,__cstring\n";
+        else
+            out << ".section .rodata\n";
 
         for (auto &v : var_names) {
             auto varx = getVariable(v);
@@ -214,25 +236,6 @@ namespace mxvm {
                 const std::string var_out_name = getPlatformSymbolName(getMangledName(v));
                 out << "\t" << var_out_name << ": .asciz " << "\"" << escapeNewLines(vars[v].var_value.str_value) << "\"\n";
                 continue;
-            }
-        }
-
-        if (base != nullptr) {
-
-            for (auto &v : var_names) {
-                auto varx = getVariable(v);
-                auto t = varx.type;
-                if (varx.is_global || object) {
-                    switch (t) {
-                    case VarType::VAR_BYTE:
-                    case VarType::VAR_FLOAT:
-                    case VarType::VAR_INTEGER:
-                        out << "\t.global " << getPlatformSymbolName(getMangledName(v)) << "\n";
-                        break;
-                    default:
-                        break;
-                    }
-                }
             }
         }
 
@@ -245,17 +248,11 @@ namespace mxvm {
             const std::string var_out_name = getPlatformSymbolName(getMangledName(v));
             auto varx = getVariable(v);
             if (varx.type == VarType::VAR_POINTER) {
-                out << "\t.comm " << var_out_name << ", 8\n";
+                if (exported(v)) out << "\t.global " << var_out_name << "\n";
+                out << "\t.balign 8\n\t" << var_out_name << ": .zero 8\n";
             } else if (varx.type == VarType::VAR_STRING && varx.var_value.buffer_size > 0) {
-                out << "\t.comm " << var_out_name << ", " << varx.var_value.buffer_size << "\n";
-            }
-        }
-        if (object) {
-            for (auto &v : var_names) {
-                auto varx = getVariable(v);
-                if (varx.type == VarType::VAR_STRING || varx.type == VarType::VAR_POINTER) {
-                    out << "\t.global " << getPlatformSymbolName(getMangledName(v)) << "\n";
-                }
+                if (exported(v)) out << "\t.global " << var_out_name << "\n";
+                out << "\t.balign 8\n\t" << var_out_name << ": .zero " << varx.var_value.buffer_size << "\n";
             }
         }
         if (platform == Platform::DARWIN)
@@ -274,28 +271,75 @@ namespace mxvm {
             return a.mod < b.mod;
         });
 
-        for (auto &e : external) {
-            if (e.module == true)
-                out << "\t.extern " << getPlatformSymbolName(e.name) << "\n";
-            else
-                out << "\t.extern " << getPlatformSymbolName(e.mod + "_" + e.name) << "\n";
+        std::set<std::string> externs;
+        for (const auto &e : external) {
+            if (!e.module) continue; // Object symbols are collected from referenced operands below.
+            std::string symbol = e.name;
+            std::replace(symbol.begin(), symbol.end(), '.', '_');
+            if (symbol != "stdin" && symbol != "stdout" && symbol != "stderr")
+                externs.insert(getPlatformSymbolName(symbol));
         }
+        if (base && std::any_of(base->external.begin(), base->external.end(),
+                                [](const ExternalFunction &e) { return e.mod == "std"; }))
+            externs.insert(getPlatformSymbolName("free_program_args"));
+        auto collect = [&](const Operand &operand) {
+            if (operand.op.empty()) return;
+            if (operand.op == "stdin" || operand.op == "stdout" || operand.op == "stderr" ||
+                operand.op == name + ".stdin" || operand.op == name + ".stdout" ||
+                operand.op == name + ".stderr") {
+                std::string stream = operand.op.substr(operand.op.find_last_of('.') == std::string::npos ? 0 : operand.op.find_last_of('.') + 1);
+                externs.insert(getPlatformSymbolName(stream));
+                return;
+            }
+            if ((!operand.object.empty() && operand.object != name) ||
+                (operand.op.find('.') != std::string::npos && operand.op.substr(0, operand.op.find('.')) != name))
+                externs.insert(getPlatformSymbolName(getMangledName(operand)));
+        };
+        for (const auto &instruction : inc) {
+            if (instruction.instruction == GETLINE)
+                externs.insert(getPlatformSymbolName("stdin"));
+            collect(instruction.op1); collect(instruction.op2); collect(instruction.op3);
+            for (const auto &operand : instruction.vop) collect(operand);
+        }
+        for (const auto &symbol : externs) out << "\t.extern " << symbol << "\n";
 
-        sysv_analyzeRegAlloc(uses_std_module);
+        auto nextFunction = [&](size_t start) {
+            size_t end = inc.size();
+            for (const auto &[label, position] : labels)
+                if (position.second && position.first > start)
+                    end = std::min(end, static_cast<size_t>(position.first));
+            return end;
+        };
+        std::unordered_map<std::string, std::pair<size_t, size_t>> save_counts;
+        std::unordered_set<std::string> used_elsewhere;
+        for (const auto &instruction : inc) {
+            auto visit = [&](const Operand &operand) {
+                if (operand.op.empty() || !isVariable(operand.op)) return;
+                if ((instruction.instruction == PUSH || instruction.instruction == POP) &&
+                    &operand == &instruction.op1)
+                    ++(instruction.instruction == PUSH ? save_counts[operand.op].first : save_counts[operand.op].second);
+                else
+                    used_elsewhere.insert(operand.op);
+            };
+            visit(instruction.op1); visit(instruction.op2); visit(instruction.op3);
+            for (const auto &operand : instruction.vop) visit(operand);
+        }
+        std::unordered_set<std::string> unused_saves;
+        for (const auto &[var, counts] : save_counts)
+            if (var.ends_with("_result") && counts.first == counts.second &&
+                !used_elsewhere.contains(var))
+                unused_saves.insert(var);
+        sysv_analyzeRegAlloc(uses_std_module, 0, nextFunction(0));
 
         if (!this->object) {
             out << "\t.p2align 4, 0x90\n";
-            out << ".globl " << getPlatformSymbolName("main") << "\n";
+            out << ".global " << getPlatformSymbolName("main") << "\n";
             out << getPlatformSymbolName("main") << ":\n";
             out << "\tpush %rbp\n";
             out << "\tmov %rsp, %rbp\n";
             out << "\tpush %rbx\n";
             if (uses_std_module) {
-                out << "\tpush %r12\n";
-                out << "\tpush %r13\n";
                 out << "\tsub $8, %rsp\n";
-                out << "\tmov %rdi, %r12\n";
-                out << "\tmov %rsi, %r13\n";
                 out << "\tmovq %rsp, %rbx\n";
                 out << "\tandq $-16, %rsp\n";
                 out << "\tcall " << getPlatformSymbolName("set_program_args") << "\n";
@@ -313,6 +357,7 @@ namespace mxvm {
             const Instruction &instr = inc[i];
             for (auto l : labels) {
                 if (l.second.first == i && l.second.second) {
+                    sysv_analyzeRegAlloc(uses_std_module, i, nextFunction(i));
                     out << "\t.p2align 4, 0x90\n";
                     out << getPlatformSymbolName(name + "_" + l.first) << ":\n";
                     out << "\tpush %rbp\n";
@@ -336,6 +381,9 @@ namespace mxvm {
             }
             if (instr.instruction == DONE)
                 done_found = true;
+            if ((instr.instruction == PUSH || instr.instruction == POP) &&
+                unused_saves.contains(instr.op1.op))
+                continue;
             generateInstruction(out, instr);
         }
 
@@ -527,10 +575,6 @@ namespace mxvm {
 
         out << "\txor %eax, %eax\n";
         sysv_emitRestoreRegs(out);
-        if (!this->object && uses_std_module) {
-            out << "\tmovq -24(%rbp), %r13\n";
-            out << "\tmovq -16(%rbp), %r12\n";
-        }
         out << "\tmovq -8(%rbp), %rbx\n";
         out << "\tleave\n";
         out << "\tret\n";
@@ -730,8 +774,15 @@ namespace mxvm {
         if (mxvk && mxvk->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
         // A C int result in EAX needs sign extension to an MXVM integer.
-        if (mxvk && mxvk->int_result)
-            out << "\tmovslq %eax, %rax\n";
+        static const std::unordered_set<std::string> int_results = {
+            "argc", "atoi", "rand", "strcmp", "strncmp", "strcoll", "memcmp", "system",
+            "isalpha", "isdigit", "isspace", "tolower", "toupper", "snprintf",
+            "printf", "putchar", "getchar", "fgetc", "fputc", "fputs", "puts",
+            "fflush", "fclose", "feof", "ferror", "fseek", "remove", "rename", "setvbuf",
+            "scanf", "fscanf", "sscanf", "fprintf", "sprintf", "ungetc", "getc"
+        };
+        if ((mxvk && mxvk->int_result) || int_results.contains(name))
+            out << "\tcltq\n";
         out << "\tmovq %rbx, %rsp\n";
     }
 
@@ -747,7 +798,8 @@ namespace mxvm {
             out << "\tandq $-16, %rsp\n";
             out << "\tcall " << getPlatformSymbolName(getMangledName(i.op1)) << "\n";
             out << "\tmovq %rbx, %rsp\n";
-            if (isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
+            if (i.op1.op.find("FUNC_") != std::string::npos &&
+                isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
                 Operand rax_op;
                 rax_op.op = "rax";
                 out << "\tmovq %rax, " << getMangledName(rax_op) << "(%rip)\n";
@@ -766,6 +818,26 @@ namespace mxvm {
         Variable &v = getVariable(i.op1.op);
         if (v.type != VarType::VAR_POINTER) {
             throw mx::Exception("ALLOC destination must be a pointer\n");
+        }
+
+        // A mixed literal/allocated string return has no ownership bit at the
+        // call site. Keep its allocated fallback in a reusable function slot.
+        std::string return_slot;
+        for (const auto &instruction : inc)
+            if (instruction.instruction == MOV && instruction.op2.op == i.op1.op &&
+                instruction.op1.op.starts_with("__funcret_"))
+                return_slot = instruction.op1.op;
+        bool mixed_return = false;
+        if (!return_slot.empty())
+            for (const auto &instruction : inc)
+                if (instruction.instruction == MOV && instruction.op1.op == return_slot &&
+                    isVariable(instruction.op2.op) &&
+                    getVariable(instruction.op2.op).type == VarType::VAR_STRING)
+                    mixed_return = true;
+        if (mixed_return) {
+            sysv_emitLoadVar(out, "%rdi", i.op1);
+            sysv_emitAlignedCall(out, "free");
+            sysv_emitStoreVarImm(out, "0", i.op1);
         }
 
         if (!i.op2.op.empty()) {
@@ -795,7 +867,9 @@ namespace mxvm {
         sysv_emitStoreVar(out, "%rax", i.op1);
         out << "\tjmp .alloc_done_" << error_label_count << "\n";
         out << ".alloc_failed_" << error_label_count << ":\n";
-        sysv_emitStoreVarImm(out, "0", i.op1);
+        Instruction failure{};
+        failure.op1.op = "1";
+        gen_exit(out, failure);
         out << ".alloc_done_" << error_label_count << ":\n";
         error_label_count++;
         v.var_value.owns = true;
@@ -875,8 +949,6 @@ namespace mxvm {
         Variable &ptrVar = getVariable(i.op2.op);
 
         if (ptrVar.type == VarType::VAR_POINTER) {
-            // Flush all cached registers so pointer reads see current values
-            sysv_emitFlushRegs(out);
             sysv_emitLoadVar(out, "%rax", i.op2);
         } else if (ptrVar.type == VarType::VAR_STRING) {
             out << "\tleaq " << getPlatformSymbolName(getMangledName(i.op2)) << "(%rip), %rax\n";
@@ -993,9 +1065,7 @@ namespace mxvm {
         Variable &ptrVar = getVariable(i.op2.op);
 
         if (ptrVar.type == VarType::VAR_POINTER) {
-            // Flush all cached registers before pointer store
-            sysv_emitFlushRegs(out);
-            out << "\tmovq " << getMangledName(i.op2) << "(%rip), %rax\n";
+            sysv_emitLoadVar(out, "%rax", i.op2);
         } else if (ptrVar.type == VarType::VAR_STRING && ptrVar.var_value.buffer_size > 0) {
             out << "\tleaq " << getMangledName(i.op2) << "(%rip), %rax\n";
         } else {
@@ -1101,10 +1171,6 @@ namespace mxvm {
             } else {
                 out << "\tmovq %rdx, (%rax,%rcx,8)\n";
             }
-        }
-        // Reload cached registers after pointer store (memory may have changed)
-        if (ptrVar.type == VarType::VAR_POINTER) {
-            sysv_emitReloadRegs(out);
         }
     }
 
@@ -1248,20 +1314,27 @@ namespace mxvm {
     }
 
     void Program::gen_div(std::ostream &out, const Instruction &i) {
+        auto nonzero_constant = [&](const Operand &divisor) {
+            if (divisor.type != OperandType::OP_CONSTANT || isVariable(divisor.op))
+                return false;
+            try {
+                size_t parsed = 0;
+                const auto value = std::stoll(divisor.op, &parsed, 0);
+                return parsed == divisor.op.size() && value != 0;
+            } catch (const std::exception &) {
+                return false;
+            }
+        };
         if (i.op3.op.empty()) {
             if (isVariable(i.op1.op)) {
                 Variable &v = getVariable(i.op1.op);
                 if (v.type == VarType::VAR_INTEGER) {
                     generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op1);
                     generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op2);
-                    out << "\tcmpq $0, %rcx\n";
-                    out << "\tje 1f\n";
+                    if (!nonzero_constant(i.op2)) out << "\tcmpq $0, %rcx\n\tje 1f\n";
                     out << "\tcqto\n";
                     out << "\tidivq %rcx\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txor %eax, %eax\n";
-                    out << "2:\n";
+                    if (!nonzero_constant(i.op2)) out << "\tjmp 2f\n1:\n\txor %eax, %eax\n2:\n";
                     sysv_emitStoreVar(out, "%rax", i.op1);
                 } else if (v.type == VarType::VAR_FLOAT) {
                     generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", i.op1);
@@ -1287,14 +1360,10 @@ namespace mxvm {
                 if (v.type == VarType::VAR_INTEGER) {
                     generateLoadVar(out, VarType::VAR_INTEGER, "%rax", i.op2);
                     generateLoadVar(out, VarType::VAR_INTEGER, "%rcx", i.op3);
-                    out << "\tcmpq $0, %rcx\n";
-                    out << "\tje 1f\n";
+                    if (!nonzero_constant(i.op3)) out << "\tcmpq $0, %rcx\n\tje 1f\n";
                     out << "\tcqto\n";
                     out << "\tidivq %rcx\n";
-                    out << "\tjmp 2f\n";
-                    out << "1:\n";
-                    out << "\txor %eax, %eax\n";
-                    out << "2:\n";
+                    if (!nonzero_constant(i.op3)) out << "\tjmp 2f\n1:\n\txor %eax, %eax\n2:\n";
                     sysv_emitStoreVar(out, "%rax", i.op1);
                 } else if (v.type == VarType::VAR_FLOAT) {
                     generateLoadVar(out, VarType::VAR_FLOAT, "%xmm0", i.op2);
@@ -2127,7 +2196,8 @@ namespace mxvm {
 
     void Program::gen_exit(std::ostream &out, const Instruction &i) {
         bool uses_std_module = false;
-        for (const auto &e : external) {
+        const auto &imports = base ? base->external : external;
+        for (const auto &e : imports) {
             if (e.mod == "std") {
                 uses_std_module = true;
                 break;
