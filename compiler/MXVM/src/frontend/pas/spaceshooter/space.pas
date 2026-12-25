@@ -575,7 +575,7 @@ begin
     { draw player ship }
     if player_die = false then
     begin
-      if ship_tex <> -1 then
+      if ship_tex >= 0 then
         sdl_render_texture(renderer, ship_tex, -1, -1, -1, -1,
                            player_x - 8, player_y - 8, 64, 64)
       else
@@ -587,7 +587,7 @@ begin
     for i := 0 to MAX_PROJECTILES - 1 do
       if projectiles[i].active then
       begin
-        if particle_tex <> -1 then
+        if particle_tex >= 0 then
           sdl_render_texture(renderer, particle_tex, -1, -1, -1, -1,
                              projectiles[i].x, projectiles[i].y,
                              projectiles[i].w, projectiles[i].h)
@@ -603,7 +603,7 @@ begin
     for i := 0 to MAX_ENEMIES - 1 do
       if enemies[i].active then
       begin
-        if asteroid_tex <> -1 then
+        if asteroid_tex >= 0 then
           sdl_render_texture(renderer, asteroid_tex, -1, -1, -1, -1,
                              enemies[i].x, enemies[i].y,
                              enemies[i].w, enemies[i].h)
@@ -617,7 +617,7 @@ begin
     for i := 0 to MAX_CIRCULAR - 1 do
       if circular[i].active then
       begin
-        if saucer_tex <> -1 then
+        if saucer_tex >= 0 then
           sdl_render_texture(renderer, saucer_tex, -1, -1, -1, -1,
                              circular[i].x - 64, circular[i].y - 64, 128, 128)
         else
@@ -632,7 +632,7 @@ begin
   { death message }
   if game_state = STATE_DIED then
   begin
-    if spacelogo_tex <> -1 then
+    if spacelogo_tex >= 0 then
       sdl_render_texture(renderer, spacelogo_tex, -1, -1, -1, -1, 0, 0, SCALE_W, SCALE_H);
     r1 := rand() mod 255;
     g1 := rand() mod 255;
@@ -645,7 +645,7 @@ begin
   { game over message }
   if game_state = STATE_GAMEOVER then
   begin
-    if spacelogo_tex <> -1 then
+    if spacelogo_tex >= 0 then
       sdl_render_texture(renderer, spacelogo_tex, -1, -1, -1, -1, 0, 0, SCALE_W, SCALE_H);
     r1 := rand() mod 255;
     g1 := rand() mod 255;
@@ -662,7 +662,7 @@ var
   r1, g1, b1: integer;
 begin
   { draw background bitmap }
-  if spacelogo_tex <> -1 then
+  if spacelogo_tex >= 0 then
     sdl_render_texture(renderer, spacelogo_tex, -1, -1, -1, -1, 0, 0, 1440, 1080)
   else
   begin
@@ -671,7 +671,7 @@ begin
   end;
 
   { draw logo bitmap }
-  if logo_tex <> -1 then
+  if logo_tex >= 0 then
     sdl_render_texture(renderer, logo_tex, -1, -1, -1, -1, 0, 0, SCALE_W, SCALE_H);
 
   r1 := rand() mod 255;
@@ -737,38 +737,38 @@ begin
   end;
 
   logo_tex := sdl_load_texture(renderer, logofile);
-  if logo_tex = -1 then
+  if logo_tex < 0 then
     writeln('Warning: could not load ', logofile);
 
   spacelogo_tex := sdl_load_texture(renderer, spacelogofile);
-  if spacelogo_tex = -1 then
+  if spacelogo_tex < 0 then
     writeln('Warning: could not load ', spacelogofile);
 
   ship_tex := sdl_load_texture_color_key(renderer, shipfile);
-  if ship_tex = -1 then
+  if ship_tex < 0 then
     writeln('Warning: could not load ', shipfile);
 
   asteroid_tex := sdl_load_texture_color_key(renderer, asteroidfile);
-  if asteroid_tex = -1 then
+  if asteroid_tex < 0 then
     writeln('Warning: could not load ', asteroidfile);
 
   saucer_tex := sdl_load_texture_color_key(renderer, saucerfile);
-  if saucer_tex = -1 then
+  if saucer_tex < 0 then
     writeln('Warning: could not load ', saucerfile);
 
   particle_tex := sdl_load_texture_color_key(renderer, particlefile);
-  if particle_tex = -1 then
+  if particle_tex < 0 then
     writeln('Warning: could not load ', particlefile);
 end;
 
 procedure cleanup;
 begin
-  if ship_tex <> -1 then sdl_destroy_texture(ship_tex);
-  if asteroid_tex <> -1 then sdl_destroy_texture(asteroid_tex);
-  if saucer_tex <> -1 then sdl_destroy_texture(saucer_tex);
-  if particle_tex <> -1 then sdl_destroy_texture(particle_tex);
-  if logo_tex <> -1 then sdl_destroy_texture(logo_tex);
-  if spacelogo_tex <> -1 then sdl_destroy_texture(spacelogo_tex);
+  if ship_tex >= 0 then sdl_destroy_texture(ship_tex);
+  if asteroid_tex >= 0 then sdl_destroy_texture(asteroid_tex);
+  if saucer_tex >= 0 then sdl_destroy_texture(saucer_tex);
+  if particle_tex >= 0 then sdl_destroy_texture(particle_tex);
+  if logo_tex >= 0 then sdl_destroy_texture(logo_tex);
+  if spacelogo_tex >= 0 then sdl_destroy_texture(spacelogo_tex);
   sdl_destroy_render_target(target_id);
   sdl_destroy_renderer(renderer);
   sdl_destroy_window(window_id);

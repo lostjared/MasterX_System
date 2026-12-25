@@ -258,7 +258,7 @@ begin
   card2 := sdl_load_texture(renderer, 'card2.bmp');
   card3 := sdl_load_texture(renderer, 'card3.bmp');
 
-  if (card_back = -1) or (card1 = -1) or (card2 = -1) or (card3 = -1) then
+  if (card_back < 0) or (card1 < 0) or (card2 < 0) or (card3 < 0) then
   begin
     writeln('failed to load card textures');
     halt(EXIT_FAILURE);

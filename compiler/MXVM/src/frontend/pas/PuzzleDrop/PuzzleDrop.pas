@@ -65,7 +65,7 @@ begin
   block_tex[8] := sdl_load_texture(renderer, 'img/blue3.bmp');
   for i := 0 to 8 do
   begin
-    if block_tex[i] = -1 then
+    if block_tex[i] < 0 then
     begin
       writeln('Failed to load block texture ', i);
       halt(EXIT_FAILURE);
@@ -81,7 +81,7 @@ begin
   bg_tex[7] := sdl_load_texture(renderer, 'img/level8.bmp');
   for i := 0 to 7 do
   begin
-    if bg_tex[i] = -1 then
+    if bg_tex[i] < 0 then
     begin
       writeln('Failed to load background texture ', i);
       halt(EXIT_FAILURE);
@@ -264,7 +264,7 @@ begin
   LoadTextures;
 
   logo_tex := sdl_load_texture(renderer, 'img/logo.bmp');
-  if logo_tex = -1 then
+  if logo_tex < 0 then
   begin
     writeln('Failed to load logo texture');
     halt(EXIT_FAILURE);

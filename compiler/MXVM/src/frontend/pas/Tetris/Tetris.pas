@@ -359,7 +359,7 @@ begin
   renderer_id := sdl_create_renderer(window_id, -1, 0);
 
   start_texture := sdl_load_texture(renderer_id, 'blocks.bmp');
-  if start_texture = -1 then
+  if start_texture < 0 then
   begin
     writeln('Could not load: blocks.bmp');
     sdl_destroy_renderer(renderer_id);

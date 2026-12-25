@@ -73,6 +73,8 @@ begin
 end;
 
 function LoadTextures: integer;
+var
+  i: integer;
 begin
   LoadTextures := 0;
   block_tex[BLOCK_YELLOW] := sdl_load_texture(renderer_id, 'img/block_yellow.bmp');
@@ -89,19 +91,28 @@ begin
   tex_start  := sdl_load_texture(renderer_id, 'img/start.bmp');
   tex_cursor := sdl_load_texture_color_key_rgb(renderer_id, 'img/cursor.bmp', 255, 0, 255);
   tex_bg     := sdl_load_texture(renderer_id, 'img/gamebg.bmp');
-  if tex_intro = -1 then
+  for i := BLOCK_YELLOW to BLOCK_CLEAR do
+  begin
+    if block_tex[i] < 0 then
+    begin
+      writeln('Failed to load block texture ', i);
+      LoadTextures := 1;
+      exit;
+    end;
+  end;
+  if tex_intro < 0 then
   begin
     writeln('Failed to load intro texture');
     LoadTextures := 1;
     exit;
   end;
-  if tex_start = -1 then
+  if tex_start < 0 then
   begin
     writeln('Failed to load start texture');
     LoadTextures := 1;
     exit;
   end;
-  if tex_bg = -1 then
+  if tex_bg < 0 then
   begin
     writeln('Failed to load gamebg texture');
     LoadTextures := 1;

@@ -323,11 +323,11 @@ begin
 
   { load knight bitmap with white (255,255,255) as transparent color key }
   knight_tex := sdl_load_texture_color_key_rgb(renderer_id, 'data/knight.bmp', 255, 255, 255);
-  if knight_tex = -1 then
+  if knight_tex < 0 then
     writeln('Warning: could not load knight.bmp');
 
   logo_tex := sdl_load_texture(renderer_id, 'data/logo.bmp');
-  if logo_tex = -1 then
+  if logo_tex < 0 then
     writeln('Warning: could not load logo.bmp');
 
   seed_random;
@@ -420,7 +420,7 @@ begin
     if game_state = STATE_INTRO then
     begin
       { show logo briefly then transition }
-      if logo_tex <> -1 then
+      if logo_tex >= 0 then
         sdl_render_texture(renderer_id, logo_tex, -1, -1, -1, -1,
                            0, 0, WIN_W, WIN_H);
       sdl_draw_text(renderer_id, font_id,
@@ -466,8 +466,8 @@ begin
   end;
 
   { clean up SDL resources }
-  if knight_tex <> -1 then sdl_destroy_texture(knight_tex);
-  if logo_tex <> -1 then sdl_destroy_texture(logo_tex);
+  if knight_tex >= 0 then sdl_destroy_texture(knight_tex);
+  if logo_tex >= 0 then sdl_destroy_texture(logo_tex);
   sdl_quit_text();
   sdl_destroy_renderer(renderer_id);
   sdl_destroy_window(window_id);

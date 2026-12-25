@@ -70,7 +70,7 @@ begin
   srand(sdl_get_ticks());
 
   logo_id := sdl_load_texture(renderer, filename);
-  if (logo_id = -1)  then  
+  if logo_id < 0 then
   begin
     writeln('failed to open: ', filename);
     halt(EXIT_FAILURE);
