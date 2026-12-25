@@ -1087,6 +1087,7 @@ namespace pascal {
                 emitLabel(funcLabel("function PROC_", mangledName));
                 currentFunctionName = pn->name;
                 currentFuncLocalSlots.clear();
+                localStringOwners.clear();
                 currentParamLocations.clear();
                 currentParamTypes.clear();
 
@@ -1160,6 +1161,9 @@ namespace pascal {
 
                 emitLabel("PROC_END_" + mangledName);
 
+                for (const auto &[local, owner] : localStringOwners)
+                    emit1("free", owner);
+
                 for (const auto &recVar : recordsToFreeInScope[scopeName]) {
                     emit1("free", recVar);
                 }
@@ -1188,6 +1192,7 @@ namespace pascal {
                 currentFunctionName = fn->name;
                 currentFunctionReturnSlot.clear();
                 currentFuncLocalSlots.clear();
+                localStringOwners.clear();
                 currentParamLocations.clear();
                 currentParamTypes.clear();
                 functionSetReturn = false;
@@ -1258,6 +1263,21 @@ namespace pascal {
 
                 emitLabel("FUNC_END_" + mangledName);
 
+                for (const auto &[local, owner] : localStringOwners) {
+                    // Returning a local string transfers its allocation to the caller.
+                    // Compare pointers at runtime because this function may also return
+                    // a literal or a borrowed string on another path.
+                    if (getVarType(fn->name) == VarType::STRING && !currentFunctionReturnSlot.empty()) {
+                        const auto keep = newLabel("KEEP_RETURNED_STRING");
+                        emit2("cmp", owner, currentFunctionReturnSlot);
+                        emit1("je", keep);
+                        emit1("free", owner);
+                        emitLabel(keep);
+                    } else {
+                        emit1("free", owner);
+                    }
+                }
+
                 if (functionSetReturn && !currentFunctionReturnSlot.empty()) {
                     VarType rt = getVarType(fn->name);
                     if (rt == VarType::STRING || rt == VarType::PTR || rt == VarType::RECORD)
@@ -1302,6 +1322,12 @@ namespace pascal {
 
         /** @brief Mark a pointer name as allocated (will be freed at scope end) */
         void markAllocatedPtr(const std::string &p) { allocatedPtrs.insert(p); }
+        void freeOwnedTempPtr(const std::string &p) {
+            if (isTempPtr(p) && allocatedPtrs.erase(p)) {
+                emit1("free", p);
+                releaseTempPtr(p);
+            }
+        }
 
         /**
          * @brief Emit an invoke instruction calling a named function with parameters
@@ -1853,6 +1879,9 @@ namespace pascal {
       private:
         std::unordered_set<std::string> allocatedPtrs;
         std::unordered_set<std::string> escapedTempPtrs;
+        // A local string may hold either a literal/borrowed pointer or a heap result.
+        // The companion slot holds only the pointer that this scope owns.
+        std::map<std::string, std::string> localStringOwners;
 
         std::unordered_map<std::string, std::string> realConstants;
 

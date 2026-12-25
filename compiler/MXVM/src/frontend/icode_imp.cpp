@@ -1027,8 +1027,10 @@ namespace pascal {
             args.push_back(visitor.eval(arg.get()));
         visitor.emit_invoke(funcName, args);
         for (const auto &arg : args)
-            if (visitor.isReg(arg) && !visitor.isParmReg(arg))
+            if (visitor.isReg(arg) && !visitor.isParmReg(arg)) {
+                visitor.freeOwnedTempPtr(arg);
                 visitor.freeReg(arg);
+            }
     }
 
     bool MXVKFunctionHandler::generateWithResult(CodeGenVisitor &visitor, const std::string &funcName,
@@ -1049,8 +1051,10 @@ namespace pascal {
         visitor.emit_invoke(toLower(funcName), args);
         visitor.emit("return " + result);
         for (const auto &arg : args)
-            if (visitor.isReg(arg) && !visitor.isParmReg(arg))
+            if (visitor.isReg(arg) && !visitor.isParmReg(arg)) {
+                visitor.freeOwnedTempPtr(arg);
                 visitor.freeReg(arg);
+            }
         visitor.pushValue(result);
         return true;
     }

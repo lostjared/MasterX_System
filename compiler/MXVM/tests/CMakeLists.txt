@@ -86,6 +86,17 @@ if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
 endif()
 
 if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME mxvm_win64_string_ownership
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/win64_string_ownership.pas"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/win64_string_ownership"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/win64_string_ownership.cmake"
+    )
+    set_tests_properties(mxvm_win64_string_ownership PROPERTIES
+        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
+    )
     add_test(NAME mxvm_win64_frames
         COMMAND ${CMAKE_COMMAND}
             "-DMXVMC=$<TARGET_FILE:mxvmc>"
