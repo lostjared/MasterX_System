@@ -1014,6 +1014,8 @@ namespace pascal {
                 return;
 
             instructions.clear();
+            omittedSlots.clear();
+            functionStringOwners.clear();
             usedStrings.clear();
             prolog.clear();
             deferredProcs.clear();
@@ -1088,6 +1090,7 @@ namespace pascal {
                 currentFunctionName = pn->name;
                 currentFuncLocalSlots.clear();
                 localStringOwners.clear();
+                heapStringOwners.clear();
                 currentParamLocations.clear();
                 currentParamTypes.clear();
 
@@ -1159,6 +1162,10 @@ namespace pascal {
                 if (pn->block)
                     pn->block->accept(*this);
 
+                discardStaticStringOwners();
+                for (const auto &[local, owner] : localStringOwners)
+                    functionStringOwners["PROC_" + mangledName].insert(owner);
+
                 emitLabel("PROC_END_" + mangledName);
 
                 for (const auto &[local, owner] : localStringOwners)
@@ -1193,6 +1200,7 @@ namespace pascal {
                 currentFunctionReturnSlot.clear();
                 currentFuncLocalSlots.clear();
                 localStringOwners.clear();
+                heapStringOwners.clear();
                 currentParamLocations.clear();
                 currentParamTypes.clear();
                 functionSetReturn = false;
@@ -1261,6 +1269,10 @@ namespace pascal {
                 if (fn->block)
                     fn->block->accept(*this);
 
+                discardStaticStringOwners();
+                for (const auto &[local, owner] : localStringOwners)
+                    functionStringOwners["FUNC_" + mangledName].insert(owner);
+
                 emitLabel("FUNC_END_" + mangledName);
 
                 for (const auto &[local, owner] : localStringOwners) {
@@ -1315,6 +1327,7 @@ namespace pascal {
                 scopeHierarchy = oldHierarchy;
             }
 
+            discardNonrecursiveOwnerSaves();
             generatingDeferredCode = false;
             currentFunctionName.clear();
             currentParamLocations.clear();
@@ -1327,6 +1340,76 @@ namespace pascal {
                 emit1("free", p);
                 releaseTempPtr(p);
             }
+        }
+        void discardStaticStringOwners() {
+            std::set<std::string> unused;
+            for (auto it = localStringOwners.begin(); it != localStringOwners.end();) {
+                if (heapStringOwners.contains(it->second)) {
+                    ++it;
+                    continue;
+                }
+                unused.insert(it->second);
+                if (auto slot = varSlot.find(it->second); slot != varSlot.end())
+                    omittedSlots.insert(slot->second);
+                constInitialValues.erase(it->second);
+                it = localStringOwners.erase(it);
+            }
+            if (unused.empty())
+                return;
+            std::erase_if(instructions, [&](const std::string &line) {
+                for (const auto &owner : unused) {
+                    if (line == "free " + owner || line == "push " + owner ||
+                        line == "pop " + owner || line.starts_with("mov " + owner + ","))
+                        return true;
+                }
+                return false;
+            });
+        }
+        void discardNonrecursiveOwnerSaves() {
+            std::map<std::string, std::set<std::string>> calls;
+            std::string current;
+            for (const auto &line : instructions) {
+                if (line.starts_with("function PROC_") || line.starts_with("function FUNC_")) {
+                    current = line.substr(9, line.size() - 10);
+                    calls[current];
+                } else if (!current.empty() && line.starts_with("call "))
+                    calls[current].insert(line.substr(5));
+            }
+            std::set<std::string> nonrecursive;
+            for (const auto &[function, owners] : functionStringOwners) {
+                std::set<std::string> visited;
+                std::vector<std::string> pending(calls[function].begin(), calls[function].end());
+                bool recursive = false;
+                while (!pending.empty()) {
+                    auto callee = pending.back();
+                    pending.pop_back();
+                    if (callee == function) {
+                        recursive = true;
+                        break;
+                    }
+                    if (!calls.contains(callee)) {
+                        // An unknown callee may call back through another unit.
+                        recursive = true;
+                        break;
+                    }
+                    if (visited.insert(callee).second && calls.contains(callee))
+                        pending.insert(pending.end(), calls[callee].begin(), calls[callee].end());
+                }
+                if (!recursive)
+                    nonrecursive.insert(function);
+            }
+            current.clear();
+            std::erase_if(instructions, [&](const std::string &line) {
+                if (line.starts_with("function PROC_") || line.starts_with("function FUNC_")) {
+                    current = line.substr(9, line.size() - 10);
+                    return false;
+                }
+                if (!nonrecursive.contains(current))
+                    return false;
+                const auto &owners = functionStringOwners.at(current);
+                return (line.starts_with("push ") && owners.contains(line.substr(5))) ||
+                       (line.starts_with("pop ") && owners.contains(line.substr(4)));
+            });
         }
 
         /**
@@ -1436,7 +1519,8 @@ namespace pascal {
                 out << "\t\tstring newline = \"\\n\"\n";
             out << "\t\tstring input_buffer, 256\n";
             for (int i = 0; i < nextSlot; ++i) {
-                if (!isRegisterSlot(i) && !isTempVar(slotVar(i)) && !isPtrReg(slotVar(i))) {
+                if (!omittedSlots.contains(i) && !isRegisterSlot(i) &&
+                    !isTempVar(slotVar(i)) && !isPtrReg(slotVar(i))) {
                     auto it = slotToType.find(i);
                     if (it != slotToType.end()) {
                         std::string varName = slotVar(i);
@@ -1882,6 +1966,9 @@ namespace pascal {
         // A local string may hold either a literal/borrowed pointer or a heap result.
         // The companion slot holds only the pointer that this scope owns.
         std::map<std::string, std::string> localStringOwners;
+        std::set<std::string> heapStringOwners;
+        std::unordered_set<int> omittedSlots;
+        std::map<std::string, std::set<std::string>> functionStringOwners;
 
         std::unordered_map<std::string, std::string> realConstants;
 
