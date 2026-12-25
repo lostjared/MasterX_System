@@ -2340,11 +2340,15 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                         ((function == "strlen" || function == "puts") && arg == 0) ||
                         ((function == "strncpy" || function == "strncat" || function == "strcmp" ||
                           function == "strncmp") && arg < 2) || arg == format_at;
-                    // VM pointers may be carried in integer slots.  Native C
-                    // APIs with text parameters still need an explicit cast
-                    // at the ABI boundary; otherwise GCC/Clang diagnose the
-                    // generated call as passing an integer to const char *.
-                    if (text && operand_type(*this, source) == VarType::VAR_INTEGER)
+                    // VM pointers may be carried in integer or void-pointer
+                    // slots. Native text APIs still need an explicit cast at
+                    // the ABI boundary: C accepts void * conversions, but
+                    // em++ compiles these generated .c files as C++, where
+                    // strlen/strncpy reject an untyped void pointer.
+                    const auto source_type = operand_type(*this, source);
+                    if (text && (source_type == VarType::VAR_INTEGER ||
+                                 source_type == VarType::VAR_POINTER ||
+                                 source_type == VarType::VAR_EXTERN))
                         out << (parameter.find("const char *") != std::string::npos ||
                                 function == "strlen" || function == "puts" || arg == format_at ||
                                 arg == 1 || function == "strcmp" || function == "strncmp"
