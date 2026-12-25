@@ -24,6 +24,19 @@ set_tests_properties(mxx_pascal_examples PROPERTIES
     ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
 )
 
+if(NOT WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    add_test(NAME mxvm_generic_heap_ownership
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DCC=${CMAKE_C_COMPILER}"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+            "-DSTRING_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../modules/string/cstring.c"
+            "-DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/generic_heap_ownership"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/generic_heap_ownership.cmake"
+    )
+endif()
+
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     add_test(NAME mxvm_arm64_native_abi
         COMMAND ${CMAKE_COMMAND}
