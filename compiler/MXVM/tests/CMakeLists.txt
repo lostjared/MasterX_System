@@ -28,6 +28,7 @@ if(NOT WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     add_test(NAME mxvm_generic_heap_ownership
         COMMAND ${CMAKE_COMMAND}
             "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMXX=$<TARGET_FILE:mxx>"
             "-DCC=${CMAKE_C_COMPILER}"
             "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
             "-DSTRING_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../modules/string/cstring.c"

@@ -3,7 +3,10 @@
 
 static void *live[3];
 static size_t count;
-static const size_t expected_live[] = {0, 0, 1};
+#ifndef MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION
+#define MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION 1
+#endif
+static const size_t expected_live[] = {0, 0, MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION};
 
 static void *record_allocation(void *ptr) {
     if (!ptr || count >= sizeof(live) / sizeof(live[0]))

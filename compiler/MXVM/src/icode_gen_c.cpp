@@ -922,7 +922,18 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
             const auto r = owner[i];
             bool safe = true;
             for (const auto &temp : join.temps) {
-                for (auto use : uses.at(slot(temp))) {
+                const auto &references = uses.at(slot(temp));
+                // These calls consume existing storage themselves. Leave
+                // such temporaries on the ordinary lowering path.
+                if (std::any_of(references.begin(), references.end(), [&](size_t use) {
+                    return owner[use] == r && (inc[use].instruction == REALLOC ||
+                        invoke(use, "realloc") || invoke(use, "release") ||
+                        (use && inc[use].instruction == RETURN && invoke(use - 1, "realloc")));
+                })) {
+                    safe = false;
+                    break;
+                }
+                for (auto use : references) {
                     if (use < j || owner[use] != r) continue;
                     const auto &next = inc[use];
                     if (next.instruction == FREE || (defines(next.instruction) && next.op1.op == temp)) break;
@@ -962,6 +973,7 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
                 !temporary(inc[i + 1].op1.op) || inc[i + 2].instruction != MOV ||
                 inc[i + 2].op2.op != inc[i + 1].op1.op || !copy_private[i]) continue;
             const auto r = owner[i];
+            if (managed[r].contains(inc[i + 1].op1.op)) continue;
             const auto &alias = inc[i + 2].op1.op;
             if (!info[r].locals.contains(slot(alias)) || getVariable(alias).type != VarType::VAR_POINTER) continue;
             if (straight(i - 1, i + 5) && inc[i - 1].instruction == MOV && inc[i - 1].op2.op == "1" &&
@@ -1002,6 +1014,18 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
         strings.insert(slot(join.result));
     }
     for (auto i : byte_tests) std::fill(absorbed.begin() + i, absorbed.begin() + i + 5, true);
+    const auto heap_call = [&](size_t i) {
+        return inc[i].instruction == INVOKE && heap_functions.contains(inc[i].op1.op);
+    };
+    // A temporary absorbed as a join operand can also receive an independent
+    // allocation later in the same region, where FREE still uses its companion.
+    for (size_t i = 0; i < n; ++i) {
+        const auto &ins = inc[i];
+        const auto r = owner[i];
+        if (!omit[i] && !absorbed[i] && managed[r].contains(ins.op1.op) &&
+            (ins.instruction == ALLOC || (ins.instruction == RETURN && i && heap_call(i - 1))))
+            cleanup[r].insert(ins.op1.op);
+    }
     for (const auto &[key, refs] : uses) {
         if (!simple || vars.at(key).type != VarType::VAR_POINTER || escaped.contains(key)) continue;
         bool text = strings.contains(key), safe = true;
@@ -1267,6 +1291,12 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
                "    return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);\n}\n";
     if (!joins.empty())
         out << R"(
+static char *mxv_replace_owned(char **owner, char *value) {
+    free(*owner);
+    *owner = value;
+    return value;
+}
+
 static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
     size_t total = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -1608,8 +1638,8 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             for (size_t k = 0; k < join.parts.size(); ++k)
                 out << (k ? ", " : "") << join.parts[k];
             out << "};\nsize_t mxv_lengths[" << join.parts.size() << "];\n"
-                << c_name(getMangledName(join.result)) << " = mxv_owned" << join.result
-                << " = mxv_join(mxv_parts, mxv_lengths, " << join.parts.size() << ");\n";
+                << c_name(getMangledName(join.result)) << " = mxv_replace_owned(&mxv_owned" << join.result
+                << ", mxv_join(mxv_parts, mxv_lengths, " << join.parts.size() << "));\n";
             for (size_t k = 0; k < join.conversions.size(); ++k) out << "free(mxv_part_" << k << ");\n";
             out << "}\n";
             index = join.end - 1;
@@ -1967,7 +1997,10 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             const auto count = instruction.op3.op.empty() ? "1" : value(instruction.op3);
             start_assignment(key);
             if (getVariable(instruction.op1.op).type == VarType::VAR_INTEGER) out << "(int64_t)(uintptr_t)";
-            out << "calloc((size_t)" << count << ", (size_t)" << element_size << ");\n";
+            const bool managed_allocation = managed[r].contains(instruction.op1.op);
+            if (managed_allocation) out << "mxv_replace_owned(&mxv_owned" << instruction.op1.op << ", ";
+            out << "calloc((size_t)" << count << ", (size_t)" << element_size << ")"
+                << (managed_allocation ? ");\n" : ";\n");
             finish_assignment(key, "1");
             break;
         }
@@ -2231,6 +2264,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             // MXVM can save a C pointer result in an integer temporary before
             // moving the same bits into a pointer variable.
             std::string result_key;
+            bool managed_result = false;
             if (direct_results) {
                 if (index + 1 < n && inc[index + 1].instruction == RETURN) {
                     const auto &dest = inc[++index].op1.op;
@@ -2240,7 +2274,9 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                     const bool ptr = type == VarType::VAR_POINTER || type == VarType::VAR_EXTERN || type == VarType::VAR_STRING;
                     start_assignment(result_key);
                     if (owned_copies.contains(index - 1)) out << "mxv_owned_copy_" << index - 1 << " = ";
-                    if (!(ptr && return_slot && *return_slot == 'p' &&
+                    managed_result = heap_call(index - 1) && managed[r].contains(dest);
+                    if (managed_result) out << "mxv_replace_owned(&mxv_owned" << dest << ", ";
+                    else if (!(ptr && return_slot && *return_slot == 'p' &&
                         (local_types[r].contains(slot(dest)) || strings.contains(slot(dest)) ||
                          (native != native_signatures.end() && std::string_view(native->second.result) == "char *")))) {
                         out << "(" << c_type(type) << ")";
@@ -2289,7 +2325,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                     out << value(source);
                 }
             }
-            out << ");\n";
+            out << (managed_result ? "));\n" : ");\n");
             if (!result_key.empty())
                 finish_assignment(result_key, heap_functions.contains(function) ? "1" : "0");
             if (indirect_ownership)

@@ -31,3 +31,15 @@ run_checked("${WORK_DIR}/generic_heap_ownership")
 if(NOT run_output STREQUAL "literal\n2.5\nliteral\n")
     message(FATAL_ERROR "Unexpected generic ownership fixture output\n${run_output}")
 endif()
+
+# A join and two native conversions reuse the same VM pointer temporary.
+run_checked("${MXX}" -i "${FIXTURES}/generic_heap_reuse.pas" -o generic_heap_reuse.mxvm)
+run_checked("${MXVMC}" generic_heap_reuse.mxvm --action translate --target generic --path "${MODULE_DIR}")
+run_checked("${CC}" ${flags} -Dmain=mxv_generated_main -Dmalloc=mxv_test_malloc -Dfree=mxv_test_free
+    -c r.c -o reuse.o)
+run_checked("${CC}" ${flags} -DMXV_EXPECTED_LIVE_AT_LAST_ALLOCATION=0
+    "${FIXTURES}/generic_heap_ownership.c" reuse.o string.o -o generic_heap_reuse)
+run_checked("${WORK_DIR}/generic_heap_reuse")
+if(NOT run_output STREQUAL "hello world\n2.5\n7\n")
+    message(FATAL_ERROR "Unexpected generic ownership reuse output\n${run_output}")
+endif()
