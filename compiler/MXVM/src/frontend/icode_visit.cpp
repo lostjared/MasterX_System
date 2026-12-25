@@ -2668,7 +2668,14 @@ namespace pascal {
             }
 
             if (rt == VarType::STRING || rt == VarType::PTR || rt == VarType::RECORD) {
-                emit2("mov", "arg0", retVal);
+                if (currentFunctionReturnSlot.empty()) {
+                    int slot = newSlotFor("__funcret_" + currentFunctionName);
+                    currentFunctionReturnSlot = slotVar(slot);
+                    setSlotType(slot, VarType::PTR);
+                }
+                emit2("mov", currentFunctionReturnSlot, retVal);
+                if (isTempPtr(retVal) && allocatedPtrs.count(retVal))
+                    escapedTempPtrs.insert(retVal);
             } else if (rt == VarType::DOUBLE) {
                 emit2("mov", "xmm0", retVal);
             } else {

@@ -137,7 +137,7 @@ char *inttostr(int64_t value) {
     char *buf = (char *)malloc(21);
     if (!buf)
         return NULL;
-    snprintf(buf, 21, "%lld", value);
+    snprintf(buf, 21, "%lld", (long long)value);
     return buf;
 }
 

@@ -8,6 +8,7 @@
  */
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
+#include "native_return_moves.hpp"
 #include "../modules/sdl/mx_sdl.h"
 #include "../modules/std/mx_std.h"
 
@@ -921,6 +922,12 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     const std::unordered_set<std::string_view> heap_functions{
         "calloc", "malloc", "strdup", "inttostr", "realtostr", "copy", "insert", "delete"
     };
+    const auto return_moves = native::pointer_return_moves(inc, name, [&](const auto &label) {
+        return labels.contains(label);
+    });
+    Operand return_operand;
+    return_operand.op = "arg0";
+    const auto return_slot = word_slot(return_operand) ? arm_symbol(*this, return_operand) : std::string{};
     std::vector<bool> heap_results(inc.size());
     std::unordered_set<std::string> heap_temps, transfer_temps, owned_slots;
     for (size_t pc = 0; pc < inc.size(); ++pc) {
@@ -935,15 +942,33 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         heap_results[pc] = true;
         heap_temps.insert(arm_symbol(*this, ins.op1));
     }
-    for (const auto &ins : inc) {
-        if (ins.instruction != MOV || !word_slot(ins.op1) || !word_slot(ins.op2)) continue;
-        const auto dest = slot_name(ins.op1);
-        // The frontend passes function results through these ABI slots.
-        if (dest.starts_with("_tmpptr") || dest.starts_with("__funcret_") || dest == "rax") continue;
-        const auto source = arm_symbol(*this, ins.op2);
-        if (heap_temps.contains(source)) {
-            transfer_temps.insert(source);
-            owned_slots.insert(arm_symbol(*this, ins.op1));
+    // Propagate potential ownership through the return channel before
+    // emission, including wrappers whose only producer is another function.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t pc = 0; pc < inc.size(); ++pc) {
+            const auto &ins = inc[pc];
+            if (ins.instruction != MOV || !word_slot(ins.op1) || !word_slot(ins.op2)) continue;
+            const auto dest_name = slot_name(ins.op1);
+            const auto dest = arm_symbol(*this, ins.op1), source = arm_symbol(*this, ins.op2);
+            if (dest == source || dest_name == "rax") continue;
+            if (source == return_slot) {
+                if (return_moves.capture[pc] && owned_slots.contains(return_slot)) {
+                    changed |= heap_temps.insert(dest).second;
+                    // A captured result can be overwritten by a later call.
+                    changed |= owned_slots.insert(dest).second;
+                }
+                continue;
+            }
+            if (dest == return_slot && !return_moves.publish[pc]) continue;
+            const bool returning = return_moves.publish[pc] || dest_name.starts_with("__funcret_");
+            if (heap_temps.contains(source)) {
+                transfer_temps.insert(source);
+            } else if (!returning || !owned_slots.contains(source)) {
+                continue;
+            }
+            if (dest_name.starts_with("_tmpptr")) changed |= heap_temps.insert(dest).second;
+            changed |= owned_slots.insert(dest).second;
         }
     }
     /** @brief Only place a string in __cstring when all its uses are known
@@ -1914,19 +1939,35 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             const auto source = isVariable(instruction.op2.op)
                 ? arm_symbol(*this, instruction.op2) : std::string{};
             if (source == slot && (owned_slots.contains(slot) || transfer_temps.contains(slot))) break;
-            if (owned_slots.contains(slot) && transfer_temps.contains(source)) {
-                release_owned(slot);
+            if (owned_slots.contains(slot) && !source.empty() &&
+                getVariable(instruction.op2.op).type != VarType::VAR_FLOAT) {
                 emit_load(*this, out, "x0", instruction.op2);
+                const auto assign = ".arm64_heap_assign_" + std::to_string(pc);
+                const auto done = ".arm64_heap_transfer_" + std::to_string(pc);
+                // A borrowed result can refer to the buffer the destination
+                // already owns, as in s := identity(s).
+                emit_address(out, "x16", slot + "_heap_owned");
+                out << "\tldrb w17, [x16]\n\tcbz w17, " << assign << "\n";
+                emit_address(out, "x16", slot);
+                out << "\tldr x17, [x16]\n\teor x17, x17, x0\n\tcbz x17, " << done << "\n"
+                    << assign << ":\n";
+                release_owned(slot, "x0");
                 emit_store(*this, out, "x0", instruction.op1);
 
-                // The frontend can reuse a temporary for a borrowed address.
-                // Transfer and clear it only on paths that produced a heap value.
-                emit_address(out, "x16", source + "_heap_owned");
-                out << "\tldrb w17, [x16]\n\tstrb wzr, [x16]\n";
-                store_ownership(slot, "w17");
-                const auto done = ".arm64_heap_transfer_" + std::to_string(pc);
-                out << "\tcbz w17, " << done << "\n";
-                emit_store(*this, out, "xzr", instruction.op2);
+                const bool returning = return_moves.publish[pc] || slot_name(instruction.op1).starts_with("__funcret_");
+                const bool transfer = source == return_slot
+                    ? return_moves.capture[pc] && owned_slots.contains(source)
+                    : (slot != return_slot || returning) &&
+                        (transfer_temps.contains(source) || (returning && owned_slots.contains(source)));
+                if (transfer) {
+                    emit_address(out, "x16", source + "_heap_owned");
+                    out << "\tldrb w17, [x16]\n\tstrb wzr, [x16]\n";
+                    store_ownership(slot, "w17");
+                    out << "\tcbz w17, " << done << "\n";
+                    emit_store(*this, out, "xzr", instruction.op2);
+                } else {
+                    store_ownership(slot, "wzr");
+                }
                 out << done << ":\n";
                 break;
             }
@@ -2143,6 +2184,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         case CALL: {
             if (!isFunctionValid(instruction.op1.op))
                 throw mx::Exception("ARM64: function not found: " + instruction.op1.op);
+            if (owned_slots.contains(return_slot)) release_owned(return_slot);
             const auto dest = labels.find(instruction.op1.op);
             if (dest != labels.end() && native_parameters.contains(dest->second.first)) {
                 const auto &args = native_parameters.at(dest->second.first);

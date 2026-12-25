@@ -7,6 +7,7 @@
  * libraries (std, io, string, and sdl) can be linked without a second runtime.
  */
 #include "native_math.hpp"
+#include "native_return_moves.hpp"
 #include "mxvm/icode.hpp"
 #include "../modules/mxvk/mxvk_api.h"
 
@@ -545,6 +546,10 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
     const auto named_slot = [&](const std::string &key, std::string_view prefix) {
         return key.starts_with(name + ".") && std::string_view(key).substr(name.size() + 1).starts_with(prefix);
     };
+    const auto return_slot = slot("arg0");
+    const auto return_moves = native::pointer_return_moves(inc, name, [&](const auto &label) {
+        return label_targets.contains(label);
+    });
     const auto return_storage = [&](const std::string &key) {
         return key == slot("rax") || named_slot(key, "__funcret_");
     };
@@ -563,12 +568,23 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
     }
     for (bool changed = true; changed;) {
         changed = false;
-        for (const auto &ins : inc) {
+        for (size_t i = 0; i < n; ++i) {
+            const auto &ins = inc[i];
             if (ins.instruction != MOV) continue;
             const auto dest = slot(ins.op1.op), source = slot(ins.op2.op);
-            if (dest == source || !heap_temps.contains(source) || !writable_pointer(dest)) continue;
-            heap_slots.insert(source);
-            if (!return_storage(dest)) heap_slots.insert(dest);
+            if (dest == source || !writable_pointer(dest)) continue;
+            if (source == return_slot) {
+                if (return_moves.capture[i] && heap_slots.contains(return_slot)) {
+                    changed |= heap_temps.insert(dest).second;
+                    changed |= heap_slots.insert(dest).second;
+                }
+                continue;
+            }
+            if (dest == return_slot && !return_moves.publish[i]) continue;
+            const bool returning = return_moves.publish[i] || named_slot(dest, "__funcret_");
+            if (!heap_temps.contains(source) && !(returning && heap_slots.contains(source))) continue;
+            changed |= heap_slots.insert(source).second;
+            if (dest != slot("rax")) changed |= heap_slots.insert(dest).second;
             if (named_slot(dest, "_tmpptr")) changed |= heap_temps.insert(dest).second;
         }
     }
@@ -590,7 +606,10 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
     std::vector<std::string> scalars;
     std::unordered_set<std::string> globals;
     for (const auto &[key, var] : vars) {
-        if (simple && key.starts_with(name + ".") && uses.contains(key) && written.contains(key) && !escaped.contains(key) &&
+        // The pointer result and its ownership byte cross the same call
+        // boundary, even when other VM slots become C parameters or results.
+        if (simple && !(key == return_slot && heap_slots.contains(key)) &&
+            key.starts_with(name + ".") && uses.contains(key) && written.contains(key) && !escaped.contains(key) &&
             !arrays.contains(key) && var.type != VarType::VAR_STRING && var.type != VarType::VAR_EXTERN)
             scalars.push_back(key);
         else if (obj || uses.contains(key)) globals.insert(key);
@@ -1716,8 +1735,11 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
         switch (instruction.instruction) {
         case MOV: {
             const auto source = slot(instruction.op2.op);
-            const bool escapes = return_storage(key) && local_owners[r].contains(source);
-            const bool transfer = (heap_temps.contains(source) && tracks(r, source)) || escapes;
+            const bool returning = return_moves.publish[index] || named_slot(key, "__funcret_") ||
+                (key == slot("rax") && local_owners[r].contains(source));
+            const bool transfer = tracks(r, source) && (source == return_slot
+                ? return_moves.capture[index]
+                : (key != return_slot || returning) && (heap_temps.contains(source) || returning));
             if (dest_owned && source == key) break;
             if (dest_owned || (transfer && return_storage(key))) {
                 const auto type = operand_type(*this, instruction.op2);
@@ -1961,6 +1983,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             else out << (fn.exits || !simple ? "return 0;\n" : "return;\n");
             break;
         case CALL: {
+            if (global_owners.contains(return_slot)) release(return_slot);
             const auto it = label_targets.find(instruction.op1.op);
             if (it == label_targets.end()) {
                 if (instruction.op1.op.find('.') == std::string::npos)

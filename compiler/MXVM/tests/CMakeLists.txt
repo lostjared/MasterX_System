@@ -36,6 +36,18 @@ if(NOT WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
             "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/generic_heap_ownership"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/generic_heap_ownership.cmake"
     )
+    add_test(NAME mxvm_generic_string_returns
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DCC=${CMAKE_C_COMPILER}"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+            "-DSTRING_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../modules/string/cstring.c"
+            "-DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/generic_string_returns"
+            "-DTARGET_BACKEND=generic"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/native_string_returns.cmake"
+    )
 endif()
 
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
@@ -53,6 +65,16 @@ if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
             "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/arm64_heap_ownership.mxvm"
             "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/arm64_heap_ownership"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/arm64_heap_ownership.cmake"
+    )
+    add_test(NAME mxvm_arm64_string_returns
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+            "-DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/arm64_string_returns"
+            "-DTARGET_BACKEND=macos-arm"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/native_string_returns.cmake"
     )
     add_test(NAME mxvm_arm64_mixed_float
         COMMAND ${CMAKE_COMMAND}

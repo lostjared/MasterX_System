@@ -1,12 +1,15 @@
 #include <stddef.h>
 #include <stdlib.h>
 
-static void *live[3];
 static size_t count;
 #ifndef MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION
 #define MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION 1
 #endif
-static const size_t expected_live[] = {0, 0, MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION};
+#ifndef MXV_EXPECTED_LIVE_AT_ALLOCATIONS
+#define MXV_EXPECTED_LIVE_AT_ALLOCATIONS 0, 0, MXV_EXPECTED_LIVE_AT_LAST_ALLOCATION
+#endif
+static const size_t expected_live[] = {MXV_EXPECTED_LIVE_AT_ALLOCATIONS};
+static void *live[sizeof(expected_live) / sizeof(expected_live[0])];
 
 static void *record_allocation(void *ptr) {
     if (!ptr || count >= sizeof(live) / sizeof(live[0]))
