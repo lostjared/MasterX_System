@@ -24,6 +24,21 @@ set_tests_properties(mxx_pascal_examples PROPERTIES
     ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
 )
 
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    add_test(NAME mxvm_generic_pointer_casts
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DCC=${CMAKE_C_COMPILER}"
+            "-DMUTATRIS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mxvk/mutatris"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/generic_pointer_casts"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/generic_pointer_casts.cmake"
+    )
+    set_tests_properties(mxvm_generic_pointer_casts PROPERTIES
+        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
+    )
+endif()
+
 if(NOT WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     add_test(NAME mxvm_generic_heap_ownership
         COMMAND ${CMAKE_COMMAND}
