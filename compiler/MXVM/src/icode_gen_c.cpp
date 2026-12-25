@@ -293,6 +293,13 @@ void Program::generic_generateCode(bool obj, std::ostream &output) {
            "    int result = vprintf(format, args); va_end(args);\n"
            "    return result;\n"
            "}\n\n";
+    out << "static char *mxvm_strncpy(char *destination, const char *source, size_t limit) {\n"
+           "    size_t source_length = strlen(source);\n"
+           "    if (source_length > limit) source_length = limit;\n"
+           "    memcpy(destination, source, source_length);\n"
+           "    destination[source_length] = '\\0';\n"
+           "    return destination;\n"
+           "}\n\n";
     out << "static char *mxvm_strncat(char *destination, const char *source, size_t limit) {\n"
            "    size_t destination_length = strlen(destination);\n"
            "    size_t source_length = strlen(source);\n"
@@ -1809,8 +1816,8 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                      (type == VarType::VAR_INTEGER || type == VarType::VAR_FLOAT))
                 out << dst() << " = " << value(instruction.op2, type) << ";\n";
             else if (type == VarType::VAR_STRING && destination.var_value.buffer_size > 0)
-                out << "strncpy(" << dst() << ", " << value(instruction.op2, type) << ", " << destination.var_value.buffer_size - 1
-                    << "); " << dst() << "[" << destination.var_value.buffer_size - 1 << "] = 0;\n";
+                out << "mxvm_strncpy(" << dst() << ", " << value(instruction.op2, type) << ", " << destination.var_value.buffer_size - 1
+                    << ");\n";
             else {
                 out << dst() << " = (" << target_storage << ")";
                 if ((target_storage == "int64_t" && source_pointer) ||
@@ -2204,7 +2211,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             const auto &destination = getVariable(instruction.op1.op);
             out << "{ char mxv_line[4096]; if (fgets(mxv_line, sizeof(mxv_line), stdin)) { size_t mxv_k = 0; while (mxv_line[mxv_k] != 0 && mxv_line[mxv_k] != '\\n') ++mxv_k; mxv_line[mxv_k] = 0; ";
             if (destination.type == VarType::VAR_STRING && destination.var_value.buffer_size > 0)
-                out << "strncpy(" << dst() << ", mxv_line, " << destination.var_value.buffer_size - 1 << "); " << dst() << "[" << destination.var_value.buffer_size - 1 << "] = 0;";
+                out << "mxvm_strncpy(" << dst() << ", mxv_line, " << destination.var_value.buffer_size - 1 << ");";
             else {
                 if (dest_owned) {
                     release(key);
@@ -2309,6 +2316,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             const auto native = native_signatures.find(function);
             const auto symbol = native != native_signatures.end() && native->second.link_name
                 ? native->second.link_name : function == "abs" ? "llabs"
+                : function == "strncpy" ? "mxvm_strncpy"
                 : function == "strncat" ? "mxvm_strncat" : function;
             const auto return_slot = native != native_signatures.end() ? native->second.return_slot
                 : c_math_functions.contains(function) ? "f" : c_library_results.at(function);
@@ -2511,6 +2519,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
         }
         if ((line.starts_with("static inline int64_t mxv_signed(") && counts["mxv_signed"] == 1) ||
             (line.starts_with("static int mxv_printf(") && counts["mxv_printf"] == 1) ||
+            (line.starts_with("static char *mxvm_strncpy(") && counts["mxvm_strncpy"] == 1) ||
             (line.starts_with("static char *mxvm_strncat(") && counts["mxvm_strncat"] == 1)) {
             while (i < source.size() && source[i] != "}") ++i;
             continue;

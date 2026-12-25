@@ -12,9 +12,11 @@ endfunction()
 
 run("${MXX}" -c MutatrisAssets.pas mutatris.pas)
 run("${MXVMC}" -a translate -t generic Mutatris.mxvm)
-run("${CC}" -std=c11 -fsyntax-only
-    -Werror=int-conversion -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast
-    Mutatris.c)
+set(warnings -Werror=int-conversion -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast)
+if(CC_ID STREQUAL "GNU")
+    list(APPEND warnings -Werror=stringop-truncation)
+endif()
+run("${CC}" -std=c11 -fsyntax-only ${warnings} Mutatris.c)
 
 file(READ "${WORK_DIR}/Mutatris.c" generated)
 if(NOT generated MATCHES "const char \\*mxv_parts\\[\\] = \\{[^\n]*\\(const char \\*\\)\\(uintptr_t\\)mxv_Mutatris_BackgroundName" OR
@@ -22,4 +24,9 @@ if(NOT generated MATCHES "const char \\*mxv_parts\\[\\] = \\{[^\n]*\\(const char
    NOT generated MATCHES "mxv_Mutatris_FontPath = \\(int64_t\\)\\(uintptr_t\\)mxv_Mutatris_str_" OR
    NOT generated MATCHES "mxv_Mutatris_arg0 = \\(const char \\*\\)\\(uintptr_t\\)mxv_Mutatris_DrawScreen_LabelText")
     message(FATAL_ERROR "Mutatris generic C is missing pointer/integer conversion casts")
+endif()
+if(NOT generated MATCHES "static char \\*mxvm_strncpy\\(" OR
+   NOT generated MATCHES "\\(void\\)mxvm_strncpy\\(" OR
+   generated MATCHES "(^|[^A-Za-z0-9_])strncpy\\(")
+    message(FATAL_ERROR "Mutatris generic C is missing the terminating string copy helper")
 endif()
