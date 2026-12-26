@@ -79,6 +79,7 @@ cmake -S "$project_root/compiler/MXVM" -B "$build/mxvm" -G Ninja \
   -DCMAKE_INSTALL_PREFIX="$install_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names \
   -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DWITH_SDL=ON \
+  "${ffi[@]}" \
   -DWITH_MXVK=ON -DWITH_MUTATRIS=ON -DWITH_ASTEROIDS=ON \
   -DMXVM_MUTATRIS_ASSET_DIR="$build/mutatris-assets" \
   -DMXVM_ASTEROIDS_ASSET_DIR="$build/asteroids-assets"

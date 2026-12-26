@@ -12,6 +12,8 @@ target_link_libraries(mxvm_string
         mxvm
 )
 add_library(mxvm_string_static STATIC cstring.c)
+set_target_properties(mxvm_string_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(mxvm_string PRIVATE mxvm_string_static ${mxvm_ffi_target})
 
 include(CheckFunctionExists)
 include(CheckSymbolExists)

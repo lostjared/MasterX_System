@@ -45,6 +45,7 @@ target_link_libraries(mxvm_sdl PRIVATE
     mxvm_sdl_static
     ${mxvm_sdl_dependencies}
     mxvm
+    ${mxvm_ffi_target}
 )
 
 set_target_properties(mxvm_sdl PROPERTIES
@@ -58,7 +59,7 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/sdl.mxvm
     RENAME sdl.mxvm
 )
 
-if(MSVC)
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
     set(mxvm_sdl_install RUNTIME_DEPENDENCY_SET mxvm_sdl_runtime)
 endif()
 install(TARGETS mxvm_sdl mxvm_sdl_static
@@ -80,11 +81,11 @@ if(WIN32)
         "$<TARGET_LINKER_FILE:${mxvm_sdl_ttf}>"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/modules/sdl
     )
-    if(TARGET Freetype::Freetype)
+    if(CMAKE_CROSSCOMPILING AND TARGET Freetype::Freetype)
         install(FILES "$<TARGET_FILE:Freetype::Freetype>"
             DESTINATION ${CMAKE_INSTALL_BINDIR}
         )
-    else()
+    elseif(CMAKE_CROSSCOMPILING)
         find_file(mxvm_freetype_runtime freetype.dll
             PATHS ${CMAKE_PREFIX_PATH}
             PATH_SUFFIXES bin
@@ -97,14 +98,15 @@ if(WIN32)
         endif()
     endif()
 endif()
-if(MSVC)
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
     if(POLICY CMP0207)
         cmake_policy(SET CMP0207 NEW)
     endif()
     install(RUNTIME_DEPENDENCY_SET mxvm_sdl_runtime
         DIRECTORIES "$<TARGET_FILE_DIR:mxvm_sdl>" "$<TARGET_FILE_DIR:SDL3::SDL3>"
-        PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-" "^mxvm[.]dll$"
+        PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-" "^[Ee][Xx][Tt]-[Mm][Ss]-"
+            "^(lib)?mxvm[.]dll$" "^(lib)?ffi([.-].*)?[.]dll$"
         POST_EXCLUDE_REGEXES "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
-        RUNTIME DESTINATION bin
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
 endif()

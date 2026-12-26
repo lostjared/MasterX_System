@@ -205,6 +205,11 @@ namespace mxvm {
         if (handle == nullptr) {
             throw mx::Exception("Error could not open module: " + mod + " try using --path to point to module path");
         }
+        using NativeLookup = NativeInvoke (*)(const char *);
+        if (auto lookup = dynamic_library::symbol(handle, "mxvm_native_lookup_v1"))
+            native_invoke = reinterpret_cast<NativeLookup>(lookup)(name.c_str());
+        if (native_invoke)
+            return;
         func = dynamic_library::symbol(handle, name.c_str());
         if (func == nullptr) {
             throw mx::Exception("Error could not find symbol: " + name + " in: " + mod + " Error: " + dynamic_library::error());

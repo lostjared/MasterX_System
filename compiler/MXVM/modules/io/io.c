@@ -3,8 +3,7 @@
  * @brief I/O module C implementation — file operations, random numbers, and time functions
  * @author Jared Bruni
  */
-#include <stdint.h>
-#include <stdio.h>
+#include "mx_io.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -27,7 +26,7 @@ int64_t rand_number(int64_t size) {
 }
 
 char *mxvm_fgets(FILE *fp) {
-    static char buf[4096];
+    char buf[4096];
     char *res = fgets(buf, sizeof(buf), fp);
     if (res) {
         size_t len = strlen(buf);

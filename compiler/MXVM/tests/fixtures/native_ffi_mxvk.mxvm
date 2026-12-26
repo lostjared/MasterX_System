@@ -1,0 +1,30 @@
+program NativeFfiMxvk {
+    section module { mxvk }
+    section data {
+        int result = 0
+        string title = "Test"
+        string float_format = "%.2f\n"
+        float input = 1.5
+        float real_result = 0.0
+    }
+    section code {
+        invoke mxvk_open_window, title, 320, 240, 0, 1
+        return result
+        cmp result, -7
+        jne fail
+        invoke mxvk_camera, input, 2, 3, 4, 5, 6, 7, 8, 9
+        return result
+        cmp result, 42
+        jne fail
+        invoke mxvk_ticks
+        return result
+        cmp result, 4294967297
+        jne fail
+        invoke mxvk_mouse_x
+        return real_result
+        print float_format, real_result
+        done
+    fail:
+        exit 1
+    }
+}

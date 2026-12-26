@@ -20,7 +20,7 @@ if(NOT WIN32)
     target_link_libraries(mxvm_mxvk_static PRIVATE ${CMAKE_DL_LIBS})
     target_link_libraries(mxvm_mxvk PRIVATE ${CMAKE_DL_LIBS})
 endif()
-target_link_libraries(mxvm_mxvk PRIVATE mxvm)
+target_link_libraries(mxvm_mxvk PRIVATE mxvm ${mxvm_ffi_target})
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/mxvk.mxvm ${CMAKE_CURRENT_BINARY_DIR}/mxvk.mxvm COPYONLY)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/mxvk.mxvm ${CMAKE_CURRENT_SOURCE_DIR}/mxvk.h

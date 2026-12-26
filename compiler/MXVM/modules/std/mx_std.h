@@ -29,6 +29,9 @@ const char *argv(int idx);
 
 /** @brief Free the stored command-line argument memory */
 void free_program_args(void);
+void release(void *ptr);
+int64_t float_to_int(double value);
+double int_to_float(int64_t value);
 
 #ifdef __cplusplus
 }

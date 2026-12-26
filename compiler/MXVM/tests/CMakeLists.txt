@@ -10,6 +10,30 @@ set_tests_properties(mxvm_icode_opt_tests PROPERTIES
     ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
 )
 
+if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
+    function(mxvm_add_ffi_test fixture expected)
+        add_test(NAME mxvm_${fixture}
+            COMMAND ${CMAKE_COMMAND}
+                "-DMXVMC=$<TARGET_FILE:mxvmc>"
+                "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+                "-DCOMPILER_DIR=${MXVM_TEST_COMPILER_DIR}"
+                "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/${fixture}.mxvm"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/${fixture}"
+                "-DEXPECTED=${expected}"
+                ${ARGN}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/native_ffi.cmake")
+    endfunction()
+
+    mxvm_add_ffi_test(native_ffi "2.25\n-4294967297\n42 bcd" -DCHECK_ARITY=ON)
+    if(TARGET mxvm_sdl)
+        mxvm_add_ffi_test(native_ffi_sdl "SDL ok")
+    endif()
+    if(TARGET mxvm_mxvk)
+        add_library(mxvm_ffi_mxvk_stub SHARED fixtures/native_ffi_mxvk.c)
+        mxvm_add_ffi_test(native_ffi_mxvk "1.25" "-DMXVK_STUB=$<TARGET_FILE:mxvm_ffi_mxvk_stub>")
+    endif()
+endif()
+
 # Compile every checked-in Pascal example with the mxx built by this tree.
 # Keep this as one test so CTest reports all failures from a single run.
 add_test(NAME mxx_pascal_examples

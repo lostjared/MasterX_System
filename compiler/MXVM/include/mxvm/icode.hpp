@@ -68,6 +68,7 @@ namespace mxvm {
     };
 
     class Program;
+    using NativeInvoke = void (*)(Program &, const Instruction &, Variable &);
 
     /** @brief Callback type for runtime-registered native functions */
     using runtime_call = std::function<void(Program *program, std::vector<Operand> &operands)>;
@@ -84,17 +85,10 @@ namespace mxvm {
         RuntimeFunction() : func(nullptr), handle(nullptr) {}
 
         /** @brief Copy constructor */
-        RuntimeFunction(const RuntimeFunction &r) : func(r.func), handle(r.handle), mod_name(r.mod_name), fname(r.fname), library_name(r.library_name) {}
+        RuntimeFunction(const RuntimeFunction &r) = default;
 
         /** @brief Copy-assignment operator */
-        RuntimeFunction &operator=(const RuntimeFunction &r) {
-            func = r.func;
-            handle = r.handle;
-            mod_name = r.mod_name;
-            fname = r.fname;
-            library_name = r.library_name;
-            return *this;
-        }
+        RuntimeFunction &operator=(const RuntimeFunction &r) = default;
         ~RuntimeFunction() = default;
 
         /** @brief Load a function symbol from a shared library
@@ -113,6 +107,7 @@ namespace mxvm {
         std::string mod_name;    ///< module name
         std::string fname;       ///< function symbol name
         std::string library_name; ///< shared-library path/name
+        NativeInvoke native_invoke = nullptr; ///< typed module entry point, when available
         static MXVM_DATA_API std::unordered_map<std::string, void *> handles; ///< cached library handles
     };
 
@@ -859,6 +854,7 @@ namespace mxvm {
          * @throws mx::Exception if the variable is not found
          */
         Variable &getVariable(const std::string &name);
+        Variable *findVariable(const std::string &name);
 
         /** @brief Check whether a variable exists in local or global scope
          * @param name Variable identifier

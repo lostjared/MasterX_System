@@ -170,7 +170,7 @@ Build the bundled MXVM and its SDL3 module from the same x64 MSVC
 developer PowerShell session.
 
 ```powershell
-& "$vcpkgRoot/vcpkg.exe" install sdl3:x64-windows sdl3-ttf:x64-windows
+& "$vcpkgRoot/vcpkg.exe" install sdl3:x64-windows sdl3-ttf:x64-windows libffi:x64-windows
 cmake -S compiler/MXVM -B build/mxvm-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_INSTALL_PREFIX=$installRoot" -DWITH_SDL=ON
 cmake --build build/mxvm-msvc --config Release
 cmake --install build/mxvm-msvc --config Release

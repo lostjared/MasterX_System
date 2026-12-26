@@ -35,7 +35,16 @@ cd MXVM && mkdir build && cd build
 cmake .. && make -j$(nproc)
 ```
 
-Requires a C++20 compiler and CMake 3.10 or later. The WebAssembly target uses Emscripten.
+Requires a C++20 compiler and CMake 3.16 or later (3.21 on Windows).
+Native builds require the libffi development headers and library. Install
+`libffi-dev` on Debian-based systems, `libffi` on Arch, or
+`libffi:x64-windows` with vcpkg for an x64 MSVC build. On macOS, use
+the SDK's libffi or an installed copy. The WebAssembly target uses Emscripten.
+
+The native interpreter uses libffi for C calls in the `std`, `io`, `string`,
+`sdl`, and `mxvk` modules. Existing module declarations, bytecode, and native
+C entry points use the same interfaces. Modules built with the earlier MXVM
+callback interface still load through that interface.
 
 To build the optional `sdl` module, install the SDL3 and SDL3_ttf development
 libraries. Configure with `-DWITH_SDL=ON` from the `build` directory.

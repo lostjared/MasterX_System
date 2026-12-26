@@ -1,0 +1,76 @@
+program NativeFfi {
+    section module { std, string, io }
+    section data {
+        int value = -4294967297
+        int index = 2
+        int count = 3
+        int result = 0
+        float input = 1.5
+        float real_result = 0.0
+        string text = "abcdef"
+        string expected = "bcd"
+        string number = "-17"
+        string file_name = "native_ffi_output.txt"
+        string write_mode = "wb"
+        string read_mode = "rb"
+        string format = "%lld %s"
+        string float_format = "%.2f\n"
+        string text_format = "%s\n"
+        string line, 64
+        ptr file = null
+        ptr copied = null
+        ptr buffer = null
+    }
+    section code {
+        invoke abs, value
+        return result
+        cmp result, 4294967297
+        jne fail
+        invoke atoi, number
+        return result
+        cmp result, -17
+        jne fail
+        invoke pow, input, 2
+        return real_result
+        invoke snprintf, line, 64, float_format, real_result
+        print line
+        invoke copy, text, index, count
+        return copied
+        invoke strcmp, copied, expected
+        return result
+        cmp result, 0
+        jne fail
+        invoke inttostr, value
+        return buffer
+        print text_format, buffer
+        invoke release, buffer
+        invoke fopen, file_name, write_mode
+        return file
+        invoke fprintf, file, format, 42, copied
+        invoke fclose, file
+        invoke fopen, file_name, read_mode
+        return file
+        invoke fsize, file
+        return result
+        cmp result, 6
+        jne fail
+        invoke mxvm_fgets, file
+        return line
+        print text_format, line
+        invoke fclose, file
+        invoke fopen, file_name, read_mode
+        return file
+        invoke malloc, 8
+        return buffer
+        invoke fread, buffer, 1, 6, file
+        return result
+        cmp result, 6
+        jne fail
+        invoke release, buffer
+        invoke fclose, file
+        invoke release, copied
+        done
+    fail:
+        exit 1
+    }
+}

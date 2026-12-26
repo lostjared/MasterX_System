@@ -1,0 +1,36 @@
+program NativeFfiSdl {
+    section module { sdl }
+    section data {
+        int status = 0
+        int window = 0
+        int width = 0
+        int height = 0
+        string title = "MXVM libffi test"
+    }
+    section code {
+        invoke init
+        return status
+        cmp status, 0
+        jne fail
+        invoke init_text
+        return status
+        cmp status, 1
+        jne fail
+        invoke create_window, title, 0, 0, 320, 240, 0
+        return window
+        cmp window, 0
+        jl fail
+        invoke get_window_size, window, width, height
+        cmp width, 320
+        jne fail
+        cmp height, 240
+        jne fail
+        invoke destroy_window, window
+        invoke quit_text
+        invoke quit
+        print "SDL ok\n"
+        done
+    fail:
+        exit 1
+    }
+}

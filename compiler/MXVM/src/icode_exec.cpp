@@ -782,13 +782,19 @@ namespace mxvm {
     }
 
     Variable &Program::getVariable(const std::string &n) {
+        if (auto *variable = findVariable(n))
+            return *variable;
+        throw mx::Exception("Variable not found: " + name + "." + n);
+    }
+
+    Variable *Program::findVariable(const std::string &n) {
         auto cached = exec_variable_cache.find(n);
         if (cached != exec_variable_cache.end())
-            return *cached->second;
+            return cached->second;
 
-        auto cache = [&](Variable &v) -> Variable & {
+        auto cache = [&](Variable &v) -> Variable * {
             exec_variable_cache[n] = &v;
-            return v;
+            return &v;
         };
         auto rax_pos = n.find("%");
         if (rax_pos != std::string::npos) {
@@ -829,7 +835,7 @@ namespace mxvm {
                 }
             }
         }
-        throw mx::Exception("Variable not found: " + name + "." + n);
+        return nullptr;
     }
 
     bool Program::isVariable(const std::string &n) {
@@ -2221,6 +2227,10 @@ namespace mxvm {
         auto it = external_functions.find(instr.op1.op);
         if (it == external_functions.end()) {
             throw mx::Exception("INVOKE: external function not found: " + instr.op1.op);
+        }
+        if (it->second.native_invoke) {
+            it->second.native_invoke(*this, instr, returnIt->second);
+            return;
         }
 
         std::vector<Operand> args;

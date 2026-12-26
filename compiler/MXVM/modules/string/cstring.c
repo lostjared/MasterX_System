@@ -4,7 +4,7 @@
  * @author Jared Bruni
  */
 #include <stddef.h>
-#include <stdint.h>
+#include "mx_string.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
