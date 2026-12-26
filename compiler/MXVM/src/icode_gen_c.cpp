@@ -1737,6 +1737,12 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             if (preserve_alias) out << "}\n";
             out << "}\n";
         };
+        const auto format_value = [&](const Operand &operand) {
+            auto expression = value(operand, VarType::VAR_STRING);
+            if (isVariable(operand.op) && getVariable(operand.op).type != VarType::VAR_STRING)
+                return "(const char *)(uintptr_t)" + expression;
+            return expression;
+        };
         const auto static_format = [&](const Operand &format) -> std::optional<std::set<size_t>> {
             const auto format_key = slot(format.op);
             if (vars.contains(format_key) && !written.contains(format_key) && !escaped.contains(format_key) &&
@@ -2229,7 +2235,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
         }
         case PRINT: {
             const auto args = instruction_args(instruction);
-            const auto format = value(instruction.op1, VarType::VAR_STRING);
+            const auto format = format_value(instruction.op1);
             const auto literal = [&](const std::string &key, const std::string &text) {
                 return !obj && vars.contains(slot(key)) && !written.contains(slot(key)) && !escaped.contains(slot(key)) &&
                     getVariable(key).type == VarType::VAR_STRING && getVariable(key).var_value.buffer_size == 0 &&
@@ -2266,7 +2272,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
         }
         case STRING_PRINT: {
             const auto dest = value(instruction.op1, VarType::VAR_STRING);
-            const auto format = value(instruction.op2, VarType::VAR_STRING);
+            const auto format = format_value(instruction.op2);
             const auto buffer_size = getVariable(instruction.op1.op).var_value.buffer_size;
             out << "snprintf(" << dest << ", " << (buffer_size ? std::to_string(buffer_size) : "4096") << ", " << format;
             const auto types = static_format(instruction.op2);

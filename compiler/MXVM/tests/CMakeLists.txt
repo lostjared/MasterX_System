@@ -38,6 +38,19 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set_tests_properties(mxvm_generic_pointer_casts PROPERTIES
         ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
     )
+    add_test(NAME mxvm_generic_dynamic_format
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DCC=${CMAKE_C_COMPILER}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/generic_dynamic_format"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/generic_dynamic_format.cmake"
+    )
+    if(WIN32)
+        set_tests_properties(mxvm_generic_dynamic_format PROPERTIES
+            ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
+        )
+    endif()
 endif()
 
 if(NOT WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
