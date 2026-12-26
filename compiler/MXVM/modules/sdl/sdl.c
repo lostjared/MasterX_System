@@ -96,7 +96,12 @@ void quit(void) {
 }
 
 int64_t create_window(const char *title, int64_t x, int64_t y, int64_t w, int64_t h, int64_t flags) {
-    SDL_Window *window = SDL_CreateWindow(title, (int)w, (int)h, (SDL_WindowFlags)flags);
+    SDL_WindowFlags window_flags = (SDL_WindowFlags)flags;
+#ifdef __EMSCRIPTEN__
+    // Let SDL follow the canvas's CSS dimensions when the browser window resizes.
+    window_flags |= SDL_WINDOW_RESIZABLE;
+#endif
+    SDL_Window *window = SDL_CreateWindow(title, (int)w, (int)h, window_flags);
     if (!window)
         return -1;
     SDL_SetWindowPosition(window, (int)x, (int)y);
