@@ -1178,6 +1178,15 @@ File I/O, random numbers.
 | `rand_number` | 1 | INTEGER | Random integer in [0, max). |
 | `seed_random` | 0 | INTEGER | Seed RNG with current time. |
 
+MXVM Pascal exposes `fopen(path, mode)`, `fclose(handle)`, `fsize(handle)`,
+`fread(buffer, itemSize, count, handle)`, and
+`fwrite(buffer, itemSize, count, handle)`. Use a pointer variable or an array
+with enough storage for the requested transfer. Use `rb` and `wb` for binary
+files. Check for a nil handle after opening and check the returned item count
+before decoding the buffer. Pascal also exposes `format_text(format, ...)`
+for building a formatted string and `strat(text, index)` for reading a
+character at a zero-based index.
+
 ## Module: std {#mod_std}
 
 Standard library -- math, memory, string conversion, system calls.

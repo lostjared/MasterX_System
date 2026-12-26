@@ -132,6 +132,7 @@ namespace pascal {
     class IOFunctionHandler : public BuiltinFunctionHandler {
       public:
         bool canHandle(const std::string &funcName) const override;
+        VarType getReturnType(const std::string &funcName) const override;
         void generate(CodeGenVisitor &visitor, const std::string &funcName, const std::vector<std::unique_ptr<ASTNode>> &arguments) override;
         bool generateWithResult(CodeGenVisitor &visitor, const std::string &funcName, const std::vector<std::unique_ptr<ASTNode>> &arguments) override;
     };

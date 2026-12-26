@@ -7,39 +7,36 @@
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
+#include <limits>
 #include <mxvm/icode.hpp>
 #include <mxvm/instruct.hpp>
 #include <string>
 #include <vector>
 
+static std::string file_string(mxvm::Program *program, const mxvm::Operand &operand) {
+    if (!program->isVariable(operand.op))
+        throw mx::Exception("fopen requires string arguments.");
+    const auto &value = program->getVariable(operand.op);
+    if (value.type == mxvm::VarType::VAR_STRING)
+        return value.var_value.str_value;
+    if (value.type == mxvm::VarType::VAR_POINTER && value.var_value.ptr_value)
+        return static_cast<const char *>(value.var_value.ptr_value);
+    throw mx::Exception("fopen requires string arguments.");
+}
+
 extern "C" void mxvm_io_fopen(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
-    if (operand.size() == 2) {
-        std::string &filename = operand[0].op;
-        std::string &mode = operand[1].op;
-        if (program->isVariable(filename)) {
-            mxvm::Variable &v = program->getVariable(filename);
-            if (v.type != mxvm::VarType::VAR_STRING) {
-                throw mx::Exception("Requires string variable type for fopen.\n");
-            }
-            filename = v.var_value.str_value;
-        } else {
-            throw mx::Exception("Variable required for fopen.");
-        }
-        if (program->isVariable(mode)) {
-            mxvm::Variable &v = program->getVariable(mode);
-            if (v.type != mxvm::VarType::VAR_STRING) {
-                throw mx::Exception("Requires string variable type for fopen.\n");
-            }
-            mode = v.var_value.str_value;
-        } else {
-            throw mx::Exception("Variable required for fopen.");
-        }
-        program->vars["%rax"].type = mxvm::VarType::VAR_POINTER;
-        program->vars["%rax"].var_name = "%rax";
-        program->vars["%rax"].var_value.ptr_value = (void *)fopen(filename.c_str(), mode.c_str());
-    } else {
-        throw mx::Exception("Error invalid types for fopen.\n");
-    }
+    if (operand.size() != 2)
+        throw mx::Exception("fopen requires a filename and mode.");
+    const auto filename = file_string(program, operand[0]);
+    const auto mode = file_string(program, operand[1]);
+    auto &result = program->vars["%rax"];
+    result.type = mxvm::VarType::VAR_POINTER;
+    result.var_name = "%rax";
+    result.var_value.type = mxvm::VarType::VAR_POINTER;
+    result.var_value.ptr_size = 0;
+    result.var_value.ptr_count = 0;
+    result.var_value.owns = false;
+    result.var_value.ptr_value = fopen(filename.c_str(), mode.c_str());
 }
 
 extern "C" void mxvm_io_fprintf(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
@@ -121,6 +118,21 @@ extern "C" void mxvm_io_fsize(mxvm::Program *program, std::vector<mxvm::Operand>
     program->vars["%rax"].var_value.int_value = result;
 }
 
+static void validate_transfer(const mxvm::Variable &buffer, int64_t size, int64_t count,
+                              FILE *file, const char *operation) {
+    const auto &value = buffer.var_value;
+    if (!file || !value.ptr_value || size < 0 || count < 0)
+        throw mx::Exception(std::string(operation) + " requires valid pointers and nonnegative sizes.");
+
+    const auto item_size = static_cast<uint64_t>(size);
+    const auto item_count = static_cast<uint64_t>(count);
+    if (item_count && item_size > std::numeric_limits<size_t>::max() / item_count)
+        throw mx::Exception(std::string(operation) + " byte count is too large.");
+    if (value.ptr_size && value.ptr_count &&
+        item_size * item_count > value.ptr_size * value.ptr_count)
+        throw mx::Exception(std::string(operation) + " exceeds the buffer size.");
+}
+
 extern "C" void mxvm_io_fread(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
     if (operand.size() != 4) {
         throw mx::Exception("fread requires four arguments.");
@@ -146,6 +158,7 @@ extern "C" void mxvm_io_fread(mxvm::Program *program, std::vector<mxvm::Operand>
         throw mx::Exception("Final argument for fread requires pointer");
     }
     FILE *fptr = reinterpret_cast<FILE *>(file_ptr.var_value.ptr_value);
+    validate_transfer(buf_v, vsize.var_value.int_value, vcount.var_value.int_value, fptr, "fread");
     size_t result = fread(buf_v.var_value.ptr_value, vsize.var_value.int_value, vcount.var_value.int_value, fptr);
     program->vars["%rax"].type = mxvm::VarType::VAR_INTEGER;
     program->vars["%rax"].var_value.type = mxvm::VarType::VAR_INTEGER;
@@ -177,6 +190,7 @@ extern "C" void mxvm_io_fwrite(mxvm::Program *program, std::vector<mxvm::Operand
         throw mx::Exception("Final argument for fwrite requires pointer");
     }
     FILE *fptr = reinterpret_cast<FILE *>(file_ptr.var_value.ptr_value);
+    validate_transfer(buf_v, vsize.var_value.int_value, vcount.var_value.int_value, fptr, "fwrite");
     size_t result = fwrite(buf_v.var_value.ptr_value, vsize.var_value.int_value, vcount.var_value.int_value, fptr);
     program->vars["%rax"].type = mxvm::VarType::VAR_INTEGER;
     program->vars["%rax"].var_value.type = mxvm::VarType::VAR_INTEGER;

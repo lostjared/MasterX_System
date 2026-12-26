@@ -114,6 +114,11 @@ asset directory, override it with
 `-DMXVM_MUTATRIS_ASSET_DIR=/path/to/mutatris-assets`. The install copies the
 Pascal source and selected assets into `examples/mxvk/mutatris`.
 
+[SuperMasterKong](src/frontend/pas/SuperMasterKong/README.md) is a Pascal
+platform game that uses SDL3 and SDL_ttf. Its source units, sprites, and nine
+levels are installed under `examples/pascal/SuperMasterKong`. Build MXVM with
+`-DWITH_SDL=ON` to run it.
+
 The Pascal Asteroids example sources are installed with the Pascal examples.
 To include its runtime data files, first build the staged example assets as
 described in `src/frontend/pas/Asteroids/README.md`, then configure MXVM with

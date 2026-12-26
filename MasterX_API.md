@@ -6,6 +6,8 @@ MasterX and are available at the start of every REPL session and script.
 They create objects inside the MasterX desktop, where they use the standard
 title bars, window focus, clipping, minimize and maximize controls, and taskbar.
 
+For MXVM Pascal binary I/O and text formatting, see the [MXVM IO module](compiler/MXVM/mainpage.md).
+
 ## Getting started
 
 Run these commands in mXTerm. Use your install directory on Windows. On

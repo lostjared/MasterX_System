@@ -117,7 +117,7 @@ namespace mxvm {
         {"ja", {"ja", {OpKind::Label}}},
         {"jb", {"jb", {OpKind::Label}}},
         {"print", {"print", {OpKind::Any}, VArity::AnyTail, 1, -1}},
-        {"string_print", {"string_print", {OpKind::Any}}},
+        {"string_print", {"string_print", {OpKind::Id, OpKind::Any}, VArity::AnyTail, 2, -1}},
         {"exit", {"exit", {}, VArity::AnyTail, 0, 1}},
         {"alloc", {"alloc", {OpKind::Id, OpKind::Any, OpKind::Any}}},
         {"realloc", {"realloc", {OpKind::Id, OpKind::Any, OpKind::Any}}},

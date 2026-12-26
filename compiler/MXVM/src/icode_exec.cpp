@@ -1520,6 +1520,7 @@ namespace mxvm {
 
         std::string format;
         std::vector<Variable> tempArgs;
+        tempArgs.reserve(instr.vop.size() + 1);
         std::vector<Variable *> args;
         if (isVariable(instr.op2.op)) {
             Variable &fmtVar = getVariable(instr.op2.op);

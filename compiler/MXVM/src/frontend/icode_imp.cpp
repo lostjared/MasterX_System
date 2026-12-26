@@ -55,10 +55,24 @@ namespace pascal {
         "round", "trunc", "float_to_int", "int_to_float", "halt",
         "ord", "chr", "succ", "pred", "inc", "dec", "include", "exclude"};
 
+    static const std::unordered_map<std::string, std::size_t> binaryIOFunctions = {
+        {"fopen", 2}, {"fclose", 1}, {"fsize", 1}, {"fread", 4}, {"fwrite", 4}};
+
+    VarType IOFunctionHandler::getReturnType(const std::string &funcName) const {
+        const auto name = toLower(funcName);
+        if (name == "fopen")
+            return VarType::PTR;
+        if (name == "format_text")
+            return VarType::STRING;
+        if (binaryIOFunctions.contains(name) || name == "seed_random" || name == "rand_number")
+            return VarType::INT;
+        return VarType::UNKNOWN;
+    }
+
     bool IOFunctionHandler::canHandle(const std::string &funcName) const {
         auto f = toLower(funcName);
         return f == "writeln" || f == "write" || f == "readln" ||
-               f == "seed_random" || f == "rand_number";
+               f == "seed_random" || f == "rand_number" || f == "format_text" || binaryIOFunctions.contains(f);
     }
 
     void IOFunctionHandler::generate(CodeGenVisitor &visitor, const std::string &funcName_,
@@ -273,12 +287,56 @@ namespace pascal {
             if (arguments.size() != 0)
                 throw std::runtime_error("seed_random requires 0 arguments");
             visitor.emit_invoke("seed_random", {});
+        } else if (binaryIOFunctions.contains(funcName)) {
+            generateWithResult(visitor, funcName, arguments);
+            const auto result = visitor.popValue();
+            visitor.freeReg(result);
         }
     }
 
     bool IOFunctionHandler::generateWithResult(CodeGenVisitor &visitor, const std::string &funcName_,
                                                const std::vector<std::unique_ptr<ASTNode>> &arguments) {
         auto funcName = toLower(funcName_);
+        if (funcName == "format_text") {
+            if (arguments.empty())
+                throw std::runtime_error("format_text requires a format string");
+
+            const auto result = "_format_text_" + std::to_string(visitor.nextTemp++);
+            const int slot = visitor.newSlotFor(result);
+            visitor.setSlotType(slot, VarType::STRING);
+            visitor.bufferStringVars[result] = 4096;
+            std::string instruction = "string_print " + result;
+            std::vector<std::string> args;
+            args.reserve(arguments.size());
+            for (const auto &argument : arguments) {
+                args.push_back(visitor.eval(argument.get()));
+                instruction += ", " + args.back();
+            }
+            visitor.emit(instruction);
+            for (const auto &arg : args)
+                if (visitor.isReg(arg) && !visitor.isParmReg(arg))
+                    visitor.freeReg(arg);
+            visitor.pushValue(result);
+            return true;
+        }
+        if (const auto entry = binaryIOFunctions.find(funcName); entry != binaryIOFunctions.end()) {
+            if (arguments.size() != entry->second)
+                throw std::runtime_error(funcName + " requires " + std::to_string(entry->second) + " argument(s)");
+
+            visitor.usedModules.insert("io");
+            std::vector<std::string> args;
+            args.reserve(arguments.size());
+            for (const auto &argument : arguments)
+                args.push_back(visitor.eval(argument.get()));
+            visitor.emit_invoke(funcName, args);
+            for (const auto &arg : args)
+                if (visitor.isReg(arg) && !visitor.isParmReg(arg))
+                    visitor.freeReg(arg);
+            const auto result = funcName == "fopen" ? visitor.allocTempPtr() : visitor.allocReg();
+            visitor.emit("return " + result);
+            visitor.pushValue(result);
+            return true;
+        }
         if (funcName == "seed_random") {
             visitor.usedModules.insert("io");
             if (arguments.size() != 0)
@@ -1070,13 +1128,13 @@ namespace pascal {
 
     bool StringFunctionHandler::canHandle(const std::string &f) const {
         static const std::unordered_set<std::string> funcs = {
-            "length", "pos", "copy", "insert", "delete", "inttostr", "realtostr", "strtoint"};
+            "length", "pos", "copy", "insert", "delete", "inttostr", "realtostr", "strtoint", "strat"};
         return funcs.count(toLower(f)) != 0;
     }
 
     VarType StringFunctionHandler::getReturnType(const std::string &f_) const {
         auto f = toLower(f_);
-        if (f == "length" || f == "pos" || f == "strtoint")
+        if (f == "length" || f == "pos" || f == "strtoint" || f == "strat")
             return VarType::INT;
         if (f == "copy" || f == "insert" || f == "delete" || f == "inttostr" || f == "realtostr")
             return VarType::PTR;
@@ -1119,7 +1177,11 @@ namespace pascal {
             v.markAllocatedPtr(r);
         };
 
-        if (f == "length") {
+        if (f == "strat") {
+            if (a.size() != 2)
+                throw std::runtime_error("strat expects a string and a zero-based index");
+            emitIntRet("strat");
+        } else if (f == "length") {
             if (a.size() != 1)
                 throw std::runtime_error("length expects 1 arg");
             emitIntRet("strlen");

@@ -349,23 +349,22 @@ extern "C" void mxvm_string_substr(mxvm::Program *program, std::vector<mxvm::Ope
 }
 
 extern "C" void mxvm_string_strat(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
-    if (operand.size() == 2 && program->isVariable(operand[0].op)) {
+    if (operand.size() != 2)
+        throw mx::Exception("strat requires a string and a zero-based index.");
 
-        int64_t pos = 0;
-        if (operand[1].type == mxvm::OperandType::OP_CONSTANT) {
-            pos = operand[1].op_value;
-        } else {
-            mxvm::Variable &v = program->getVariable(operand[1].op);
-            pos = v.var_value.int_value;
-        }
-        mxvm::Variable &var = program->getVariable(operand[0].op);
-        if (pos < 0 || static_cast<size_t>(pos) >= var.var_value.str_value.size()) {
-            throw mx::Exception("strat: index " + std::to_string(pos) + " out of bounds for string of length " + std::to_string(var.var_value.str_value.size()));
-        }
-        program->vars["%rax"].type = mxvm::VarType::VAR_INTEGER;
-        program->vars["%rax"].var_value.type = mxvm::VarType::VAR_INTEGER;
-        program->vars["%rax"].var_value.int_value = static_cast<int64_t>(var.var_value.str_value[static_cast<size_t>(pos)]);
-    }
+    const auto text = getStringFromVar(program, operand[0].op);
+    const auto index = program->variableFromOperand(operand[1]);
+    if (index.type != mxvm::VarType::VAR_INTEGER)
+        throw mx::Exception("strat requires an integer index.");
+    const auto offset = index.var_value.int_value;
+    if (offset < 0 || static_cast<size_t>(offset) >= text.size())
+        throw mx::Exception("strat: index " + std::to_string(offset) + " out of bounds for string of length " +
+                            std::to_string(text.size()));
+
+    auto &result = program->vars["%rax"];
+    result.type = mxvm::VarType::VAR_INTEGER;
+    result.var_value.type = mxvm::VarType::VAR_INTEGER;
+    result.var_value.int_value = static_cast<int64_t>(text[static_cast<size_t>(offset)]);
 }
 
 extern "C" void mxvm_string_pos(mxvm::Program *program, std::vector<mxvm::Operand> &operand) {
