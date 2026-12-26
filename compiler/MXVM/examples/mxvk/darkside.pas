@@ -4,12 +4,18 @@ const
   Width = 1280;
   Height = 720;
   RadiansPerDegree = 0.01745329252;
+  KeyLeft = 1073741904;
+  KeyRight = 1073741903;
+  KeyUp = 1073741906;
+  KeyDown = 1073741905;
+  KeyMinus = 45;
+  KeyEqual = 61;
 
 var
   Root, Font, BeamObj, BeamVert, BeamFrag, PrismObj, PrismVert, PrismFrag, Gradient: string;
   Beam, Prism: integer;
-  StartTicks, NowTicks: integer;
-  Elapsed, Spin, YawDegrees, PitchDegrees, Distance: real;
+  StartTicks, PreviousTicks, NowTicks: integer;
+  Elapsed, FrameSeconds, Spin, YawDegrees, PitchDegrees, Distance: real;
   LastX, LastY, X, Y, Yaw, Pitch, Horizontal, EyeX, EyeY, EyeZ: real;
   Held, Dragging, TitleWidth, TitleX: integer;
 
@@ -33,9 +39,19 @@ begin
   LastX := X;
   LastY := Y;
   Dragging := Held;
-  Distance := Clamp(Distance - 0.35 * mxvk_mouse_wheel_y(), 2.0, 10.0);
+  Distance := Distance - 0.35 * mxvk_mouse_wheel_y();
 
   NowTicks := mxvk_ticks();
+  FrameSeconds := Clamp((NowTicks - PreviousTicks) / 1000.0, 0.0, 0.1);
+  PreviousTicks := NowTicks;
+  if mxvk_key_down(KeyLeft) <> 0 then YawDegrees := YawDegrees - 75.0 * FrameSeconds;
+  if mxvk_key_down(KeyRight) <> 0 then YawDegrees := YawDegrees + 75.0 * FrameSeconds;
+  if mxvk_key_down(KeyUp) <> 0 then PitchDegrees := PitchDegrees - 60.0 * FrameSeconds;
+  if mxvk_key_down(KeyDown) <> 0 then PitchDegrees := PitchDegrees + 60.0 * FrameSeconds;
+  if mxvk_key_down(KeyMinus) <> 0 then Distance := Distance + 2.5 * FrameSeconds;
+  if mxvk_key_down(KeyEqual) <> 0 then Distance := Distance - 2.5 * FrameSeconds;
+  PitchDegrees := Clamp(PitchDegrees, -55.0, 55.0);
+  Distance := Clamp(Distance, 2.0, 10.0);
   Elapsed := (NowTicks - StartTicks) / 1000.0;
   Spin := Elapsed * 0.55;
   Yaw := YawDegrees * RadiansPerDegree;
@@ -101,6 +117,7 @@ begin
   LastY := 0.0;
   Dragging := 0;
   StartTicks := mxvk_ticks();
+  PreviousTicks := StartTicks;
   while mxvk_running() <> 0 do
   begin
     if DrawFrame <> 0 then break;

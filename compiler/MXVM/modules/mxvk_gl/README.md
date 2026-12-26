@@ -25,10 +25,16 @@ CMake needs the full path to the converter. Use tools for the same host as
 Emscripten, for example Linux tools when building in WSL.
 
 Open [Dark Side](http://127.0.0.1:8000/darkside/darkside.html) or
-[Mutatris](http://127.0.0.1:8000/mutatris/mutatris.html) and select **Start**.
-The click focuses the canvas and gives the browser a user gesture for audio.
-Keep each page together with its `.js`, `.wasm`, and `.data` files when
-deploying it. Vulkan is used only as the original shader format.
+[Mutatris](http://127.0.0.1:8000/mutatris/mutatris.html). Each page starts
+automatically and fits the game to the viewport with black bars as needed.
+Touch devices show a D-pad and action buttons. Select **Fullscreen** to
+expand the game and controller together. Browsers may wait for your first
+interaction before playing sound. Keep each page with its `.js`, `.wasm`,
+and `.data` files when deploying it.
+
+In Dark Side, drag or use the arrows to orbit the prism and use the mouse
+wheel or the minus and equals keys to zoom. The touch controller provides
+the same orbit and zoom controls.
 
 To also build Space Rox, stage its assets using the
 [Asteroids instructions](../../src/frontend/pas/Asteroids/README.md) and

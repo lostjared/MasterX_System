@@ -104,13 +104,13 @@ function(mxvk_gl_example target program_name asset_dir main_source)
         mxvk_gl_asset(${target} "${output}")
     endforeach()
 
-    set(shell "${CMAKE_CURRENT_SOURCE_DIR}/shell.html")
+    set(shell "${directory}/shell.html")
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/shell.html" "${shell}" @ONLY)
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${shell}")
     target_link_options(${target} PRIVATE
         "SHELL:--preload-file \"${directory}/assets@/\""
         "SHELL:--shell-file \"${shell}\""
         "-sEXIT_RUNTIME=1"
-        "-sEXPORTED_RUNTIME_METHODS=['callMain']"
     )
 endfunction()
 

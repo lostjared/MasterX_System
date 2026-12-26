@@ -2,53 +2,270 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MXVK</title>
   <style>
-    body { margin: 0; background: #10121a; color: #f1f3f8; font: 16px system-ui, sans-serif; }
-    main { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 1rem; }
-    canvas { display: block; max-width: 100vw; max-height: 100vh; outline: none; object-fit: contain; }
-    [hidden] { display: none; }
-    button { font: inherit; padding: .65em 1.75em; }
-    #status { max-width: min(85vw, 64ch); white-space: pre-wrap; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    body { color: #fff; font: 16px system-ui, sans-serif; }
+    #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
+    #canvas { display: block; outline: none; background: #000; touch-action: none; }
+    [hidden] { display: none !important; }
+    #message {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      max-width: min(85vw, 64ch);
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: #000c;
+      text-align: center;
+      white-space: pre-wrap;
+    }
+    #message a { color: #b3d7ff; }
+    #fullscreen-button, .touch-button {
+      border: 1px solid #ffffff88;
+      border-radius: 14px;
+      background: #182438d9;
+      color: white;
+      font: bold 13px system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #fullscreen-button {
+      position: absolute;
+      z-index: 2;
+      top: max(8px, env(safe-area-inset-top));
+      right: max(8px, env(safe-area-inset-right));
+      min-height: 44px;
+      padding: 8px 14px;
+      touch-action: manipulation;
+    }
+    #touch-controller { display: none; }
+    @media (any-pointer: coarse) {
+      #touch-controller {
+        --button-size: clamp(44px, 12svh, 64px);
+        display: flex;
+        position: absolute;
+        inset: 0;
+        justify-content: space-between;
+        align-items: flex-end;
+        box-sizing: border-box;
+        padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+                 max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .touch-pad, .touch-actions { display: grid; gap: 6px; }
+      .touch-pad { grid-template-columns: repeat(3, var(--button-size)); }
+      .touch-actions { grid-template-columns: repeat(2, var(--button-size)); }
+      .touch-button {
+        width: var(--button-size);
+        height: var(--button-size);
+        padding: 2px;
+        font-size: clamp(10px, 2.9vw, 13px);
+        pointer-events: auto;
+        touch-action: none;
+        -webkit-touch-callout: none;
+      }
+      .touch-button.pressed { background: #3579cde6; border-color: #fff; }
+      .touch-up { grid-column: 2; grid-row: 1; }
+      .touch-left { grid-column: 1; grid-row: 2; }
+      .touch-down { grid-column: 2; grid-row: 2; }
+      .touch-right { grid-column: 3; grid-row: 2; }
+    }
+    @media (any-pointer: coarse) and (orientation: portrait) {
+      #touch-controller { --button-size: clamp(40px, 16vw, 64px); }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <canvas id="canvas" tabindex="0" hidden></canvas>
-    <button id="start" type="button" disabled>Start</button>
-    <div id="status" role="status">Loading…</div>
+  <main id="stage" data-game="@target@">
+    <canvas id="canvas" tabindex="-1" aria-label="Game canvas"></canvas>
+    <button id="fullscreen-button" type="button" aria-pressed="false" hidden>Fullscreen</button>
+    <div id="touch-controller" role="group" aria-label="Touch game controller" hidden>
+      <div class="touch-pad"></div>
+      <div class="touch-actions"></div>
+    </div>
+    <div id="message"><span id="status" role="status">Loading…</span><a id="restart" href="" hidden>Play again</a></div>
   </main>
   <script>
-    const canvas = document.getElementById("canvas");
-    const start = document.getElementById("start");
-    const status = document.getElementById("status");
-    var Module = {
-      canvas,
-      noInitialRun: true,
-      setStatus(message) { status.textContent = message; },
-      printErr(message) {
-        console.error(message);
-        if (String(message).startsWith("mxvk_gl:")) status.textContent = message;
-      },
-      onRuntimeInitialized() {
-        start.disabled = false;
-        status.textContent = "";
-      },
-      onAbort(reason) {
-        status.textContent = String(reason);
+    var Module = (() => {
+      const stage = document.getElementById("stage");
+      const canvas = document.getElementById("canvas");
+      const message = document.getElementById("message");
+      const status = document.getElementById("status");
+      const restart = document.getElementById("restart");
+      const fullscreen = document.getElementById("fullscreen-button");
+      const controller = document.getElementById("touch-controller");
+      const coarsePointer = matchMedia("(any-pointer: coarse)");
+      const profiles = {
+        darkside: {
+          directions: ["up", "left", "down", "right"],
+          actions: [["Zoom −", "Minus"], ["Zoom +", "Equal"]]
+        },
+        mutatris: {
+          directions: ["up", "left", "down", "right"],
+          actions: [["Start", "Enter"], ["Back", "Escape"], ["Rotate", "KeyA"],
+                    ["Colors", "KeyW"], ["Drop", "KeyS"]]
+        },
+        asteroids: {
+          directions: ["up", "left", "right"],
+          actions: [["Fire", "Space"], ["Back", "Escape"]]
+        }
+      };
+      const profile = profiles[stage.dataset.game];
+      const directions = {
+        up: ["▲", "ArrowUp"], left: ["◀", "ArrowLeft"],
+        down: ["▼", "ArrowDown"], right: ["▶", "ArrowRight"]
+      };
+      const keys = {
+        ArrowLeft: ["ArrowLeft", 37], ArrowUp: ["ArrowUp", 38],
+        ArrowRight: ["ArrowRight", 39], ArrowDown: ["ArrowDown", 40],
+        Enter: ["Enter", 13], Escape: ["Escape", 27], Space: [" ", 32],
+        KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83],
+        Minus: ["-", 189], Equal: ["=", 187]
+      };
+      const pointers = new Map();
+
+      function fitCanvas() {
+        if (!canvas.width || !canvas.height) return;
+        const scale = Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height);
+        canvas.style.width = canvas.width * scale + "px";
+        canvas.style.height = canvas.height * scale + "px";
       }
-    };
-    canvas.addEventListener("webglcontextlost", (event) => {
-      event.preventDefault();
-      status.textContent = "The graphics context was lost. Reload to restart.";
-    });
-    start.addEventListener("click", () => {
-      start.hidden = true;
-      canvas.hidden = false;
-      canvas.focus();
-      Module.callMain([]);
-    }, {once: true});
+
+      new ResizeObserver(fitCanvas).observe(stage);
+      new MutationObserver(fitCanvas).observe(canvas, {attributeFilter: ["width", "height"]});
+      fitCanvas();
+
+      function showStatus(text) {
+        status.textContent = text;
+        message.hidden = !text && restart.hidden;
+      }
+
+      function sendKey(type, code) {
+        const [key, number] = keys[code];
+        const event = new KeyboardEvent(type, {key, code, bubbles: true, cancelable: true});
+        // SDL also reads the legacy numeric key properties.
+        Object.defineProperties(event, {
+          keyCode: {value: number}, which: {value: number}
+        });
+        canvas.dispatchEvent(event);
+      }
+
+      function release(pointerId) {
+        const button = pointers.get(pointerId);
+        if (!button) return;
+        pointers.delete(pointerId);
+        if ([...pointers.values()].includes(button)) return;
+        button.classList.remove("pressed");
+        sendKey("keyup", button.dataset.code);
+      }
+
+      function releaseAll() {
+        for (const pointerId of pointers.keys()) release(pointerId);
+      }
+
+      function addButton(container, label, code, direction = "") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.tabIndex = -1;
+        button.className = "touch-button";
+        button.dataset.code = code;
+        button.textContent = label;
+        if (direction) {
+          button.classList.add("touch-" + direction);
+          button.setAttribute("aria-label", stage.dataset.game === "asteroids" && direction === "up"
+            ? "Thrust" : code.replace("Arrow", ""));
+        }
+        button.addEventListener("pointerdown", event => {
+          if (event.button !== 0 || controller.hidden) return;
+          event.preventDefault();
+          canvas.focus({preventScroll: true});
+          button.setPointerCapture(event.pointerId);
+          const pressed = button.classList.contains("pressed");
+          pointers.set(event.pointerId, button);
+          button.classList.add("pressed");
+          if (!pressed) sendKey("keydown", code);
+        });
+        for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+          button.addEventListener(type, event => release(event.pointerId));
+        container.append(button);
+      }
+
+      if (profile) {
+        const pad = controller.querySelector(".touch-pad");
+        const actions = controller.querySelector(".touch-actions");
+        for (const direction of profile.directions) addButton(pad, ...directions[direction], direction);
+        for (const [label, code] of profile.actions) addButton(actions, label, code);
+      }
+
+      stage.addEventListener("contextmenu", event => {
+        if (event.target === canvas || controller.contains(event.target)) event.preventDefault();
+      });
+      canvas.addEventListener("pointerdown", () => canvas.focus({preventScroll: true}));
+      window.addEventListener("blur", releaseAll);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) releaseAll();
+      });
+      coarsePointer.addEventListener("change", releaseAll);
+
+      const requestFullscreen = stage.requestFullscreen || stage.webkitRequestFullscreen;
+      const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+      function updateFullscreen() {
+        const active = fullscreenElement() === stage;
+        fullscreen.setAttribute("aria-pressed", String(active));
+        fullscreen.textContent = active ? "Exit fullscreen" : "Fullscreen";
+        fitCanvas();
+      }
+
+      if (requestFullscreen && document.fullscreenEnabled !== false) fullscreen.hidden = false;
+      fullscreen.addEventListener("click", async () => {
+        try {
+          if (fullscreenElement() === stage) {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            await exit.call(document);
+          } else {
+            await requestFullscreen.call(stage);
+          }
+          canvas.focus({preventScroll: true});
+        } catch (error) {
+          fullscreen.textContent = "Retry fullscreen";
+          console.warn("Could not change fullscreen mode:", error);
+        }
+      });
+      document.addEventListener("fullscreenchange", updateFullscreen);
+      document.addEventListener("webkitfullscreenchange", updateFullscreen);
+
+      canvas.addEventListener("webglcontextlost", event => {
+        event.preventDefault();
+        releaseAll();
+        controller.hidden = true;
+        showStatus("The graphics context was lost. Reload to restart.");
+      });
+
+      return {
+        canvas,
+        setStatus(text) { showStatus(text); },
+        printErr(text) {
+          console.error(text);
+          if (String(text).startsWith("mxvk_gl:")) showStatus(text);
+        },
+        onRuntimeInitialized() {
+          controller.hidden = !profile;
+          showStatus("");
+          canvas.focus({preventScroll: true});
+        },
+        onExit() {
+          releaseAll();
+          controller.hidden = true;
+          restart.hidden = false;
+          message.hidden = false;
+        },
+        onAbort(reason) { showStatus(String(reason)); }
+      };
+    })();
   </script>
   {{{ SCRIPT }}}
 </body>
