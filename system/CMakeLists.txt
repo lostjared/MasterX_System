@@ -11,7 +11,8 @@ set(MASTERX_MXVM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../compiler/MXVM")
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/mxvm_src/"
   DESTINATION examples/mxvm)
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
-  DESTINATION examples/pascal)
+  DESTINATION examples/pascal
+  PATTERN "*.mxvm" EXCLUDE)
 
 # Install the precompiled MXVM Mutatris example as a self-contained example.
 # The bytecode is produced by the Mutatris Pascal build, while its data and
@@ -168,6 +169,91 @@ if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
     DESTINATION "${MASTERX_SUPERMASTERKONG_INSTALL_DIR}/assets")
 endif()
 
+# Build and install the Breakout Pascal example as a self-contained program.
+set(MASTERX_BREAKOUT_SOURCE_DIR
+  "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/breakout")
+set(MASTERX_BREAKOUT_BUILD_DIR "${CMAKE_BINARY_DIR}/breakout-pascal")
+if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
+   EXISTS "${MASTERX_BREAKOUT_SOURCE_DIR}/breakout.pas")
+  file(MAKE_DIRECTORY "${MASTERX_BREAKOUT_BUILD_DIR}")
+  set(MASTERX_BREAKOUT_BYTECODE "${MASTERX_BREAKOUT_BUILD_DIR}/Breakout.mx")
+  add_custom_command(
+    OUTPUT "${MASTERX_BREAKOUT_BYTECODE}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_BREAKOUT_SOURCE_DIR}/breakout.pas"
+      "${MASTERX_BREAKOUT_BUILD_DIR}/breakout.pas"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_BREAKOUT_SOURCE_DIR}/font.ttf"
+      "${MASTERX_BREAKOUT_BUILD_DIR}/font.ttf"
+    COMMAND "${MASTERX_MXX_EXECUTABLE}" -c breakout.pas
+    COMMAND "${MASTERX_MXVMC_EXECUTABLE}" breakout.mxvm
+      --action translate --target bytecode -o Breakout.mx
+    DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+      "${MASTERX_BREAKOUT_SOURCE_DIR}/breakout.pas"
+      "${MASTERX_BREAKOUT_SOURCE_DIR}/font.ttf"
+    WORKING_DIRECTORY "${MASTERX_BREAKOUT_BUILD_DIR}"
+    VERBATIM)
+  add_custom_target(MasterXBreakoutBytecode
+    DEPENDS "${MASTERX_BREAKOUT_BYTECODE}")
+  if(WIN32)
+    set(MASTERX_BREAKOUT_INSTALL_DIR "examples/pascal/Breakout")
+  else()
+    set(MASTERX_BREAKOUT_INSTALL_DIR
+      "${CMAKE_INSTALL_DATADIR}/applications/MasterX/examples/pascal/Breakout")
+  endif()
+  install(FILES "${MASTERX_BREAKOUT_BYTECODE}"
+    DESTINATION "${MASTERX_BREAKOUT_INSTALL_DIR}")
+  install(FILES "${MASTERX_BREAKOUT_SOURCE_DIR}/font.ttf"
+    DESTINATION "${MASTERX_BREAKOUT_INSTALL_DIR}")
+endif()
+
+# Build and install the multi-unit MasterPiece Pascal example.
+set(MASTERX_MASTERPIECE_SOURCE_DIR
+  "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/MasterPiece")
+set(MASTERX_MASTERPIECE_BUILD_DIR "${CMAKE_BINARY_DIR}/masterpiece-pascal")
+set(MASTERX_MASTERPIECE_UNITS
+  BlockTypes PieceUnit GridUnit GameUI MasterPiece)
+if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
+   EXISTS "${MASTERX_MASTERPIECE_SOURCE_DIR}/MasterPiece.pas")
+  file(MAKE_DIRECTORY "${MASTERX_MASTERPIECE_BUILD_DIR}")
+  set(MASTERX_MASTERPIECE_BYTECODE
+    "${MASTERX_MASTERPIECE_BUILD_DIR}/MasterPiece.mx")
+  set(MASTERX_MASTERPIECE_PASCAL_SOURCES)
+  foreach(unit IN LISTS MASTERX_MASTERPIECE_UNITS)
+    list(APPEND MASTERX_MASTERPIECE_PASCAL_SOURCES
+      "${MASTERX_MASTERPIECE_SOURCE_DIR}/${unit}.pas")
+  endforeach()
+  add_custom_command(
+    OUTPUT "${MASTERX_MASTERPIECE_BYTECODE}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${MASTERX_MASTERPIECE_PASCAL_SOURCES}
+      "${MASTERX_MASTERPIECE_BUILD_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${MASTERX_MASTERPIECE_SOURCE_DIR}/img"
+      "${MASTERX_MASTERPIECE_BUILD_DIR}/img"
+    COMMAND "${MASTERX_MXX_EXECUTABLE}" -c
+      BlockTypes.pas PieceUnit.pas GridUnit.pas GameUI.pas MasterPiece.pas
+    COMMAND "${MASTERX_MXVMC_EXECUTABLE}" MasterPiece.mxvm
+      --action translate --target bytecode -o MasterPiece.mx
+    DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+      ${MASTERX_MASTERPIECE_PASCAL_SOURCES}
+      "${MASTERX_MASTERPIECE_SOURCE_DIR}/img/font.ttf"
+    WORKING_DIRECTORY "${MASTERX_MASTERPIECE_BUILD_DIR}"
+    VERBATIM)
+  add_custom_target(MasterXMasterPieceBytecode
+    DEPENDS "${MASTERX_MASTERPIECE_BYTECODE}")
+  if(WIN32)
+    set(MASTERX_MASTERPIECE_INSTALL_DIR "examples/pascal/MasterPiece")
+  else()
+    set(MASTERX_MASTERPIECE_INSTALL_DIR
+      "${CMAKE_INSTALL_DATADIR}/applications/MasterX/examples/pascal/MasterPiece")
+  endif()
+  install(FILES "${MASTERX_MASTERPIECE_BYTECODE}"
+    DESTINATION "${MASTERX_MASTERPIECE_INSTALL_DIR}")
+  install(DIRECTORY "${MASTERX_MASTERPIECE_SOURCE_DIR}/img/"
+    DESTINATION "${MASTERX_MASTERPIECE_INSTALL_DIR}/img")
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -196,6 +282,12 @@ if(TARGET MasterXMutatrisBytecode)
 endif()
 if(TARGET MasterXSuperMasterKongBytecode)
   add_dependencies(MasterX MasterXSuperMasterKongBytecode)
+endif()
+if(TARGET MasterXBreakoutBytecode)
+  add_dependencies(MasterX MasterXBreakoutBytecode)
+endif()
+if(TARGET MasterXMasterPieceBytecode)
+  add_dependencies(MasterX MasterXMasterPieceBytecode)
 endif()
 
 add_custom_target(MasterXShaders

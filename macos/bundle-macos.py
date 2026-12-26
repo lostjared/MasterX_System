@@ -62,6 +62,18 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
                  supermasterkong / "SuperMasterKong.mx")
     copy_tree(root / "compiler/MXVM/src/frontend/pas/SuperMasterKong/assets",
               supermasterkong / "assets")
+    breakout = resources / "examples/pascal/Breakout"
+    breakout.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build / "masterx/breakout-pascal/Breakout.mx",
+                 breakout / "Breakout.mx")
+    shutil.copy2(root / "compiler/MXVM/src/frontend/pas/breakout/font.ttf",
+                 breakout / "font.ttf")
+    masterpiece = resources / "examples/pascal/MasterPiece"
+    masterpiece.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build / "masterx/masterpiece-pascal/MasterPiece.mx",
+                 masterpiece / "MasterPiece.mx")
+    copy_tree(root / "compiler/MXVM/src/frontend/pas/MasterPiece/img",
+              masterpiece / "img")
     modules = resources / "modules"
     modules.mkdir()
     originals = {}
