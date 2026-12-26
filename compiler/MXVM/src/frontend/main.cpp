@@ -5,6 +5,7 @@
  */
 #include "icode.hpp"
 #include "parser.hpp"
+#include "pascal_source.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -15,73 +16,6 @@
 #include "version_info.hpp"
 
 
-
-std::string removeComments(const std::string &text) {
-    std::ostringstream stream;
-    enum State {
-        CODE,
-        BRACE_COMMENT,
-        PAREN_COMMENT,
-        STRING
-    };
-    State state = CODE;
-
-    for (size_t i = 0; i < text.length(); ++i) {
-        char c = text[i];
-        char next = (i + 1 < text.length()) ? text[i + 1] : '\0';
-
-        switch (state) {
-        case CODE:
-            if (c == '{') {
-                state = BRACE_COMMENT;
-            } else if (c == '(' && next == '*') {
-                state = PAREN_COMMENT;
-                i++;
-            } else if (c == '\'') {
-                stream << c;
-                state = STRING;
-            } else if (c == '/' && next == '/') {
-
-                while (i < text.length() && text[i] != '\n') {
-                    i++;
-                }
-                if (i < text.length()) {
-                    stream << '\n';
-                }
-            } else {
-                stream << c;
-            }
-            break;
-
-        case BRACE_COMMENT:
-            if (c == '}') {
-                state = CODE;
-            }
-            break;
-
-        case PAREN_COMMENT:
-            if (c == '*' && next == ')') {
-                state = CODE;
-                i++;
-            }
-            break;
-
-        case STRING:
-            stream << c;
-            if (c == '\'') {
-                if (next == '\'') {
-                    stream << next;
-                    i++;
-                } else {
-                    state = CODE;
-                }
-            }
-            break;
-        }
-    }
-
-    return stream.str();
-}
 
 static bool compileFile(const std::string &inputPath, const std::string &outputPath) {
     try {
@@ -99,7 +33,7 @@ static bool compileFile(const std::string &inputPath, const std::string &outputP
         }
 
         std::string source = buffer.str();
-        pascal::PascalParser parser(removeComments(source));
+        pascal::PascalParser parser(pascal::removeComments(source));
         if (!parser.validator.validate(inputPath)) {
             std::cerr << "mxx: validation failed: " << inputPath << "\n";
             return false;
@@ -132,7 +66,7 @@ static bool compileFile(const std::string &inputPath, const std::string &outputP
                         ubuf << uf.rdbuf();
                         uf.close();
                         try {
-                            pascal::PascalParser unitParser(removeComments(ubuf.str()));
+                            pascal::PascalParser unitParser(pascal::removeComments(ubuf.str()));
                             auto unitAst = unitParser.parseUnit();
                             if (unitAst) {
                                 for (auto &decl : unitAst->interfaceDecls) {
@@ -185,7 +119,7 @@ static bool compileFile(const std::string &inputPath, const std::string &outputP
                         ubuf << uf.rdbuf();
                         uf.close();
                         try {
-                            pascal::PascalParser unitParser(removeComments(ubuf.str()));
+                            pascal::PascalParser unitParser(pascal::removeComments(ubuf.str()));
                             auto unitAst = unitParser.parseUnit();
                             if (unitAst) {
                                 // Register interface declarations as forward declarations in the main AST
@@ -247,7 +181,7 @@ static std::string extractPasName(const std::string &filePath) {
     if (!f.is_open()) return {};
     std::ostringstream buf;
     buf << f.rdbuf();
-    std::string src = removeComments(buf.str());
+    std::string src = pascal::removeComments(buf.str());
     // Scan tokens: skip whitespace, look for "program"|"unit" then the identifier before ';'
     size_t i = 0;
     auto skipWS = [&]() {

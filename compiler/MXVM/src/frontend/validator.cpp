@@ -4,6 +4,7 @@
  * @author Jared Bruni
  */
 #include "validator.hpp"
+#include "pascal_source.hpp"
 #include "scanner/exception.hpp"
 #include <algorithm>
 #include <cctype>
@@ -379,23 +380,9 @@ namespace mxx {
             uf.close();
             try {
                 // Use a scanner to extract interface declarations
-                scan::Scanner unitScanner(buf.str());
+                scan::Scanner unitScanner(pascal::removeComments(buf.str()));
                 unitScanner.scan();
                 auto &toks = unitScanner.getTokens();
-                // Strip brace comments
-                for (size_t i = 0; i < toks.size();) {
-                    if (toks[i].getTokenValue() == "{") {
-                        size_t start = i;
-                        ++i;
-                        while (i < toks.size() && toks[i].getTokenValue() != "}") ++i;
-                        if (i < toks.size()) ++i;
-                        toks.erase(toks.begin() + static_cast<int64_t>(start),
-                                   toks.begin() + static_cast<int64_t>(i));
-                        i = start;
-                    } else {
-                        ++i;
-                    }
-                }
                 // Find 'interface' keyword, then collect procedure/function names until 'implementation'
                 size_t ti = 0;
                 auto tlower = [](const std::string &s) {
