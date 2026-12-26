@@ -44,6 +44,10 @@ program NativeFfi {
         return buffer
         print text_format, buffer
         invoke release, buffer
+        invoke realtostr, input
+        return buffer
+        print text_format, buffer
+        invoke release, buffer
         invoke fopen, file_name, write_mode
         return file
         invoke fprintf, file, format, 42, copied

@@ -340,6 +340,16 @@ static void mxvm_string_strtoint(mxvm::Program *program, const mxvm::native::Ope
     reg.var_value.int_value = end == s.data() || errno == ERANGE ? 0 : result;
 }
 
+// The Windows installer and legacy callers look up this callback by name.
+extern "C" void mxvm_string_realtostr(mxvm::Program *program, std::vector<mxvm::Operand> &operands) {
+    if (operands.size() != 1)
+        throw mx::Exception("realtostr requires 1 argument: (real)");
+
+    using namespace mxvm::native;
+    const double value = argument<double, Arguments::typed>(*program, operands.front());
+    char *buffer = call_c(&realtostr, value);
+    return_string(*program, buffer, buffer ? std::strlen(buffer) : 0);
+}
 
 extern "C" mxvm::NativeInvoke mxvm_native_lookup_v1(const char *name) noexcept {
     using namespace mxvm::native;

@@ -24,7 +24,11 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/native_ffi.cmake")
     endfunction()
 
-    mxvm_add_ffi_test(native_ffi "2.25\n-4294967297\n42 bcd" -DCHECK_ARITY=ON)
+    if(MSVC AND CMAKE_DUMPBIN)
+        set(mxvm_string_export_check "-DDUMPBIN=${CMAKE_DUMPBIN}" "-DSTRING_RUNTIME=$<TARGET_FILE:mxvm_string>")
+    endif()
+    mxvm_add_ffi_test(native_ffi "2.25\n-4294967297\n1.5\n42 bcd"
+        -DCHECK_ARITY=ON ${mxvm_string_export_check})
     if(TARGET mxvm_sdl)
         mxvm_add_ffi_test(native_ffi_sdl "SDL ok")
     endif()

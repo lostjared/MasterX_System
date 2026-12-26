@@ -8,6 +8,14 @@ if(DEFINED MXVK_STUB)
     set(ENV{MXVM_MXVK_LIBRARY} "${MXVK_STUB}")
 endif()
 
+if(DEFINED DUMPBIN)
+    execute_process(COMMAND "${DUMPBIN}" /nologo /exports "${STRING_RUNTIME}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE exports ERROR_VARIABLE errors)
+    if(NOT status STREQUAL "0" OR NOT exports MATCHES "[ \t]mxvm_string_realtostr([ \t\r\n]|$)")
+        message(FATAL_ERROR "Expected legacy mxvm_string_realtostr export in ${STRING_RUNTIME}\n${errors}")
+    endif()
+endif()
+
 function(run_checked)
     execute_process(COMMAND "${MXVMC}" --path "${MODULE_DIR}" ${ARGV}
         WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE status
