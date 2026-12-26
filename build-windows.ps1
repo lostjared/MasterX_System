@@ -167,6 +167,8 @@ Invoke-Checked cmake -S $DesktopSource -B $DesktopBuild -G Ninja `
     -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON `
     "-DMASTERX_MXPARSER_ROOT=$SdkPrefix" `
     "-DMASTERX_LSC_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $SdkDir 'bin/ls-c.exe'))" `
+    "-DMASTERX_MXX_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $InstallDir 'bin/mxx.exe'))" `
+    "-DMASTERX_MXVMC_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $InstallDir 'bin/mxvmc.exe'))" `
     "-DMASTERX_LSC_EXAMPLES_DIR=$(ConvertTo-CMakePath (Join-Path $MxparserSource 'examples'))"
 Invoke-Checked cmake --build $DesktopBuild --parallel $Jobs
 Invoke-Checked cmake --install $DesktopBuild --prefix $InstallPrefix

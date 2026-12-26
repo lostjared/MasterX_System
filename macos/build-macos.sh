@@ -94,6 +94,7 @@ cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
   -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples" \
   -DMASTERX_MXX_EXECUTABLE="$build/mxvm-install/bin/mxx" \
   -DMASTERX_MXVMC_EXECUTABLE="$build/mxvm-install/bin/mxvmc" \
+  -DMASTERX_SUPERMASTERKONG_SOURCE_DIR="$project_root/compiler/MXVM/src/frontend/pas/SuperMasterKong" \
   -DMASTERX_MUTATRIS_RESOURCE_DIR="$build/mutatris-assets" \
   -DMASTERX_MUTATRIS_BYTECODE=
 cmake --build "$build/masterx" --parallel "$jobs"

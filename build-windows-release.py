@@ -78,11 +78,14 @@ def stage_builds(options, projects, sdk, package):
             "WITH_MXVK_DEMO": "ON", "WITH_CUDA": "OFF", "CV": "OFF", "WITH_EIGEN": "OFF",
             "CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit": "TRUE", "WITH_MXWRITE": "ON", "WITH_MIXER": "ON",
         }),
+        (REPO / "compiler/MXVM", "mxvm", package, {"WITH_SDL": "ON"}),
         (REPO / "system", "desktop", package, {
             "MASTERX_MXPARSER_ROOT": sdk, "MXParser_DIR": sdk / "lib/cmake/mxparser",
-            "MASTERX_LSC_EXAMPLES_DIR": projects["MXParser"] / "examples", "MASTERX_USE_SDL2": "OFF",
+            "MASTERX_LSC_EXAMPLES_DIR": projects["MXParser"] / "examples",
+            "MASTERX_MXX_EXECUTABLE": package / "bin/mxx.exe",
+            "MASTERX_MXVMC_EXECUTABLE": package / "bin/mxvmc.exe",
+            "MASTERX_USE_SDL2": "OFF",
         }),
-        (REPO / "compiler/MXVM", "mxvm", package, {"WITH_SDL": "ON"}),
     )
     mutatris_assets = options.work_dir / "mutatris-assets"
     run("cmake", "-S", REPO / "compiler/MXVM/examples/mxvk/mutatris",

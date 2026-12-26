@@ -56,6 +56,12 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     for directory in ("data", "shaders"):
         shutil.copytree(build / "mutatris-assets" / directory, mutatris / directory,
                         dirs_exist_ok=True)
+    supermasterkong = resources / "examples/pascal/SuperMasterKong"
+    supermasterkong.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build / "masterx/supermasterkong-pascal/SuperMasterKong.mx",
+                 supermasterkong / "SuperMasterKong.mx")
+    copy_tree(root / "compiler/MXVM/src/frontend/pas/SuperMasterKong/assets",
+              supermasterkong / "assets")
     modules = resources / "modules"
     modules.mkdir()
     originals = {}

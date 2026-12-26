@@ -99,6 +99,75 @@ else()
     "MASTERX_MUTATRIS_BYTECODE and MASTERX_MUTATRIS_RESOURCE_DIR.")
 endif()
 
+# Build and install the self-contained SuperMasterKong Pascal example.
+set(MASTERX_SUPERMASTERKONG_SOURCE_DIR
+  "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/SuperMasterKong"
+  CACHE PATH "SuperMasterKong Pascal source and asset directory")
+set(MASTERX_SUPERMASTERKONG_BUILD_DIR
+  "${CMAKE_BINARY_DIR}/supermasterkong-pascal")
+if(NOT MASTERX_MXX_EXECUTABLE)
+  if(EXISTS "${CMAKE_INSTALL_PREFIX}/bin/mxx.exe")
+    set(MASTERX_MXX_EXECUTABLE "${CMAKE_INSTALL_PREFIX}/bin/mxx.exe")
+  else()
+    find_program(MASTERX_MXX_EXECUTABLE NAMES mxx mxx.exe)
+  endif()
+endif()
+if(NOT MASTERX_MXVMC_EXECUTABLE)
+  if(EXISTS "${CMAKE_INSTALL_PREFIX}/bin/mxvmc.exe")
+    set(MASTERX_MXVMC_EXECUTABLE "${CMAKE_INSTALL_PREFIX}/bin/mxvmc.exe")
+  else()
+    find_program(MASTERX_MXVMC_EXECUTABLE NAMES mxvmc mxvmc.exe)
+  endif()
+endif()
+if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
+   EXISTS "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/SuperMasterKong.pas")
+  file(MAKE_DIRECTORY "${MASTERX_SUPERMASTERKONG_BUILD_DIR}")
+  set(MASTERX_SUPERMASTERKONG_BYTECODE
+    "${MASTERX_SUPERMASTERKONG_BUILD_DIR}/SuperMasterKong.mx")
+  add_custom_command(
+    OUTPUT "${MASTERX_SUPERMASTERKONG_BYTECODE}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongFiles.pas"
+      "${MASTERX_SUPERMASTERKONG_BUILD_DIR}/KongFiles.pas"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongVideo.pas"
+      "${MASTERX_SUPERMASTERKONG_BUILD_DIR}/KongVideo.pas"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongGame.pas"
+      "${MASTERX_SUPERMASTERKONG_BUILD_DIR}/KongGame.pas"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongMenus.pas"
+      "${MASTERX_SUPERMASTERKONG_BUILD_DIR}/KongMenus.pas"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/SuperMasterKong.pas"
+      "${MASTERX_SUPERMASTERKONG_BUILD_DIR}/SuperMasterKong.pas"
+    COMMAND "${MASTERX_MXX_EXECUTABLE}" -c
+      KongFiles.pas KongVideo.pas KongGame.pas KongMenus.pas SuperMasterKong.pas
+    COMMAND "${MASTERX_MXVMC_EXECUTABLE}" SuperMasterKong.mxvm
+      --action translate --target bytecode -o SuperMasterKong.mx
+    DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongFiles.pas"
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongVideo.pas"
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongGame.pas"
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/KongMenus.pas"
+      "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/SuperMasterKong.pas"
+    WORKING_DIRECTORY "${MASTERX_SUPERMASTERKONG_BUILD_DIR}"
+    VERBATIM)
+  add_custom_target(MasterXSuperMasterKongBytecode
+    DEPENDS "${MASTERX_SUPERMASTERKONG_BYTECODE}")
+  if(WIN32)
+    set(MASTERX_SUPERMASTERKONG_INSTALL_DIR
+      "examples/pascal/SuperMasterKong")
+  else()
+    set(MASTERX_SUPERMASTERKONG_INSTALL_DIR
+      "${CMAKE_INSTALL_DATADIR}/applications/MasterX/examples/pascal/SuperMasterKong")
+  endif()
+  install(FILES "${MASTERX_SUPERMASTERKONG_BYTECODE}"
+    DESTINATION "${MASTERX_SUPERMASTERKONG_INSTALL_DIR}")
+  install(DIRECTORY "${MASTERX_SUPERMASTERKONG_SOURCE_DIR}/assets/"
+    DESTINATION "${MASTERX_SUPERMASTERKONG_INSTALL_DIR}/assets")
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -124,6 +193,9 @@ add_executable(MasterX
 
 if(TARGET MasterXMutatrisBytecode)
   add_dependencies(MasterX MasterXMutatrisBytecode)
+endif()
+if(TARGET MasterXSuperMasterKongBytecode)
+  add_dependencies(MasterX MasterXSuperMasterKongBytecode)
 endif()
 
 add_custom_target(MasterXShaders
