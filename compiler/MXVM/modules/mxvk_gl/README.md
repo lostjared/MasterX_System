@@ -1,0 +1,81 @@
+# mxvk_gl
+
+`mxvk_gl` implements the MXVM `mxvk_*` C ABI using OpenGL ES 3.0 through
+Emscripten and WebGL 2. Link it with C applications or with portable C emitted
+by MXVM. Pascal programs keep their existing MXVK calls and asset paths.
+
+## Browser examples
+
+Activate the Emscripten SDK and put the host `mxx`, `mxvmc` and
+`spirv-cross` tools on your PATH. The host MXVM build needs the MXVK module
+declarations. Configure it with `-DWITH_MXVK=ON` when building the host tools
+from this checkout. SPIRV-Cross is available in the Vulkan SDK and as a
+standalone host tool. From the repository root, run
+
+```sh
+emcmake cmake -S compiler/MXVM/modules/mxvk_gl -B build/mxvk-gl -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/mxvk-gl
+python -m http.server 8000 --bind 127.0.0.1 --directory build/mxvk-gl
+```
+
+For tools in an uninstalled host build, set `MXX_EXECUTABLE` and
+`MXVMC_EXECUTABLE` to their paths and `MXVM_HOST_LIBRARY_DIR` to the host
+build directory containing `modules/`. Set `SPIRV_CROSS_EXECUTABLE` if
+CMake needs the full path to the converter. Use tools for the same host as
+Emscripten, for example Linux tools when building in WSL.
+
+Open [Dark Side](http://127.0.0.1:8000/darkside/darkside.html) or
+[Mutatris](http://127.0.0.1:8000/mutatris/mutatris.html) and select **Start**.
+The click focuses the canvas and gives the browser a user gesture for audio.
+Keep each page together with its `.js`, `.wasm`, and `.data` files when
+deploying it. Vulkan is used only as the original shader format.
+
+To also build Space Rox, stage its assets using the
+[Asteroids instructions](../../src/frontend/pas/Asteroids/README.md) and
+pass `-DMXVK_GL_ASTEROIDS_ASSETS=/path/to/asteroids-pascal` to the browser
+configure command. Open [Space Rox](http://127.0.0.1:8000/asteroids/asteroids.html).
+
+## Link another app
+
+Add this directory to an Emscripten CMake project and link the `mxvk_gl`
+target. It exposes the shared `mxvk.h` and carries the Emscripten SDL2,
+WebGL 2, and Asyncify link flags. For MXVM-generated C, also link
+`mxvk_gl_mxvm_runtime` for the `std`, `io`, and `string` functions and
+compile the generated C for each Pascal unit.
+
+```cmake
+add_subdirectory(path/to/compiler/MXVM/modules/mxvk_gl mxvk_gl)
+add_executable(my_app my_app.c)
+target_link_libraries(my_app PRIVATE mxvk_gl mxvk_gl_mxvm_runtime)
+set_target_properties(my_app PROPERTIES SUFFIX ".html" LINKER_LANGUAGE CXX)
+target_link_options(my_app PRIVATE "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/data@/data\"")
+```
+
+In a standalone configure, use `-DMXVK_GL_BUILD_EXAMPLES=OFF` to build just
+the libraries. Use an HTML shell with an Emscripten canvas with ID `canvas`.
+`mxvk_present` and `mxvk_delay` yield through Asyncify so existing blocking
+game loops can let the browser display frames and process input.
+
+For native GLSL ES shaders, pass the source path directly. For an existing
+`example.frag.spv` path, package an `example.frag.spv.gles` sidecar created
+at build time. For example
+
+```sh
+spirv-cross example.frag.spv --es --version 300 --glsl-emit-push-constant-as-ubo --output example.frag.spv.gles
+```
+
+Use `--flip-vert-y` when converting a Vulkan 2D sprite vertex shader that
+maps top-left pixel coordinates to clip space. Match varying names between
+stages with `--rename-interface-variable` if the Vulkan stages were linked
+only by location. Sprites and post-processing shaders receive eight floats
+for screen size, sprite rectangle, effects enable, and rotation, followed by
+a four-float parameter vector. Models receive model, view, and projection
+matrices followed by four parameters. The backend binds the image or scene
+texture on unit zero.
+
+The browser backend supports sprites, PNG, TrueType text, single-pass
+post-processing, untextured OBJ meshes, keyboard, mouse, SDL gamepads,
+OGG/WAV audio, and the in-app command console. Drawing follows call order.
+Native capture and recording, CUDA, texture layers and video history,
+3D billboards, model material manifests, and console evaluation are
+unsupported. Reload the page to recover from WebGL context loss.

@@ -41,6 +41,9 @@ Native builds require the libffi development headers and library. Install
 `libffi:x64-windows` with vcpkg for an x64 MSVC build. On macOS, use
 the SDK's libffi or an installed copy. The WebAssembly target uses Emscripten.
 
+Use [mxvk_gl](modules/mxvk_gl/README.md) to link MXVK apps against WebGL 2
+and build the browser versions of Dark Side, Mutatris, and Space Rox.
+
 The native interpreter uses libffi for C calls in the `std`, `io`, `string`,
 `sdl`, and `mxvk` modules. Existing module declarations, bytecode, and native
 C entry points use the same interfaces. Modules built with the earlier MXVM
