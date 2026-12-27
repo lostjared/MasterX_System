@@ -578,6 +578,7 @@ namespace mxvm {
          * @param out Assembly output stream
          * @param name Callee function name
          * @param args Argument operand list
+         * @param extend_result Sign-extend signed MXVK int results from EAX to RAX.
          */
         void x64_generateFunctionCall(std::ostream &out, const std::string &name, std::vector<Operand> &args,
                                       bool extend_result = true);
@@ -585,6 +586,7 @@ namespace mxvm {
         /** @brief Generate a Win64 dynamic invoke call
          * @param out Assembly output stream
          * @param op Operand list
+         * @param extend_result Sign-extend signed MXVK int results from EAX to RAX.
          */
         void x64_generateInvokeCall(std::ostream &out, std::vector<Operand> &op, bool extend_result = true);
 
@@ -741,6 +743,8 @@ namespace mxvm {
 
         /** @brief Analyze variable usage and assign System V callee-saved registers
          * @param uses_std_module true if the program uses the std module
+         * @param begin First instruction index to analyze (inclusive).
+         * @param end Instruction index past the analysis range (exclusive).
          */
         void sysv_analyzeRegAlloc(bool uses_std_module, size_t begin, size_t end);
 

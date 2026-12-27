@@ -4,7 +4,7 @@
 Emscripten and WebGL 2. Link it with C applications or with portable C emitted
 by MXVM. Pascal programs keep their existing MXVK calls and asset paths.
 
-## Browser examples
+## Browser examples {#mxvk_gl_build}
 
 Activate the Emscripten SDK and put the host `mxx`, `mxvmc` and
 `spirv-cross` tools on your PATH. The host MXVM build needs the MXVK module
@@ -41,9 +41,17 @@ To also build Space Rox, stage its assets using the
 pass `-DMXVK_GL_ASTEROIDS_ASSETS=/path/to/asteroids-pascal` to the browser
 configure command. Open [Space Rox](http://127.0.0.1:8000/asteroids/asteroids.html).
 
-To build [Asteroids 3D](http://127.0.0.1:8000/asteroids3d/asteroids3d.html),
-stage its assets and configure with `MXVK_GL_ASTEROIDS3D_ASSETS` as described
-in the [Asteroids 3D instructions](../../examples/pascal/Asteroids3D/README.md).
+For each additional game, follow its guide to stage the assets. Pass
+`-D<option>=<absolute path>` to `emcmake cmake`, pointing to the build
+directory **containing** `data/`. You can enable several games together.
+
+| Asset guide | CMake option | Browser page |
+| --- | --- | --- |
+| [Asteroids 3D](../../examples/pascal/Asteroids3D/README.md) | `MXVK_GL_ASTEROIDS3D_ASSETS` | [Open Asteroids 3D](http://127.0.0.1:8000/asteroids3d/asteroids3d.html) |
+| [Defender](../../examples/pascal/Defender/README.md) | `MXVK_GL_DEFENDER_ASSETS` | [Open Defender](http://127.0.0.1:8000/defender/defender.html) |
+| [Breakout 3D](../../examples/pascal/Breakout3D/README.md) | `MXVK_GL_BREAKOUT3D_ASSETS` | [Open Breakout 3D](http://127.0.0.1:8000/breakout3d/breakout3d.html) |
+| [Tetris 3D](../../examples/pascal/Tetris3D/README.md) | `MXVK_GL_TETRIS3D_ASSETS` | [Open Tetris 3D](http://127.0.0.1:8000/tetris3d/tetris3d.html) |
+| [Pong](../../examples/pascal/Pong/README.md) | `MXVK_GL_PONG_ASSETS` | [Open Pong](http://127.0.0.1:8000/pong/pong.html) |
 
 ## Link another app
 

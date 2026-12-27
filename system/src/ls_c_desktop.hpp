@@ -1,6 +1,6 @@
 ﻿/**
  * @file ls_c_desktop.hpp
- * @brief Declares ls c desktop functionality for the MasterX project.
+ * @brief Coordinates script workers and their desktop dimensions.
  */
 #pragma once
 
@@ -66,9 +66,19 @@ public:
 #endif
   /** @brief Starts an interpreter run associated with a terminal session. */
   std::shared_ptr<Run> beginTerminalRun(std::function<void()> interrupt);
-  /** @brief Restores previously saved state. */
+  /**
+   * @brief Searches live runs newest first by lexically normalized program path.
+   * @return True if a dimension was activated or a matching run has no dimensions
+   * yet. In either case the caller should skip launching a duplicate.
+   */
   bool restore(const std::filesystem::path &program, Dimension &desktop);
-  /** @brief Starts the selected application or script. */
+  /**
+   * @brief Starts an ls-C script or runs MXVM bytecode on a worker thread.
+   * @param program Script or bytecode path used to identify the run.
+   * @param directory Working directory. For bytecode it must contain the .mx
+   * file because mxvmc receives only its filename.
+   * @param configSection Launcher section supplying workspace settings.
+   */
   void launch(const std::filesystem::path &program, const std::filesystem::path &directory,
               const std::string &configSection = {});
   /** @brief Stops the script running in the terminal workspace. */

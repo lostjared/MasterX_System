@@ -6,7 +6,7 @@ MasterX and are available at the start of every REPL session and script.
 They create objects inside the MasterX desktop, where they use the standard
 title bars, window focus, clipping, minimize and maximize controls, and taskbar.
 
-For MXVM Pascal binary I/O and text formatting, see the [MXVM IO module](compiler/MXVM/mainpage.md).
+For MXVM Pascal binary I/O and text formatting, see the [MXVM IO module](https://github.com/lostjared/MasterX_System/blob/main/compiler/MXVM/mainpage.md).
 
 ## Getting started
 
@@ -704,6 +704,10 @@ Both editors provide **Edit > Undo** (Ctrl+Z), **Redo** (Ctrl+Y),
 
 The [Space Rox example](compiler/MXVM/src/frontend/pas/Asteroids/README.md)
 uses the MXVM `mxvk` module for its game loop and sprite rendering.
+For a 3D example, see [PongView.pas](https://github.com/lostjared/MasterX_System/blob/main/compiler/MXVM/examples/pascal/Pong/PongView.pas)
+and the [Pong build guide](compiler/MXVM/examples/pascal/Pong/README.md).
+The WebGL build uses [mxvk_gl](compiler/MXVM/modules/mxvk_gl/README.md)
+to provide MXVK calls in the browser.
 
 | Call | Behavior |
 | --- | --- |

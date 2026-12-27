@@ -1,9 +1,33 @@
 /**
- * @mainpage MasterX System
+ * @mainpage MasterX System and MXVM
+ *
+ * MasterX combines an SDL desktop, mXTerm, an embedded ls-C interpreter and
+ * the MXVM compiler toolchain.
+ *
+ * - @ref overview for platform builds, Dashboard configuration and game guides.
+ * - @ref scripting_api for creating windows and handling desktop events.
+ * - @ref mxvm_reference for Pascal, bytecode, runtime modules and code generation.
+ * - @ref desktop_code for the C++ classes behind the desktop.
+ *
+ * @section desktop_code Desktop implementation
+ * - mx::LsCDesktop::launch starts script workers. mx::LsCDesktop::restore
+ *   handles repeat launches of the same program.
+ * - mx::Menu::layoutPanels calculates visible rows and scroll controls.
+ * - mx::DimensionContainer::updateWallpaperShaderClock keeps the animation
+ *   continuous when the user changes the wallpaper speed.
  *
  * @section overview Project overview and build instructions
  * @include{doc} README.md
  *
  * @section scripting_api MasterX scripting API
  * @include{doc} MasterX_API.md
+ *
+ * @section mxvm_reference MXVM documentation
+ * - @ref pascal and @ref units
+ * - @ref bytecode and @ref instructions
+ * - @ref modules and @ref mod_io
+ * - @ref codegen and @ref mxvm_html
+ * - @ref examples and @ref layout
+ *
+ * @include{doc} compiler/MXVM/mainpage.md
  */

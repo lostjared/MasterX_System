@@ -1,12 +1,22 @@
 # Doxyfile for the MasterX desktop system
 PROJECT_NAME           = "MasterX System"
-PROJECT_BRIEF          = "SDL desktop environment and system applications"
+PROJECT_BRIEF          = "SDL desktop, scripting API, MXVM compiler and virtual machine"
 OUTPUT_DIRECTORY       = build/doxygen-system
 OUTPUT_LANGUAGE        = English
-INPUT                  = mainpage.dox README.md MasterX_API.md \
+# mainpage.dox includes README.md and MasterX_API.md inline. Listing them
+# as inputs would also publish standalone copies in the navigation tree.
+INPUT                  = mainpage.dox \
+                         compiler/MXVM/examples/pascal/Asteroids3D/README.md \
+                         compiler/MXVM/examples/pascal/Defender/README.md \
+                         compiler/MXVM/examples/pascal/Breakout3D/README.md \
+                         compiler/MXVM/examples/pascal/Tetris3D/README.md \
+                         compiler/MXVM/examples/pascal/Pong/README.md \
+                         compiler/MXVM/include compiler/MXVM/src \
+                         compiler/MXVM/modules \
                          system/src system/examples system/tests
 FILE_PATTERNS          = *.h *.hpp *.c *.cpp *.dox *.md
 RECURSIVE              = YES
+EXCLUDE                = compiler/MXVM/src/webasm
 EXCLUDE_PATTERNS       = */build/* */build-*/* */compile/* */compile-*/* \
                          */CMakeFiles/* */_deps/* */doxygen_output/*
 EXTRACT_ALL            = YES

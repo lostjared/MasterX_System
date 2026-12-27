@@ -80,7 +80,11 @@ public:
   void swapWallpaper() noexcept;
   /** @brief Sets wallpaper shader. */
   void setWallpaperShader(unsigned int program, std::string shaderName = {});
-  /** @brief Preserves shader time before a speed change. */
+  /**
+   * @brief Accumulates shader time at the old speed before changing rates.
+   * @param now SDL tick count in milliseconds, shared across workspaces.
+   * @param speed Previous playback multiplier (1.0 for normal speed).
+   */
   void updateWallpaperShaderClock(Uint64 now, float speed);
   /** @brief Returns wallpaper shader name. */
   const std::string &getWallpaperShaderName() const { return wallpaperShaderName; }

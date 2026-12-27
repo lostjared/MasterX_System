@@ -52,6 +52,11 @@ WARN_NO_PARAMDOC       = NO
 # Configuration options related to the input files
 #---------------------------------------------------------------------------
 INPUT                  = include \
+                         examples/pascal/Asteroids3D/README.md \
+                         examples/pascal/Defender/README.md \
+                         examples/pascal/Breakout3D/README.md \
+                         examples/pascal/Tetris3D/README.md \
+                         examples/pascal/Pong/README.md \
                          src \
                          modules \
                          mainpage.md

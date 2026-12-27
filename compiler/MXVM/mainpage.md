@@ -61,19 +61,19 @@ digraph pipeline {
 ## Building
 
 ```bash
-git clone https://github.com/lostjared/MXVM.git
-cd MXVM && mkdir build && cd build
-cmake .. && make -j$(nproc)
+# From the MasterX_System repository root
+cmake -S compiler/MXVM -B build/mxvm -DCMAKE_BUILD_TYPE=Release
+cmake --build build/mxvm --config Release
 ```
 
-Requires a C++20 compiler and CMake 3.10 or later. The WebAssembly target uses Emscripten.
+Requires a C++20 compiler and CMake 3.16 or later. The WebAssembly target uses Emscripten.
 
 To build the optional `sdl` module, install the SDL3 and SDL3_ttf development
-libraries. Configure with `-DWITH_SDL=ON` from the `build` directory.
+libraries. Add `-DWITH_SDL=ON` when configuring the build.
 
 ```bash
-cmake .. -DWITH_SDL=ON
-cmake --build .
+cmake -S compiler/MXVM -B build/mxvm -DWITH_SDL=ON
+cmake --build build/mxvm --config Release
 ```
 
 On Linux, CMake finds the SDL libraries through `pkg-config`. On macOS and
@@ -199,8 +199,14 @@ take precedence via normal CSS cascade.  The relevant span classes are:
 | `.op` | Operators / punctuation (`.mxvm` only) |
 | `.id` | All other identifiers |
 
-See [docs/mxvm-html.html](docs/mxvm-html.html) for the full reference and a
-dark-theme CSS example.
+For example, use these rules in the stylesheet passed to `-s` to highlight
+keywords and comments on a dark background.
+
+```css
+body, pre { background: #181a20; color: #e5e7eb; }
+.kw { color: #93c5fd; }
+.com { color: #86efac; }
+```
 
 ---
 
@@ -1360,6 +1366,19 @@ libraries built for the target architecture and toolchain. `--path DIR`
 sets the library root, where `mxvmc` looks under `DIR/modules/<module>`.
 Use `--object-path DIR` to locate separately compiled MXVM objects, including
 Pascal units.
+
+## Pascal games with MXVK
+
+The examples under `examples/pascal/` include Asteroids 3D, Defender,
+Breakout 3D, Tetris 3D and Pong. Each game's README explains how to
+prepare its assets. For an example of separating simulation from rendering,
+compare `Pong/PongBoard.pas` with `Pong/PongView.pas`.
+
+The MasterX desktop runs the compiled `.mx` files with `mxvmc --run`.
+For WebGL 2, the @ref mxvk_gl_build "mxvk_gl build" runs `mxx -c`
+on the Pascal units and main program, translates the resulting `.mxvm`
+with `mxvmc --action translate --target generic`, and links the generated
+C files with the WebGL implementation of the MXVK calls using Emscripten.
 
 ## Generic C Backend {#codegen_generic_c}
 

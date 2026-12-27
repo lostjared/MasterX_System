@@ -116,9 +116,9 @@ private:
   std::unique_ptr<SDL_Cursor, decltype(&SDL_FreeCursor)> handCursor{nullptr, SDL_FreeCursor};
   /** @brief Opens a file into the editor, or starts an empty buffer if it does not exist. */
   void open(Menu_Header &header);
-  /** @brief Selects item. */
+  /** @brief Closes deeper submenus when the selection changes. Pass -1 to clear it. */
   void selectItem(size_t depth, int item);
-  /** @brief Positions the editor panels inside the available area. */
+  /** @brief Lays out open menu levels, reserving arrow rows for overflowing panels. */
   std::vector<Panel> layoutPanels(mxApp &app);
   /** @brief Renders panels. */
   void drawPanels(mxApp &app, const SDL_Point *pointer = nullptr);
