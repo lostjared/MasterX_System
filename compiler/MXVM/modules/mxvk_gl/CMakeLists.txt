@@ -179,3 +179,22 @@ if(MXVK_GL_ASTEROIDS3D_ASSETS)
         --glsl-emit-push-constant-as-ubo --flip-vert-y)
     mxvk_gl_shader(asteroids3d "${MXVK_GL_ASTEROIDS3D_ASSETS}" data/tint.frag.spv --flatten-ubo)
 endif()
+
+set(MXVK_GL_DEFENDER_ASSETS "" CACHE PATH "Staged Defender directory containing data/")
+if(MXVK_GL_DEFENDER_ASSETS)
+    set(defender "${mxvm_dir}/examples/pascal/Defender")
+    mxvk_gl_example(defender Defender "${MXVK_GL_DEFENDER_ASSETS}" "${defender}/defender.pas"
+        "${defender}/DefenderWorld.pas" "${defender}/DefenderView.pas")
+    foreach(notice IN ITEMS MXVK-LICENSE.txt Hack-LICENSE.txt LICENSE.noto-fonts-cjk.txt)
+        configure_file("${MXVK_GL_DEFENDER_ASSETS}/${notice}" "defender/${notice}" COPYONLY)
+    endforeach()
+    foreach(shader IN ITEMS model.vert model.frag sprite3d.vert sprite3d.frag
+            saucer.frag alien.frag crt.frag intro.frag rain.frag
+            stars.vert stars.frag flame.vert flame.frag explosion.vert explosion.frag)
+        mxvk_gl_shader(defender "${MXVK_GL_DEFENDER_ASSETS}" "data/${shader}.spv"
+            --glsl-emit-push-constant-as-ubo)
+    endforeach()
+    mxvk_gl_shader(defender "${MXVK_GL_DEFENDER_ASSETS}" data/sprite.vert.spv
+        --glsl-emit-push-constant-as-ubo --flip-vert-y)
+    mxvk_gl_shader(defender "${MXVK_GL_DEFENDER_ASSETS}" data/tint.frag.spv --flatten-ubo)
+endif()
