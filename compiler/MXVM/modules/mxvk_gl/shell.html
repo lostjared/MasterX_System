@@ -121,6 +121,11 @@
           directions: ["up", "left", "down", "right"],
           actions: [["Fire", "Space"], ["Thrust", "KeyZ"], ["Reverse", "KeyX"],
                     ["Boost", "KeyD"], ["Start", "Enter"], ["Quit", "Escape"]]
+        },
+        breakout3d: {
+          directions: ["left", "right"],
+          actions: [["Tilt ↑", "KeyW"], ["Tilt ↓", "KeyS"], ["Turn ←", "KeyA"], ["Turn →", "KeyD"],
+                    ["Reset view", "KeyQ"], ["Restart", "KeyR"], ["Intro", "Backspace"], ["Launch", "Enter"]]
         }
       };
       const profile = profiles[stage.dataset.game];
@@ -131,9 +136,9 @@
       const keys = {
         ArrowLeft: ["ArrowLeft", 37], ArrowUp: ["ArrowUp", 38],
         ArrowRight: ["ArrowRight", 39], ArrowDown: ["ArrowDown", 40],
-        Enter: ["Enter", 13], Escape: ["Escape", 27], Space: [" ", 32],
-        KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83],
-        KeyZ: ["z", 90], KeyX: ["x", 88], KeyD: ["d", 68],
+        Enter: ["Enter", 13], Escape: ["Escape", 27], Space: [" ", 32], Backspace: ["Backspace", 8],
+        KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83], KeyQ: ["q", 81],
+        KeyZ: ["z", 90], KeyX: ["x", 88], KeyD: ["d", 68], KeyR: ["r", 82],
         Minus: ["-", 189], Equal: ["=", 187]
       };
       const pointers = new Map();

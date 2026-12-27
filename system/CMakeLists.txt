@@ -365,6 +365,43 @@ if(MASTERX_BUILD_DEFENDER AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABL
   endif()
 endif()
 
+option(MASTERX_BUILD_BREAKOUT3D "Build and install the MXVK Breakout 3D game" ON)
+if(MASTERX_BUILD_BREAKOUT3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")
+  if(GLSLC)
+    set(breakout3d_source "${MASTERX_MXVM_SOURCE_DIR}/examples/pascal/Breakout3D")
+    set(breakout3d_build "${CMAKE_CURRENT_BINARY_DIR}/breakout3d-pascal")
+    add_subdirectory("${breakout3d_source}" "${breakout3d_build}" EXCLUDE_FROM_ALL)
+    set(breakout3d_sources BreakoutBoard.pas BreakoutDisplay.pas breakout3d.pas)
+    set(breakout3d_dependencies ${breakout3d_sources})
+    list(TRANSFORM breakout3d_dependencies PREPEND "${breakout3d_source}/")
+    set(breakout3d_bytecode "${breakout3d_build}/Breakout3D.mx")
+    add_custom_command(OUTPUT "${breakout3d_bytecode}"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c ${breakout3d_sources}
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Breakout3D.mxvm
+        --action translate --target bytecode -o Breakout3D.mx
+      DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+        ${breakout3d_dependencies}
+      WORKING_DIRECTORY "${breakout3d_build}"
+      VERBATIM)
+    add_custom_target(MasterXBreakout3DBytecode DEPENDS "${breakout3d_bytecode}")
+    add_dependencies(MasterXBreakout3DBytecode breakout3d_assets)
+    add_dependencies(MasterX MasterXBreakout3DBytecode)
+
+    set(breakout3d_install "examples/pascal/Breakout3D")
+    if(NOT WIN32)
+      set(breakout3d_install "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${breakout3d_install}")
+    endif()
+    install(FILES "${breakout3d_bytecode}" "${breakout3d_build}/MXVK-LICENSE.txt"
+        "${breakout3d_build}/Hack-LICENSE.txt" "${breakout3d_build}/LICENSE.noto-fonts-cjk.txt"
+      DESTINATION "${breakout3d_install}" COMPONENT Breakout3D)
+    install(DIRECTORY "${breakout3d_build}/data/"
+      DESTINATION "${breakout3d_install}/data" COMPONENT Breakout3D)
+  else()
+    message(STATUS "Breakout 3D requires glslc. Install the Vulkan SDK or shader compiler to build it.")
+  endif()
+endif()
+
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"

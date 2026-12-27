@@ -88,6 +88,13 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
                  "LICENSE.noto-fonts-cjk.txt"):
         shutil.copy2(defender_build / name, defender / name)
     copy_tree(defender_build / "data", defender / "data")
+    breakout3d = resources / "examples/pascal/Breakout3D"
+    breakout3d.mkdir(parents=True, exist_ok=True)
+    breakout3d_build = build / "masterx/breakout3d-pascal"
+    for name in ("Breakout3D.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
+                 "LICENSE.noto-fonts-cjk.txt"):
+        shutil.copy2(breakout3d_build / name, breakout3d / name)
+    copy_tree(breakout3d_build / "data", breakout3d / "data")
     modules = resources / "modules"
     modules.mkdir()
     originals = {}

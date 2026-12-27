@@ -225,6 +225,13 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected Defender desktop file is missing: {relative}")
 
+    breakout3d = Path("examples/pascal/Breakout3D")
+    for relative in (breakout3d / "Breakout3D.mx", breakout3d / "data/brick.obj",
+                     breakout3d / "data/intro.png", breakout3d / "data/model.vert.spv",
+                     Path("assets/images/breakout3d.png")):
+        if relative not in installed:
+            raise ValueError(f"Expected Breakout 3D desktop file is missing: {relative}")
+
     windows = Path(os.environ["SystemRoot"])
     env = os.environ | {"PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
                         "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}

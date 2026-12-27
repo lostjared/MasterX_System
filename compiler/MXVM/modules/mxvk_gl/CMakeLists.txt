@@ -198,3 +198,17 @@ if(MXVK_GL_DEFENDER_ASSETS)
         --glsl-emit-push-constant-as-ubo --flip-vert-y)
     mxvk_gl_shader(defender "${MXVK_GL_DEFENDER_ASSETS}" data/tint.frag.spv --flatten-ubo)
 endif()
+
+set(MXVK_GL_BREAKOUT3D_ASSETS "" CACHE PATH "Staged Breakout 3D directory containing data/")
+if(MXVK_GL_BREAKOUT3D_ASSETS)
+    set(breakout3d "${mxvm_dir}/examples/pascal/Breakout3D")
+    mxvk_gl_example(breakout3d Breakout3D "${MXVK_GL_BREAKOUT3D_ASSETS}" "${breakout3d}/breakout3d.pas"
+        "${breakout3d}/BreakoutBoard.pas" "${breakout3d}/BreakoutDisplay.pas")
+    foreach(notice IN ITEMS MXVK-LICENSE.txt Hack-LICENSE.txt LICENSE.noto-fonts-cjk.txt)
+        configure_file("${MXVK_GL_BREAKOUT3D_ASSETS}/${notice}" "breakout3d/${notice}" COPYONLY)
+    endforeach()
+    foreach(shader IN ITEMS model.vert model.frag background.frag)
+        mxvk_gl_shader(breakout3d "${MXVK_GL_BREAKOUT3D_ASSETS}" "data/${shader}.spv"
+            --glsl-emit-push-constant-as-ubo)
+    endforeach()
+endif()
