@@ -2,6 +2,7 @@
 #include "mx_chrome.hpp"
 #include "mx_window.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace mx {
 namespace {
@@ -185,11 +186,12 @@ std::vector<Menu::Panel> Menu::layoutPanels(mxApp &app) {
     const int arrowInset = itemPadding + (bottomPopup ? 0 : arrows);
     const int width = std::min(app.width, std::max(kMinimumMenuWidth, 2 * border + textInset + labelWidth + arrowInset));
     const int count = static_cast<int>(items->size());
-    constexpr int scrollArrowHeight = 12;
     const int innerHeight = available - 2 * border;
     const int rowsWithoutArrows = innerHeight / rowHeight;
-    const int scrollHeight = count > rowsWithoutArrows && innerHeight >= rowHeight + 2 * scrollArrowHeight
-                                 ? scrollArrowHeight : 0;
+    const int preferredScrollHeight = bottomPopup ? std::max(24, mx::fontHeight(font) + 4) : 12;
+    const int scrollHeight = count > rowsWithoutArrows
+                                 ? std::clamp((innerHeight - rowHeight) / 2, 0, preferredScrollHeight)
+                                 : 0;
     const int rows = std::min(count, (innerHeight - 2 * scrollHeight) / rowHeight);
     if (rows <= 0)
       break;
@@ -249,10 +251,29 @@ void Menu::drawPanels(mxApp &app, const SDL_Point *pointer) {
     if (panel.scrollUp.h > 0) {
       const int center = panel.bounds.x + panel.bounds.w / 2;
       const SDL_Color active{30, 30, 30, 255}, disabled{145, 145, 145, 255};
-      drawChevron(app, center, panel.scrollUp.y + panel.scrollUp.h / 2, 0, -1,
-                  level.firstItem > 0 ? active : disabled);
-      drawChevron(app, center, panel.scrollDown.y + panel.scrollDown.h / 2, 0, 1,
-                  level.firstItem + panel.itemCount < static_cast<int>(panel.items->size()) ? active : disabled);
+      const auto drawScroll = [&](const SDL_Rect &row, int direction, bool enabled) {
+        const bool hovered = enabled && pointer && SDL_PointInRect(pointer, &row);
+        const auto ink = enabled ? active : disabled;
+        const int centerY = row.y + row.h / 2;
+        if (!popupFont) {
+          if (row.h >= 5)
+            drawChevron(app, center, centerY, 0, direction, ink);
+          return;
+        }
+        fill(app, row, hovered ? launchSelectionBackground : SDL_Color{220, 220, 220, 255});
+        const int radius = std::min({5, (row.h - 1) / 2, (row.w - 1) / 2});
+        if (radius < 1)
+          return;
+        SDL_SetRenderDrawColor(app.ren, ink.r, ink.g, ink.b, ink.a);
+        for (int offset = 0; offset <= 2 * radius; ++offset) {
+          const int halfWidth = offset / 2;
+          const int y = centerY + direction * (radius - offset);
+          SDL_RenderDrawLine(app.ren, center - halfWidth, y, center + halfWidth, y);
+        }
+      };
+      drawScroll(panel.scrollUp, -1, level.firstItem > 0);
+      drawScroll(panel.scrollDown, 1,
+                 level.firstItem + panel.itemCount < static_cast<int>(panel.items->size()));
     }
     for (int index = level.firstItem; index < level.firstItem + panel.itemCount; ++index) {
       const auto &item = (*panel.items)[index];
@@ -398,16 +419,29 @@ bool Menu::event(mxApp &app, SDL_Event &e) {
     auto &level = levels[depth];
     const int first = level.firstItem;
     const int limit = static_cast<int>(panel.items->size()) - panel.itemCount;
+    const bool overUp = SDL_PointInRect(&point, &panel.scrollUp);
+    const bool overDown = SDL_PointInRect(&point, &panel.scrollDown);
+    if (moving && (overUp || overDown)) {
+      if ((overUp && first > 0) || (overDown && first < limit))
+        showHand();
+      return true;
+    }
+
     int scroll = 0;
     if (scrolling) {
       const auto delta = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
-      scroll = (delta < 0) - (delta > 0);
+      if (std::isfinite(delta) && delta != 0) {
+        const auto steps = static_cast<int>(std::min(std::ceil(std::abs(static_cast<double>(delta))),
+                                                     static_cast<double>(limit)));
+        scroll = delta > 0 ? -steps : steps;
+      }
     } else if (clicking) {
-      scroll = SDL_PointInRect(&point, &panel.scrollDown) - SDL_PointInRect(&point, &panel.scrollUp);
+      scroll = overDown - overUp;
     }
     if (scroll != 0) {
       level.firstItem = std::clamp(first + scroll, 0, limit);
-      selectItem(depth, -1);
+      if (level.firstItem != first)
+        selectItem(depth, -1);
       return true;
     }
 
