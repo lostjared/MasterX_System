@@ -272,13 +272,12 @@ namespace pascal {
             return (isFunc ? "FUNC_" : "PROC_") + mangleWithScope(currentScope, parentScope);
         }
 
-        /** @brief Describes a user-declared function's parameter and return types */
-        struct FuncInfo {
-            std::vector<VarType> paramTypes;            ///< parameter types in order
-            VarType returnType = VarType::UNKNOWN;      ///< return type
-        };
+        std::unordered_map<std::string, VarType> functionReturnTypes;
+        std::unordered_map<std::string, std::vector<VarType>> parameterTypes;
+        void registerParameters(const std::string &name, const std::vector<std::unique_ptr<ASTNode>> &parameters);
+        std::vector<std::string> prepareCallArguments(const std::string &name, bool isProc,
+            const std::vector<std::unique_ptr<ASTNode>> &arguments, std::vector<std::string> &values);
 
-        std::unordered_map<std::string, FuncInfo> funcSignatures;
         std::unordered_map<std::string, VarType> varTypes;
         std::unordered_map<int, VarType> slotToType;
         std::unordered_set<std::string> declaredStringVars;
@@ -405,8 +404,8 @@ namespace pascal {
             return "v" + std::to_string(slot);
         }
 
-        std::string allocReg() {
-            for (size_t i = 1; i < regInUse.size(); ++i)
+        std::string allocReg(size_t first = 1) {
+            for (size_t i = first; i < regInUse.size(); ++i)
                 if (!regInUse[i]) {
                     regInUse[i] = true;
                     return registers[i];
@@ -428,8 +427,8 @@ namespace pascal {
             ptrRegInUse[i] = true;
             return ptrRegisters[i];
         }
-        std::string allocFloatReg() {
-            for (size_t i = 0; i < floatRegInUse.size(); ++i) {
+        std::string allocFloatReg(size_t first = 0) {
+            for (size_t i = first; i < floatRegInUse.size(); ++i) {
                 if (!floatRegInUse[i]) {
                     floatRegInUse[i] = true;
                     return floatRegisters[i];
@@ -1776,9 +1775,9 @@ namespace pascal {
                 auto handler = builtinRegistry.findHandler(fnLower);
                 if (handler)
                     return handler->getReturnType(fnLower);
-                auto it = funcSignatures.find(funcCall->name);
-                if (it != funcSignatures.end())
-                    return it->second.returnType;
+                auto it = functionReturnTypes.find(funcCall->name);
+                if (it != functionReturnTypes.end())
+                    return it->second;
             }
             if (auto fieldNode = dynamic_cast<FieldAccessNode *>(node)) {
                 std::string recType = getVarRecordTypeNameFromExpr(fieldNode->recordExpr.get());

@@ -54,18 +54,12 @@ namespace pascal {
             if (!decl)
                 continue;
             if (auto *funcDecl = dynamic_cast<FuncDeclNode *>(decl.get())) {
-                // Just register the signature info; don't call accept()
-                FuncInfo funcInfo;
-                funcInfo.returnType = getTypeFromString(funcDecl->returnType);
-                for (auto &p : funcDecl->parameters) {
-                    if (auto pn = dynamic_cast<ParameterNode *>(p.get())) {
-                        for (size_t i = 0; i < pn->identifiers.size(); ++i) {
-                            funcInfo.paramTypes.push_back(getTypeFromString(pn->type));
-                        }
-                    }
-                }
-                funcSignatures[funcDecl->name] = funcInfo;
-                setVarType(funcDecl->name, funcInfo.returnType);
+                const auto type = getTypeFromString(funcDecl->returnType);
+                functionReturnTypes[funcDecl->name] = type;
+                setVarType(funcDecl->name, type);
+                registerParameters(funcDecl->name, funcDecl->parameters);
+            } else if (auto *procDecl = dynamic_cast<ProcDeclNode *>(decl.get())) {
+                registerParameters(procDecl->name, procDecl->parameters);
             } else if (dynamic_cast<ConstDeclNode *>(decl.get()) ||
                        dynamic_cast<VarDeclNode *>(decl.get()) ||
                        dynamic_cast<TypeDeclNode *>(decl.get())) {
@@ -73,8 +67,6 @@ namespace pascal {
                 // to the unit's own implementation code
                 decl->accept(*this);
             }
-            // ProcDeclNode forward declarations don't need signature registration
-            // (they have no return type to track)
         }
 
         for (auto &decl : node.implDecls) {
@@ -363,6 +355,65 @@ namespace pascal {
         }
     }
 
+    void CodeGenVisitor::registerParameters(const std::string &name,
+            const std::vector<std::unique_ptr<ASTNode>> &parameters) {
+        auto &types = parameterTypes[mangleVariableName(name)];
+        types.clear();
+        for (const auto &p : parameters) {
+            if (auto *param = dynamic_cast<ParameterNode *>(p.get()))
+                types.insert(types.end(), param->identifiers.size(), getTypeFromString(param->type));
+        }
+    }
+
+    std::vector<std::string> CodeGenVisitor::prepareCallArguments(const std::string &name, bool isProc,
+            const std::vector<std::unique_ptr<ASTNode>> &arguments, std::vector<std::string> &values) {
+        const auto signature = parameterTypes.find(findMangledFuncName(name, isProc));
+        std::vector<std::string> targets(arguments.size());
+        size_t intIndex = 1, ptrIndex = 0, floatIndex = 0;
+        for (size_t i = 0; i < arguments.size(); ++i) {
+            values.push_back(eval(arguments[i].get()));
+            auto type = getExpressionType(arguments[i].get());
+            // Passing an integer expression to a real parameter consumes an XMM slot.
+            if (signature != parameterTypes.end() && i < signature->second.size() &&
+                signature->second[i] == VarType::DOUBLE)
+                type = VarType::DOUBLE;
+
+            if (isPtrLike(type)) {
+                if (ptrIndex < ptrRegisters.size())
+                    targets[i] = ptrRegisters[ptrIndex++];
+            } else if (type == VarType::DOUBLE) {
+                if (floatIndex < floatRegisters.size())
+                    targets[i] = floatRegisters[floatIndex++];
+            } else if (intIndex < registers.size()) {
+                targets[i] = registers[intIndex++];
+            }
+        }
+
+        // Unit-qualified destinations cannot overwrite this unit's registers.
+        if (externalFuncs.count(name))
+            return targets;
+
+        // Preserve only unread sources, using their own register class outside the argument slots.
+        for (size_t i = 0; i < values.size(); ++i) {
+            if (targets[i].empty() || values[i] == targets[i])
+                continue;
+            for (size_t j = i + 1; j < values.size(); ++j) {
+                if (values[j] != targets[i])
+                    continue;
+                std::string spill;
+                if (isFloatReg(values[j]))
+                    spill = allocFloatReg(floatIndex);
+                else if (isPtrReg(values[j]))
+                    spill = allocTempPtr();
+                else
+                    spill = allocReg(intIndex);
+                emit2("mov", spill, values[j]);
+                values[j] = spill;
+            }
+        }
+        return targets;
+    }
+
     void CodeGenVisitor::visit(ProcCallNode &node) {
         std::string procLower = node.name;
         std::transform(procLower.begin(), procLower.end(), procLower.begin(),
@@ -645,50 +696,7 @@ namespace pascal {
         }
 
         std::vector<std::string> evaluated_args;
-        std::vector<VarType> argTypes;
-
-        for (auto &arg : node.arguments) {
-            std::string argVal = eval(arg.get());
-            evaluated_args.push_back(argVal);
-            argTypes.push_back(getExpressionType(arg.get()));
-        }
-
-        // Build target register list
-        std::vector<std::string> targetRegs(evaluated_args.size());
-        size_t intRegIdx = 1;
-        size_t ptrRegIdx = 0;
-        size_t floatRegIdx = 0;
-
-        for (size_t i = 0; i < evaluated_args.size(); ++i) {
-            if (argTypes[i] == VarType::STRING || argTypes[i] == VarType::PTR || argTypes[i] == VarType::RECORD) {
-                if (ptrRegIdx < ptrRegisters.size())
-                    targetRegs[i] = ptrRegisters[ptrRegIdx++];
-            } else if (argTypes[i] == VarType::DOUBLE) {
-                if (floatRegIdx < floatRegisters.size())
-                    targetRegs[i] = floatRegisters[floatRegIdx++];
-            } else {
-                if (intRegIdx < registers.size())
-                    targetRegs[i] = registers[intRegIdx++];
-            }
-        }
-
-        // Spill any evaluated arg that sits in another arg's target register
-        for (size_t i = 0; i < evaluated_args.size(); ++i) {
-            if (evaluated_args[i].empty() || targetRegs[i].empty())
-                continue;
-            if (evaluated_args[i] == targetRegs[i])
-                continue;
-            for (size_t j = 0; j < evaluated_args.size(); ++j) {
-                if (j == i)
-                    continue;
-                if (evaluated_args[j] == targetRegs[i]) {
-                    // arg j's value is in a register that arg i needs as target
-                    std::string spill = allocReg();
-                    emit2("mov", spill, evaluated_args[j]);
-                    evaluated_args[j] = spill;
-                }
-            }
-        }
+        const auto targetRegs = prepareCallArguments(node.name, true, node.arguments, evaluated_args);
 
         // Save caller's in-use registers that could be clobbered by this call
         std::vector<std::string> savedRegs;
@@ -717,7 +725,7 @@ namespace pascal {
         std::string mangledName = findMangledFuncName(node.name, true);
         {
             std::string prefix = "PROC_";
-            if (funcSignatures.count(node.name))
+            if (functionReturnTypes.count(node.name))
                 prefix = "FUNC_";
             std::string label = prefix + mangledName;
             auto eit = externalFuncs.find(node.name);
@@ -801,49 +809,7 @@ namespace pascal {
         }
 
         std::vector<std::string> evaluated_args;
-        std::vector<VarType> argTypes;
-
-        for (auto &arg : node.arguments) {
-            std::string argVal = eval(arg.get());
-            evaluated_args.push_back(argVal);
-            argTypes.push_back(getExpressionType(arg.get()));
-        }
-
-        // Build target register list
-        std::vector<std::string> targetRegs(evaluated_args.size());
-        size_t intRegIdx = 1;
-        size_t ptrRegIdx = 0;
-        size_t floatRegIdx = 0;
-
-        for (size_t i = 0; i < evaluated_args.size(); ++i) {
-            if (argTypes[i] == VarType::STRING || argTypes[i] == VarType::PTR || argTypes[i] == VarType::RECORD) {
-                if (ptrRegIdx < ptrRegisters.size())
-                    targetRegs[i] = ptrRegisters[ptrRegIdx++];
-            } else if (argTypes[i] == VarType::DOUBLE) {
-                if (floatRegIdx < floatRegisters.size())
-                    targetRegs[i] = floatRegisters[floatRegIdx++];
-            } else {
-                if (intRegIdx < registers.size())
-                    targetRegs[i] = registers[intRegIdx++];
-            }
-        }
-
-        // Spill any evaluated arg that sits in another arg's target register
-        for (size_t i = 0; i < evaluated_args.size(); ++i) {
-            if (evaluated_args[i].empty() || targetRegs[i].empty())
-                continue;
-            if (evaluated_args[i] == targetRegs[i])
-                continue;
-            for (size_t j = 0; j < evaluated_args.size(); ++j) {
-                if (j == i)
-                    continue;
-                if (evaluated_args[j] == targetRegs[i]) {
-                    std::string spill = allocReg();
-                    emit2("mov", spill, evaluated_args[j]);
-                    evaluated_args[j] = spill;
-                }
-            }
-        }
+        const auto targetRegs = prepareCallArguments(node.name, false, node.arguments, evaluated_args);
 
         // Save caller's in-use registers that could be clobbered by this call
         std::vector<std::string> savedRegs;
@@ -893,8 +859,8 @@ namespace pascal {
         for (auto rit = savedRegs.rbegin(); rit != savedRegs.rend(); ++rit)
             emit1("pop", *rit);
 
-        auto it = funcSignatures.find(node.name);
-        VarType returnType = (it != funcSignatures.end()) ? it->second.returnType : VarType::INT;
+        auto it = functionReturnTypes.find(node.name);
+        VarType returnType = (it != functionReturnTypes.end()) ? it->second : VarType::INT;
 
         std::string resultLocation;
         {
@@ -928,17 +894,10 @@ namespace pascal {
         if (!node.block)
             forwardFuncs.insert(mangledName);
 
-        FuncInfo funcInfo;
-        funcInfo.returnType = getTypeFromString(node.returnType);
-        for (auto &p : node.parameters) {
-            if (auto pn = dynamic_cast<ParameterNode *>(p.get())) {
-                for (size_t i = 0; i < pn->identifiers.size(); ++i) {
-                    funcInfo.paramTypes.push_back(getTypeFromString(pn->type));
-                }
-            }
-        }
-        funcSignatures[node.name] = funcInfo;
-        setVarType(node.name, funcInfo.returnType);
+        const auto type = getTypeFromString(node.returnType);
+        functionReturnTypes[node.name] = type;
+        setVarType(node.name, type);
+        registerParameters(node.name, node.parameters);
 
         // Only defer code generation if there's an actual body (not a forward declaration)
         if (node.block) {
@@ -967,6 +926,7 @@ namespace pascal {
         declaredProcs[mangledName] = true;
         if (!node.block)
             forwardProcs.insert(mangledName);
+        registerParameters(node.name, node.parameters);
 
         // Only defer code generation if there's an actual body (not a forward declaration)
         if (node.block) {
@@ -1048,7 +1008,7 @@ namespace pascal {
                 std::string mangled = findMangledFuncName(v->name, true);
                 if (declaredProcs.count(mangled)) {
                     std::string prefix = "PROC_";
-                    if (funcSignatures.count(v->name))
+                    if (functionReturnTypes.count(v->name))
                         prefix = "FUNC_";
                     std::string label = prefix + mangled;
                     auto eit = externalFuncs.find(v->name);
@@ -1753,7 +1713,7 @@ namespace pascal {
         }
 
         // Zero-arg function call without parentheses
-        if (externalFuncs.count(node.name) || funcSignatures.count(node.name)) {
+        if (externalFuncs.count(node.name) || functionReturnTypes.count(node.name)) {
             FuncCallNode syntheticCall(node.name, {});
             visit(syntheticCall);
             return;
