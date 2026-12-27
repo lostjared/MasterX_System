@@ -157,6 +157,14 @@ void DimensionContainer::draw(mxApp &app) {
   SDL_SetRenderDrawBlendMode(app.ren, SDL_BLENDMODE_BLEND);
 
   if (wallpaper != nullptr) {
+    const auto drawWallpaper = [&] {
+      if (app.wallpaperShadersEnabled && wallpaperShader) {
+        const auto elapsed = wallpaperShaderTime(SDL_GetTicks(), app.wallpaperShaderSpeed);
+        app.ren->applyEffect(wallpaper, wallpaperShader, static_cast<float>(elapsed));
+      } else {
+        SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
+      }
+    };
     SDL_SetTextureBlendMode(wallpaper, SDL_BLENDMODE_NONE);
     if (matrix_on == true && matrix_tex != nullptr) {
       SDL_SetRenderTarget(app.ren, matrix_tex);
@@ -166,22 +174,12 @@ void DimensionContainer::draw(mxApp &app) {
                                   textureWidth, textureHeight);
       SDL_SetRenderTarget(app.ren, app.tex);
       if (matrixOverWallpaper) {
-        if (app.wallpaperShadersEnabled && wallpaperShader) {
-          const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) *
-                               0.001f * app.wallpaperShaderSpeed;
-          app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
-        } else {
-          SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
-        }
+        drawWallpaper();
         SDL_SetTextureBlendMode(matrix_tex, SDL_BLENDMODE_ADD);
       }
       SDL_RenderCopy(app.ren, matrix_tex, nullptr, nullptr);
-    } else if (app.wallpaperShadersEnabled && wallpaperShader) {
-      const auto elapsed = static_cast<float>(SDL_GetTicks() - wallpaperShaderStarted) *
-                           0.001f * app.wallpaperShaderSpeed;
-      app.ren->applyEffect(wallpaper, wallpaperShader, elapsed);
     } else {
-      SDL_RenderCopy(app.ren, wallpaper, nullptr, nullptr);
+      drawWallpaper();
     }
   }
   if (dim != nullptr) {
@@ -199,7 +197,17 @@ void DimensionContainer::setWallpaperShader(unsigned int program, std::string sh
   GLContext::deleteEffectShader(wallpaperShader);
   wallpaperShader = program;
   wallpaperShaderName = std::move(shaderName);
-  wallpaperShaderStarted = SDL_GetTicks();
+  wallpaperShaderClockTick = SDL_GetTicks();
+  wallpaperShaderElapsed = 0.0;
+}
+
+double DimensionContainer::wallpaperShaderTime(Uint64 now, float speed) const {
+  return wallpaperShaderElapsed + (now - wallpaperShaderClockTick) * 0.001 * speed;
+}
+
+void DimensionContainer::updateWallpaperShaderClock(Uint64 now, float speed) {
+  wallpaperShaderElapsed = wallpaperShaderTime(now, speed);
+  wallpaperShaderClockTick = now;
 }
 
 void DimensionContainer::replaceWallpaper(SDL_Texture *texture, bool fromPool) {
@@ -380,12 +388,17 @@ Dimension::Dimension(mxApp &app)
                      app.randomWallpapersEnabled);
 
   auto shaderSpeedMenu = create_menu_item("Set Shader Speed", nullptr);
-  for (const int percent : {100, 200, 300, 400}) {
+  for (const int percent : mxApp::wallpaperShaderSpeedOptions) {
     const auto label = "Speed " + std::to_string(percent) + "%";
     Menu::addItem(shaderSpeedMenu.children, -1, create_menu_item(label,
         [this, percent](mxApp &app, Window *, SDL_Event &) {
           try {
             app.config.saveDesktopSetting("wallpaper_shader_speed", std::to_string(percent));
+            const auto now = SDL_GetTicks();
+            for (const auto &workspace : dimensions) {
+              if (workspace)
+                static_cast<DimensionContainer &>(*workspace).updateWallpaperShaderClock(now, app.wallpaperShaderSpeed);
+            }
             app.wallpaperShaderSpeed = percent / 100.0f;
           } catch (const std::exception &error) {
             MX_MessageBox::OkMX_MessageBox(app, currentWorkspace(), "Set Shader Speed", error.what());

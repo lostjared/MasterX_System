@@ -80,6 +80,8 @@ public:
   void swapWallpaper() noexcept;
   /** @brief Sets wallpaper shader. */
   void setWallpaperShader(unsigned int program, std::string shaderName = {});
+  /** @brief Preserves shader time before a speed change. */
+  void updateWallpaperShaderClock(Uint64 now, float speed);
   /** @brief Returns wallpaper shader name. */
   const std::string &getWallpaperShaderName() const { return wallpaperShaderName; }
   /** @brief Destroys window. */
@@ -119,7 +121,9 @@ private:
   bool alternateWallpaperFromPool = false;
   unsigned int wallpaperShader = 0;
   std::string wallpaperShaderName;
-  Uint64 wallpaperShaderStarted = 0;
+  double wallpaperShaderTime(Uint64 now, float speed) const;
+  Uint64 wallpaperShaderClockTick = 0;
+  double wallpaperShaderElapsed = 0.0;
   int mx = 0, my = 0;
 };
 

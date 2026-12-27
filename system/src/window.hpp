@@ -103,6 +103,7 @@ struct mxApp {
   bool matrix_mode = false;
   bool wallpaperShadersEnabled = true;
   bool randomWallpapersEnabled = true;
+  static constexpr int wallpaperShaderSpeedOptions[] = {10, 50, 100, 200, 300, 400};
   float wallpaperShaderSpeed = 1.0f;
 
 private:

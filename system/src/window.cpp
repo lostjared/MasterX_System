@@ -131,8 +131,14 @@ bool mxApp::init(const std::string &name, int w, int h,
   fontScalePercent = std::stoi(config.valueOr("desktop", "font_scale", "100"));
   wallpaperShadersEnabled = config.valueOr("desktop", "wallpaper_shaders", "on") == "on";
   randomWallpapersEnabled = config.valueOr("desktop", "random_wallpapers", "on") == "on";
-  const auto shaderSpeed = std::stoi(config.valueOr("desktop", "wallpaper_shader_speed", "100"));
-  wallpaperShaderSpeed = shaderSpeed == 200 ? 2.0f : shaderSpeed == 300 ? 3.0f : shaderSpeed == 400 ? 4.0f : 1.0f;
+  const auto shaderSpeed = config.valueOr("desktop", "wallpaper_shader_speed", "100");
+  wallpaperShaderSpeed = 1.0f;
+  for (const int percent : wallpaperShaderSpeedOptions) {
+    if (shaderSpeed == std::to_string(percent)) {
+      wallpaperShaderSpeed = percent / 100.0f;
+      break;
+    }
+  }
   if (use_config_resolution) {
     const auto resolution = config.valueOr("desktop", "resolution");
     if (!resolution.empty()) {

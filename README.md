@@ -411,6 +411,9 @@ wallpaper when available and fall back to the Dashboard image. **Enable Random
 Wallpapers** brings back the random images. Explicit wallpaper paths stay in effect.
 The Dashboard saves both toggles in `[desktop]` as `wallpaper_shaders=on/off`
 and `random_wallpapers=on/off`. Older configurations default both to `on`.
+**Set Shader Speed** offers 10%, 50%, 100%, 200%, 300%, and 400% for workspace
+wallpaper animations. The Dashboard saves the selection as `wallpaper_shader_speed`
+in `[desktop]`. The default is 100%.
 
 The bundled shaders are in `system/system_shaders` in the source tree.
 
