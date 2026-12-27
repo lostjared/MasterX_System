@@ -4,7 +4,6 @@
 #include <GLES3/gl3.h>
 #include <SDL.h>
 #include <SDL_image.h>
-#include <SDL_mixer.h>
 #include <SDL_ttf.h>
 
 #ifdef __EMSCRIPTEN__
@@ -16,11 +15,17 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <memory>
 #include <unordered_map>
 #include <utility>
+
+namespace mxvk_gl {
+int open_audio();
+void close_audio();
+}
 
 namespace {
 using namespace mxvk_gl;
@@ -61,6 +66,40 @@ out vec4 color;
 void main() { color = texture(sprite_tex, out_uv); }
 )";
 
+constexpr char billboard_vertex[] = R"(#version 300 es
+layout(location=0) in vec2 position;
+layout(location=1) in vec2 uv;
+layout(std140) uniform CameraUBO { mat4 view, proj; } camera;
+layout(std140) uniform Sprite3DPushConstants {
+    vec4 position_size_x, color, size_y_rotation_alpha;
+} pc;
+out highp vec2 out_uv;
+out highp vec4 out_color;
+void main() {
+    vec2 size = vec2(pc.position_size_x.w, pc.size_y_rotation_alpha.x);
+    float c = cos(pc.size_y_rotation_alpha.y), s = sin(pc.size_y_rotation_alpha.y);
+    vec4 center = camera.view * vec4(pc.position_size_x.xyz, 1.0);
+    gl_Position = camera.proj * (center + vec4(mat2(c, s, -s, c) * (position * size), 0, 0));
+    out_uv = uv;
+    out_color = pc.color;
+}
+)";
+
+constexpr char billboard_fragment[] = R"(#version 300 es
+precision highp float;
+in vec2 out_uv;
+in vec4 out_color;
+uniform sampler2D sprite_tex;
+layout(std140) uniform Sprite3DPushConstants {
+    vec4 position_size_x, color, size_y_rotation_alpha;
+} pc;
+out vec4 frag_color;
+void main() {
+    frag_color = texture(sprite_tex, out_uv) * out_color;
+    if (frag_color.a < pc.size_y_rotation_alpha.z) discard;
+}
+)";
+
 using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
 using Font = std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)>;
 
@@ -83,10 +122,17 @@ struct Sprite {
     bool effects = true;
 };
 
+struct Billboard {
+    Texture texture;
+    std::unique_ptr<Program> shader;
+    bool depth_test = true, depth_write = false;
+};
+
 struct Model {
     std::unique_ptr<Program> shader;
     GLuint vao = 0, buffer = 0;
-    GLsizei count = 0;
+    std::vector<MeshRange> ranges;
+    std::vector<std::shared_ptr<Texture>> textures;
     bool blend = false;
     Vec3 center{};
     float scale = 1;
@@ -94,15 +140,6 @@ struct Model {
     ~Model() {
         if (vao) glDeleteVertexArrays(1, &vao);
         if (buffer) glDeleteBuffers(1, &buffer);
-    }
-};
-
-struct Sound {
-    Mix_Music *music = nullptr;
-    Mix_Chunk *sample = nullptr;
-    ~Sound() {
-        if (music) Mix_FreeMusic(music);
-        if (sample) Mix_FreeChunk(sample);
     }
 };
 
@@ -127,11 +164,12 @@ struct Window {
     Mat4 view = translate({0, 0, -5});
     float fov = 45, near_clip = 0.1f, far_clip = 100;
     GLuint quad = 0, quad_buffer = 0, uniforms = 0, fbo = 0, depth = 0;
+    GLuint billboard_quad = 0, billboard_buffer = 0, billboard_uniforms = 0;
     Texture scene, white;
     std::unique_ptr<Program> copy, sprite_shader, post;
     std::unordered_map<int, std::unique_ptr<Sprite>> sprites;
+    std::unordered_map<int, std::unique_ptr<Billboard>> billboards;
     std::unordered_map<int, std::unique_ptr<Model>> models;
-    std::unordered_map<int, std::unique_ptr<Sound>> sounds;
     Font font{nullptr, TTF_CloseFont}, preview_font{nullptr, TTF_CloseFont};
     std::unordered_map<std::string, std::unique_ptr<Texture>> text_cache;
     std::vector<unsigned char> pixels;
@@ -140,13 +178,9 @@ struct Window {
     Uint64 opened = 0, last_frame = 0;
     ~Window() {
         if (gamepad) SDL_GameControllerClose(gamepad);
-        if (audio) {
-            Mix_HaltMusic();
-            Mix_HaltChannel(-1);
-            sounds.clear();
-            Mix_CloseAudio();
-        }
+        if (audio) close_audio();
         sprites.clear();
+        billboards.clear();
         models.clear();
         text_cache.clear();
         copy.reset();
@@ -160,6 +194,9 @@ struct Window {
         if (quad) glDeleteVertexArrays(1, &quad);
         if (quad_buffer) glDeleteBuffers(1, &quad_buffer);
         if (uniforms) glDeleteBuffers(1, &uniforms);
+        if (billboard_quad) glDeleteVertexArrays(1, &billboard_quad);
+        if (billboard_buffer) glDeleteBuffers(1, &billboard_buffer);
+        if (billboard_uniforms) glDeleteBuffers(1, &billboard_uniforms);
         console.font.reset();
         font.reset();
         preview_font.reset();
@@ -167,7 +204,7 @@ struct Window {
         if (image) IMG_Quit();
         if (context) SDL_GL_DeleteContext(context);
         if (window) SDL_DestroyWindow(window);
-        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);
     }
 };
 
@@ -207,7 +244,8 @@ std::string shader_source(const char *path) {
 }
 
 std::unique_ptr<Program> program(const char *vert, const char *frag,
-                                 const char *default_vert, const char *default_frag) {
+                                 const char *default_vert, const char *default_frag,
+                                 bool billboard = false) {
     const auto vertex_source = named(vert) ? shader_source(vert) : std::string(default_vert);
     const auto fragment_source = named(frag) ? shader_source(frag) : std::string(default_frag);
     if (vertex_source.empty() || fragment_source.empty())
@@ -235,18 +273,21 @@ std::unique_ptr<Program> program(const char *vert, const char *frag,
         error(named(frag) ? frag : "link shader", message);
         return {};
     }
-    // GLES 3.0 has no layout(binding) on uniform blocks. Each draw binds
-    // either the sprite/post constants or the model matrices at point zero.
+    // GLES 3.0 has no layout(binding) on uniform blocks. The billboard camera
+    // shares binding zero with models and 2D draws, and its push constants use one.
+    const GLuint billboard_constants = billboard
+        ? glGetUniformBlockIndex(result->id, "Sprite3DPushConstants") : GL_INVALID_INDEX;
     GLint blocks = 0;
     glGetProgramiv(result->id, GL_ACTIVE_UNIFORM_BLOCKS, &blocks);
     for (GLint block = 0; block < blocks; ++block) {
         GLint size = 0;
         glGetActiveUniformBlockiv(result->id, block, GL_UNIFORM_BLOCK_DATA_SIZE, &size);
-        if (size > 208) {
+        const bool push_constants = static_cast<GLuint>(block) == billboard_constants;
+        if (size > (push_constants ? 48 : 208)) {
             error("unsupported uniform block", named(frag) ? frag : vert);
             return {};
         }
-        glUniformBlockBinding(result->id, block, 0);
+        glUniformBlockBinding(result->id, block, push_constants ? 1 : 0);
     }
     // Space Rox uses a lone color at push-constant offset 32. SPIRV-Cross
     // emits that layout as a flat vec4 array on GLES 3.
@@ -291,6 +332,44 @@ bool upload(Texture &texture, SDL_Surface *source) {
     const bool ok = allocate(texture, rgba->w, rgba->h, rgba->pixels);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     return ok;
+}
+
+bool load_model_textures(Model &model, const char *manifest, const char *base) {
+    std::ifstream file(manifest);
+    if (!file)
+        return error(manifest, "could not open model texture manifest");
+    std::unordered_map<std::string, std::shared_ptr<Texture>> loaded;
+    std::string line;
+    while (std::getline(file, line)) {
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos || line[first] == '#')
+            continue;
+        const auto last = line.find_last_not_of(" \t\r");
+        auto path = std::filesystem::path(line.substr(first, last - first + 1));
+        if (named(base))
+            path = std::filesystem::path(base) / path;
+        const auto filename = path.string();
+        auto [entry, added] = loaded.try_emplace(filename);
+        if (added) {
+            Surface image(IMG_Load(filename.c_str()), SDL_FreeSurface);
+            if (!image)
+                return error(filename.c_str(), IMG_GetError());
+            entry->second = std::make_shared<Texture>();
+            if (!upload(*entry->second, image.get()))
+                return false;
+        }
+        model.textures.push_back(entry->second);
+    }
+    return file.eof();
+}
+
+Mat4 projection(const Window &w) {
+    const float f = 1.f / std::tan(w.fov * pi / 360.f);
+    const float d = w.near_clip - w.far_clip;
+    return {
+        f * w.height / w.width, 0, 0, 0, 0, f, 0, 0,
+        0, 0, (w.far_clip + w.near_clip) / d, -1, 0, 0, 2 * w.far_clip * w.near_clip / d, 0
+    };
 }
 
 bool resize(Window &w, int width, int height) {
@@ -497,7 +576,7 @@ int open_window(const char *title, int width, int height, bool headless, bool fu
     w->image = true;
     if (!(IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG))
         return error("initialize PNG loader", IMG_GetError());
-    w->audio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0 && Mix_OpenAudio(44100, AUDIO_S16SYS, 2, 1024) == 0;
+    w->audio = open_audio() != 0;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
@@ -968,16 +1047,16 @@ int mxvk_model_load_ex(const char *path, const char *vert, const char *frag,
                        const char *texture_manifest, const char *texture_base, int alpha, int normalize) {
     if (!window || !named(path) || !named(vert) || !named(frag))
         return 0;
-    if (named(texture_manifest) || named(texture_base))
-        return error(path, "model texture manifests are unavailable");
-    std::vector<Vertex> vertices;
-    if (!load_obj(path, vertices) || vertices.size() > static_cast<size_t>(std::numeric_limits<GLsizei>::max()))
-        return error(path, "could not load OBJ geometry");
     auto model = std::make_unique<Model>();
+    std::vector<Vertex> vertices;
+    if (!load_obj(path, vertices, model->ranges) ||
+        vertices.size() > static_cast<size_t>(std::numeric_limits<GLsizei>::max()))
+        return error(path, "could not load OBJ geometry");
+    if (named(texture_manifest) && !load_model_textures(*model, texture_manifest, texture_base))
+        return 0;
     model->shader = program(vert, frag, "", "");
     if (!model->shader)
         return 0;
-    model->count = static_cast<GLsizei>(vertices.size());
     model->blend = alpha != 0;
     if (normalize) {
         Vec3 low = vertices.front().position, high = low;
@@ -1036,26 +1115,28 @@ int mxvk_model_draw(int model, float x, float y, float z, float rx, float ry, fl
     transform = multiply(transform, rotate(ry, 1));
     transform = multiply(transform, rotate(rz, 2));
     transform = multiply(transform, multiply(scaling, translate(m->center)));
-    const float f = 1.f / std::tan(w.fov * pi / 360.f);
-    const float d = w.near_clip - w.far_clip;
-    const Mat4 projection{
-        f * w.height / w.width, 0, 0, 0, 0, f, 0, 0,
-        0, 0, (w.far_clip + w.near_clip) / d, -1, 0, 0, 2 * w.far_clip * w.near_clip / d, 0
-    };
     struct {
         Mat4 model, view, projection;
         Vec4 params;
-    } constants{transform, w.view, projection, m->params};
+    } constants{transform, w.view, projection(w), m->params};
     static_assert(sizeof(constants) == 208);
     glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
+    glDepthMask(m->blend ? GL_FALSE : GL_TRUE);
     blend(m->blend);
     glUseProgram(m->shader->id);
     glBindBuffer(GL_UNIFORM_BUFFER, w.uniforms);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(constants), &constants);
-    glBindTexture(GL_TEXTURE_2D, w.white.id);
     glBindVertexArray(m->vao);
-    glDrawArrays(GL_TRIANGLES, 0, m->count);
+    if (m->textures.empty()) {
+        glBindTexture(GL_TEXTURE_2D, w.white.id);
+        const auto &last = m->ranges.back();
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(last.first + last.count));
+    } else {
+        for (const auto &range : m->ranges) {
+            glBindTexture(GL_TEXTURE_2D, m->textures[std::min(range.texture, m->textures.size() - 1)]->id);
+            glDrawArrays(GL_TRIANGLES, static_cast<GLint>(range.first), static_cast<GLsizei>(range.count));
+        }
+    }
     return 1;
 }
 
@@ -1124,52 +1205,6 @@ int mxvk_console_text_equal(const char *left, const char *right) {
     return left && right && std::strcmp(left, right) == 0;
 }
 
-int mxvk_has_audio(void) { return window && window->audio; }
-
-int mxvk_audio_load(const char *path, int music) {
-    if (!mxvk_has_audio() || !named(path))
-        return -1;
-    auto sound = std::make_unique<Sound>();
-    if (music) sound->music = Mix_LoadMUS(path); else sound->sample = Mix_LoadWAV(path);
-    if (!sound->music && !sound->sample) {
-        error(path, Mix_GetError());
-        return -1;
-    }
-    const int id = next_handle++;
-    window->sounds.emplace(id, std::move(sound));
-    return id;
-}
-
-int mxvk_audio_play(int id, int music, int loops) {
-    const auto *sound = mxvk_has_audio() ? find(window->sounds, id) : nullptr;
-    if (!sound)
-        return 0;
-    if (music) {
-        if (!sound->music || Mix_PlayMusic(sound->music, loops) < 0)
-            return 0;
-        window->music = id;
-        return 1;
-    }
-    return sound->sample && Mix_PlayChannel(-1, sound->sample, loops) >= 0;
-}
-
-int mxvk_audio_playing(int id, int music) {
-    const auto *sound = mxvk_has_audio() ? find(window->sounds, id) : nullptr;
-    if (!sound)
-        return 0;
-    if (music)
-        return window->music == id && Mix_PlayingMusic();
-    for (int i = 0, channels = Mix_AllocateChannels(-1); i < channels; ++i)
-        if (Mix_Playing(i) && Mix_GetChunk(i) == sound->sample) return 1;
-    return 0;
-}
-
-int mxvk_audio_stop_music(void) {
-    if (!mxvk_has_audio()) return 0;
-    window->music = -1;
-    return Mix_HaltMusic() == 0;
-}
-
 // Optional native services have the same failure/availability values as ls-MXVK.
 int mxvk_has_cuda(void) { return 0; }
 int mxvk_has_capture(void) { return 0; }
@@ -1182,10 +1217,83 @@ int mxvk_sprite_load_layers(int, const char *, const char *, const char *) { ret
 int mxvk_video_sprite_create(const char *) { return 0; }
 int mxvk_video_shader_step(int, int) { return 0; }
 int mxvk_video_shader_frame(int, float, float, float, unsigned int) { return 0; }
-int mxvk_sprite3d_load(const char *, const char *, const char *) { return 0; }
-int mxvk_sprite3d_draw(int, float, float, float, float, float, float, int, int, int, int) { return 0; }
-int mxvk_sprite3d_depth(int, int, int) { return 0; }
-int mxvk_sprite3d_destroy(int) { return 0; }
+int mxvk_sprite3d_load(const char *path, const char *vert, const char *frag) {
+    if (!window || !named(path))
+        return 0;
+    auto &w = *window;
+    Surface image(IMG_Load(path), SDL_FreeSurface);
+    if (!image)
+        return error(path, IMG_GetError());
+    auto sprite = std::make_unique<Billboard>();
+    sprite->shader = program(vert, frag, billboard_vertex, billboard_fragment, true);
+    if (!sprite->shader || !upload(sprite->texture, image.get()))
+        return 0;
+    if (!w.billboard_quad) {
+        const float vertices[]{
+            -.5f, -.5f, 0, 1, .5f, -.5f, 1, 1,
+            -.5f,  .5f, 0, 0, .5f,  .5f, 1, 0
+        };
+        glGenVertexArrays(1, &w.billboard_quad);
+        glBindVertexArray(w.billboard_quad);
+        glGenBuffers(1, &w.billboard_buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, w.billboard_buffer);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                              reinterpret_cast<void *>(2 * sizeof(float)));
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glGenBuffers(1, &w.billboard_uniforms);
+        glBindBuffer(GL_UNIFORM_BUFFER, w.billboard_uniforms);
+        glBufferData(GL_UNIFORM_BUFFER, 48, nullptr, GL_DYNAMIC_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 1, w.billboard_uniforms);
+    }
+    const int handle = next_handle++;
+    w.billboards.emplace(handle, std::move(sprite));
+    return handle;
+}
+
+int mxvk_sprite3d_draw(int handle, float x, float y, float z, float width, float height,
+                       float radians, int red, int green, int blue, int alpha) {
+    const auto *sprite = window ? find(window->billboards, handle) : nullptr;
+    if (!sprite || !(width > 0 && height > 0) || !std::isfinite(width) || !std::isfinite(height) ||
+        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        !std::isfinite(radians) || !begin(*window))
+        return 0;
+    auto &w = *window;
+    const std::array<Mat4, 2> camera{w.view, projection(w)};
+    const auto color = rgba8(red, green, blue, alpha);
+    const std::array<Vec4, 3> constants{{
+        {x, y, z, width}, {color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f},
+        {height, radians, 0.01f, 0}
+    }};
+    if (sprite->depth_test || sprite->depth_write) glEnable(GL_DEPTH_TEST);
+    else glDisable(GL_DEPTH_TEST);
+    glDepthFunc(sprite->depth_test ? GL_LESS : GL_ALWAYS);
+    glDepthMask(sprite->depth_write ? GL_TRUE : GL_FALSE);
+    blend(true);
+    glUseProgram(sprite->shader->id);
+    glBindBuffer(GL_UNIFORM_BUFFER, w.uniforms);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(camera), camera.data());
+    glBindBuffer(GL_UNIFORM_BUFFER, w.billboard_uniforms);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(constants), constants.data());
+    glBindTexture(GL_TEXTURE_2D, sprite->texture.id);
+    glBindVertexArray(w.billboard_quad);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDepthFunc(GL_LESS);
+    return 1;
+}
+
+int mxvk_sprite3d_depth(int handle, int test, int write) {
+    auto *sprite = window ? find(window->billboards, handle) : nullptr;
+    if (!sprite)
+        return 0;
+    sprite->depth_test = test != 0;
+    sprite->depth_write = write != 0;
+    return 1;
+}
+
+int mxvk_sprite3d_destroy(int handle) { return window && window->billboards.erase(handle); }
 int mxvk_record_start(const char *, float, const char *) { return 0; }
 int mxvk_record_start_options(const char *, float, const char *, const char *, int) { return 0; }
 int mxvk_record_present(void) { return -1; }

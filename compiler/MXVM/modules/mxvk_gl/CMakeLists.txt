@@ -11,7 +11,7 @@ if(NOT EMSCRIPTEN)
 endif()
 
 set(mxvm_dir "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-add_library(mxvk_gl STATIC mxvk_gl.cpp)
+add_library(mxvk_gl STATIC mxvk_gl.cpp web_audio.cpp)
 target_compile_features(mxvk_gl PRIVATE cxx_std_20)
 target_include_directories(mxvk_gl PUBLIC "${mxvm_dir}/modules/mxvk")
 set(mxvk_gl_ports
@@ -19,8 +19,6 @@ set(mxvk_gl_ports
     "-sUSE_SDL_IMAGE=2"
     "-sSDL2_IMAGE_FORMATS=['png']"
     "-sUSE_SDL_TTF=2"
-    "-sUSE_SDL_MIXER=2"
-    "-sSDL2_MIXER_FORMATS=['ogg']"
 )
 target_compile_options(mxvk_gl PRIVATE ${mxvk_gl_ports})
 target_link_options(mxvk_gl INTERFACE
@@ -39,7 +37,7 @@ add_library(mxvk_gl_mxvm_runtime STATIC
 )
 target_include_directories(mxvk_gl_mxvm_runtime PRIVATE "${mxvm_dir}/modules/std/include")
 
-option(MXVK_GL_BUILD_EXAMPLES "Build the MXVM Pascal Dark Side and Mutatris pages" ${mxvk_gl_examples_default})
+option(MXVK_GL_BUILD_EXAMPLES "Build MXVM Pascal example pages" ${mxvk_gl_examples_default})
 if(NOT MXVK_GL_BUILD_EXAMPLES)
     return()
 endif()
@@ -91,6 +89,7 @@ function(mxvk_gl_example target program_name asset_dir main_source)
     file(GLOB data CONFIGURE_DEPENDS
         "${asset_dir}/data/*.png" "${asset_dir}/data/*.ttf" "${asset_dir}/data/*.obj"
         "${asset_dir}/data/*.ogg" "${asset_dir}/data/*.wav"
+        "${asset_dir}/data/*.tex" "${asset_dir}/data/*.mtl"
     )
     foreach(asset IN LISTS data)
         get_filename_component(name "${asset}" NAME)
@@ -160,4 +159,23 @@ if(MXVK_GL_ASTEROIDS_ASSETS)
         --glsl-emit-push-constant-as-ubo --flip-vert-y)
     mxvk_gl_shader(asteroids "${MXVK_GL_ASTEROIDS_ASSETS}" data/space_rox.frag.spv
         --flatten-ubo --rename-interface-variable in 0 out_uv)
+endif()
+
+set(MXVK_GL_ASTEROIDS3D_ASSETS "" CACHE PATH "Staged Asteroids 3D directory containing data/")
+if(MXVK_GL_ASTEROIDS3D_ASSETS)
+    set(asteroids3d "${mxvm_dir}/examples/pascal/Asteroids3D")
+    mxvk_gl_example(asteroids3d Asteroids3D "${MXVK_GL_ASTEROIDS3D_ASSETS}" "${asteroids3d}/asteroids3d.pas"
+        "${asteroids3d}/AsteroidsFlight.pas" "${asteroids3d}/AsteroidsRound.pas" "${asteroids3d}/AsteroidsCamera.pas"
+        "${asteroids3d}/AsteroidsDisplay.pas")
+    foreach(notice IN ITEMS MXVK-LICENSE.txt LICENSE.noto-fonts-cjk.txt)
+        configure_file("${MXVK_GL_ASTEROIDS3D_ASSETS}/${notice}" "asteroids3d/${notice}" COPYONLY)
+    endforeach()
+    foreach(shader IN ITEMS model.vert model.frag sprite3d.vert sprite3d.frag crt.frag intro.frag rain.frag
+            stars.vert stars.frag flame.vert flame.frag explosion.vert explosion.frag)
+        mxvk_gl_shader(asteroids3d "${MXVK_GL_ASTEROIDS3D_ASSETS}" "data/${shader}.spv"
+            --glsl-emit-push-constant-as-ubo)
+    endforeach()
+    mxvk_gl_shader(asteroids3d "${MXVK_GL_ASTEROIDS3D_ASSETS}" data/sprite.vert.spv
+        --glsl-emit-push-constant-as-ubo --flip-vert-y)
+    mxvk_gl_shader(asteroids3d "${MXVK_GL_ASTEROIDS3D_ASSETS}" data/tint.frag.spv --flatten-ubo)
 endif()

@@ -3,6 +3,8 @@ module mxvk {
     extern mxvk_close
     extern mxvk_running
     extern mxvk_clear_color
+    extern mxvk_readback
+    extern mxvk_snapshot
     extern mxvk_present
     extern mxvk_width
     extern mxvk_height
@@ -15,6 +17,10 @@ module mxvk {
     extern mxvk_post_shader
     extern mxvk_post_time
     extern mxvk_camera
+    extern mxvk_sprite3d_load
+    extern mxvk_sprite3d_draw
+    extern mxvk_sprite3d_depth
+    extern mxvk_sprite3d_destroy
     extern mxvk_text
     extern mxvk_mouse_x
     extern mxvk_mouse_y

@@ -110,6 +110,8 @@
  X(mxvk_close) \
  X(mxvk_running) \
  X(mxvk_clear_color) \
+ X(mxvk_readback) \
+ X(mxvk_snapshot) \
  X(mxvk_present) \
  X(mxvk_width) \
  X(mxvk_height) \
@@ -122,6 +124,10 @@
  X(mxvk_post_shader) \
  X(mxvk_post_time) \
  X(mxvk_camera) \
+ X(mxvk_sprite3d_load) \
+ X(mxvk_sprite3d_draw) \
+ X(mxvk_sprite3d_depth) \
+ X(mxvk_sprite3d_destroy) \
  X(mxvk_text) \
  X(mxvk_mouse_x) \
  X(mxvk_mouse_y) \

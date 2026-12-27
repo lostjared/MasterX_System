@@ -45,12 +45,26 @@ add_test(NAME mxx_pascal_examples
         "-DMXX=$<TARGET_FILE:mxx>"
         "-DPASCAL_EXAMPLES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../src/frontend/pas"
         "-DMXVK_EXAMPLES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mxvk"
+        "-DEXTRA_PASCAL_EXAMPLES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../examples/pascal"
         "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/mxx_pascal_examples"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/mxx_pascal_examples.cmake"
 )
 set_tests_properties(mxx_pascal_examples PROPERTIES
     ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
 )
+
+if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME mxx_pascal_unit_storage
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/pascal_unit_storage"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/pascal_unit_storage.cmake")
+    set_tests_properties(mxx_pascal_unit_storage PROPERTIES
+        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
+    )
+endif()
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_test(NAME mxvm_generic_pointer_casts

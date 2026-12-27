@@ -3,7 +3,7 @@ if(NOT DEFINED MXX OR NOT EXISTS "${MXX}")
 endif()
 
 set(pascal_sources)
-foreach(example_dir IN ITEMS "${PASCAL_EXAMPLES_DIR}" "${MXVK_EXAMPLES_DIR}")
+foreach(example_dir IN ITEMS "${PASCAL_EXAMPLES_DIR}" "${MXVK_EXAMPLES_DIR}" "${EXTRA_PASCAL_EXAMPLES_DIR}")
     if(EXISTS "${example_dir}")
         file(GLOB_RECURSE example_sources LIST_DIRECTORIES FALSE
             "${example_dir}/*.pas")

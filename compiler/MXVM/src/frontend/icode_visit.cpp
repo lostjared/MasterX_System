@@ -45,7 +45,7 @@ namespace pascal {
                 objectDeps.push_back(mod);
         }
 
-        // Emit UNIT_INIT function label — allocs from interface vars go here
+        // Unit storage must be allocated before any of its routines execute.
         emitLabel("function PROC_UNIT_INIT");
 
         // Register interface declarations' signatures WITHOUT deferring code
@@ -77,12 +77,19 @@ namespace pascal {
             // (they have no return type to track)
         }
 
-        // Close UNIT_INIT function
+        for (auto &decl : node.implDecls) {
+            if (dynamic_cast<ConstDeclNode *>(decl.get()) ||
+                dynamic_cast<VarDeclNode *>(decl.get()) ||
+                dynamic_cast<TypeDeclNode *>(decl.get())) {
+                decl->accept(*this);
+            }
+        }
+
         emit("ret");
 
-        // Process implementation declarations (actual code)
+        // Emit the routines after UNIT_INIT so a call to it only initializes storage.
         for (auto &decl : node.implDecls) {
-            if (decl)
+            if (dynamic_cast<ProcDeclNode *>(decl.get()) || dynamic_cast<FuncDeclNode *>(decl.get()))
                 decl->accept(*this);
         }
     }

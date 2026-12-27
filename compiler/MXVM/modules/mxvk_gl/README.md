@@ -41,6 +41,10 @@ To also build Space Rox, stage its assets using the
 pass `-DMXVK_GL_ASTEROIDS_ASSETS=/path/to/asteroids-pascal` to the browser
 configure command. Open [Space Rox](http://127.0.0.1:8000/asteroids/asteroids.html).
 
+To build [Asteroids 3D](http://127.0.0.1:8000/asteroids3d/asteroids3d.html),
+stage its assets and configure with `MXVK_GL_ASTEROIDS3D_ASSETS` as described
+in the [Asteroids 3D instructions](../../examples/pascal/Asteroids3D/README.md).
+
 ## Link another app
 
 Add this directory to an Emscripten CMake project and link the `mxvk_gl`
@@ -77,11 +81,18 @@ only by location. Sprites and post-processing shaders receive eight floats
 for screen size, sprite rectangle, effects enable, and rotation, followed by
 a four-float parameter vector. Models receive model, view, and projection
 matrices followed by four parameters. The backend binds the image or scene
-texture on unit zero.
+texture on unit zero. Custom 3D billboard shaders receive the view and
+projection matrices in `CameraUBO` and the MXVK billboard push constants in
+`Sprite3DPushConstants`. Convert the billboard shaders with
+`--glsl-emit-push-constant-as-ubo`.
 
 The browser backend supports sprites, PNG, TrueType text, single-pass
-post-processing, untextured OBJ meshes, keyboard, mouse, SDL gamepads,
-OGG/WAV audio, and the in-app command console. Drawing follows call order.
+post-processing, 3D billboards, OBJ meshes, keyboard, mouse, SDL gamepads,
+OGG/WAV audio through Web Audio, and the in-app command console. Audio
+format support depends on the browser. Browsers that block autoplay start
+sound after a keyboard or pointer gesture. OBJ models can use a plain
+texture manifest with one PNG path per line. The OBJ's MTL material order
+selects the corresponding texture. Drawing follows call order.
 Native capture and recording, CUDA, texture layers and video history,
-3D billboards, model material manifests, and console evaluation are
-unsupported. Reload the page to recover from WebGL context loss.
+and console evaluation are unsupported. Reload the page to recover from
+WebGL context loss.

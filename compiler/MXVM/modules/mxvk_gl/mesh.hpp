@@ -4,10 +4,12 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace mxvk_gl {
@@ -70,6 +72,12 @@ struct Vertex {
     Vec3 normal;
 };
 
+struct MeshRange {
+    size_t first;
+    size_t count;
+    size_t texture;
+};
+
 inline bool obj_index(std::string_view token, size_t count, size_t &index) {
     int value = 0;
     const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
@@ -82,12 +90,23 @@ inline bool obj_index(std::string_view token, size_t count, size_t &index) {
     return true;
 }
 
-inline bool load_obj(const char *path, std::vector<Vertex> &vertices) {
+inline bool load_obj(const char *path, std::vector<Vertex> &vertices,
+                     std::vector<MeshRange> &ranges) {
     std::ifstream file(path);
     std::vector<Vec3> positions, normals;
     std::vector<Vec2> coordinates;
     std::vector<Vertex> face;
-    std::string line, kind, value;
+    std::string line, kind, value, material;
+    size_t first_vertex = 0;
+    std::vector<std::string> materials;
+    const auto finish_range = [&] {
+        if (vertices.size() > first_vertex) {
+            ranges.push_back({first_vertex, vertices.size() - first_vertex, 0});
+            materials.push_back(material);
+            first_vertex = vertices.size();
+        }
+    };
+    std::filesystem::path library;
     while (std::getline(file, line)) {
         std::istringstream input(line);
         input >> kind;
@@ -101,6 +120,15 @@ inline bool load_obj(const char *path, std::vector<Vertex> &vertices) {
             if (!(input >> uv[0] >> uv[1]))
                 return false;
             coordinates.push_back({uv[0], 1.0f - uv[1]});
+        } else if (kind == "mtllib") {
+            std::getline(input >> std::ws, value);
+            value.erase(value.find_last_not_of(" \t\r") + 1);
+            library = value;
+        } else if (kind == "g" || kind == "o") {
+            finish_range();
+        } else if (kind == "usemtl" && input >> value && value != material) {
+            finish_range();
+            material = value;
         } else if (kind == "f") {
             face.clear();
             while (input >> value && value.front() != '#') {
@@ -140,6 +168,25 @@ inline bool load_obj(const char *path, std::vector<Vertex> &vertices) {
             }
         }
         kind.clear();
+    }
+    finish_range();
+    if (!library.empty()) {
+        if (library.is_absolute()) library = library.filename();
+        std::ifstream mtl(std::filesystem::path(path).parent_path() / library);
+        std::unordered_map<std::string, size_t> indices;
+        size_t index = 0;
+        while (std::getline(mtl, line)) {
+            line.resize(std::min(line.find('#'), line.size()));
+            std::istringstream input(line);
+            if (input >> kind && kind == "newmtl") {
+                std::getline(input >> std::ws, value);
+                value.erase(value.find_last_not_of(" \t\r") + 1);
+                if (!value.empty()) indices.try_emplace(value, index++);
+            }
+        }
+        for (size_t i = 0; i < ranges.size(); ++i)
+            if (auto found = indices.find(materials[i]); found != indices.end())
+                ranges[i].texture = found->second;
     }
     return !vertices.empty() && file.eof();
 }

@@ -709,6 +709,12 @@ uses the MXVM `mxvk` module for its game loop and sprite rendering.
 | --- | --- |
 | `mxvk_delay(milliseconds)` | Waits for the given number of milliseconds. |
 | `mxvk_gamepad_axis(axis)` | Returns the signed SDL axis value for the open gamepad, or zero when unavailable. |
+| `mxvk_readback(enabled)` | Pass 1 to retain rendered frames for capture, or 0 to stop. |
+| `mxvk_snapshot(path)` | Saves the last presented frame to a PNG. Enable readback before presenting. Returns 0 on failure. |
+| `mxvk_sprite3d_load(path, vertex_shader, fragment_shader)` | Loads a PNG as a camera-facing 3D sprite and returns its handle. Empty shader paths select the default billboard shaders. |
+| `mxvk_sprite3d_draw(sprite, x, y, z, width, height, radians, red, green, blue, alpha)` | Draws the sprite centered at the given world coordinates using the current camera. Size is in world units and tint channels range from 0 to 255. |
+| `mxvk_sprite3d_depth(sprite, test, write)` | Sets depth testing and depth writes independently. Pass 0 to disable either setting. |
+| `mxvk_sprite3d_destroy(sprite)` | Releases a 3D sprite handle. |
 | `mxvk_text_height(text)` | Returns the text height in pixels using the current font. |
 
 ### Circuit Stack and MXVK texture layers
