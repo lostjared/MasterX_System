@@ -4,10 +4,18 @@
 <img width="1922" height="1118" alt="image" src="https://github.com/user-attachments/assets/b4f10bec-30a0-46f8-be5f-ea471f0ff24c" />
 <img width="3360" height="2100" alt="vlcsnap-2026-12-17-05h59m01s824" src="https://github.com/user-attachments/assets/73bdb16a-1d46-4b24-90a8-93e58020b976" />
 
+[MasterX System/MXVM documentation PDF](https://lostsidedead.biz/MasterX/masterx-system-guide.pdf)
 
 MasterX System is an experimental desktop and software development environment built in modern C++. It combines a graphical windowing system, terminal, embedded ls-C interpreter, custom virtual machine, and integrated development environment. Users can write, edit, and execute programs directly within MasterX, using its scripting API to create graphical applications, games, and interactive demonstrations.
 
 MXVM is intended to replace the original ETL (Easy Toy Language). It includes a virtual machine, script bytecode, and a Pascal compiler frontend and backend. I've left the original ETL source code in the repository for anyone interested in seeing my first attempt at writing a compiler for MasterX.
+
+## Combined documentation
+
+Run `doxygen Doxyfile` from the repository root with Doxygen and Graphviz
+installed. Open `build/doxygen-system/html/index.html` for the desktop guide,
+scripting API and MXVM reference on one page. The search box covers both
+the desktop and MXVM source code.
 
 ## Features
 
@@ -20,6 +28,28 @@ MXVM is intended to replace the original ETL (Easy Toy Language). It includes a 
 - OpenGL shader effects and animated transitions
 - Multiple independent desktop workspaces
 - Native Windows, Linux, and macOS builds
+
+## Pascal games on the desktop and in the browser
+
+Open a game from the Dashboard or **Launch > Games**. Each guide below
+covers controls and how to build the example separately from MasterX.
+
+| Game guide | What to explore | Desktop CMake option |
+| --- | --- | --- |
+| [Asteroids 3D](compiler/MXVM/examples/pascal/Asteroids3D/README.md) | Chase and cockpit cameras | `MASTERX_BUILD_ASTEROIDS3D` |
+| [Defender](compiler/MXVM/examples/pascal/Defender/README.md) | Wraparound scrolling and enemy waves | `MASTERX_BUILD_DEFENDER` |
+| [Breakout 3D](compiler/MXVM/examples/pascal/Breakout3D/README.md) | Brick collisions and scoring | `MASTERX_BUILD_BREAKOUT3D` |
+| [Tetris 3D](compiler/MXVM/examples/pascal/Tetris3D/README.md) | Board logic, menus and piece previews | `MASTERX_BUILD_TETRIS3D` |
+| [Pong](compiler/MXVM/examples/pascal/Pong/README.md) | Computer opponent and particle effects | `MASTERX_BUILD_PONG` |
+
+The five options default to `ON` in `system/CMakeLists.txt`. The desktop
+build needs `mxx`, `mxvmc` and `glslc` to generate the bytecode and shaders.
+To omit an example, pass its option to CMake, such as `-DMASTERX_BUILD_PONG=OFF`.
+The Windows release ZIP checks for all five games and their assets.
+
+For WebGL 2, follow the [mxvk_gl build guide](compiler/MXVM/modules/mxvk_gl/README.md).
+The browser build compiles the Pascal programs to C and then WebAssembly.
+It uses the staged game assets from the individual guides.
 
 ## Build on Linux
 
@@ -38,6 +68,11 @@ support and installs the SpaceRox (Pascal Asteroids), Mutatris, Darkside, and
 Circuit Stack Dashboard games with their data. Use `--with-mxvk` to require
 this support or `--without-mxvk` to skip it. The MXVK build requires Vulkan
 development files and `glslc`, and the games require a Vulkan-capable driver.
+
+The Linux helper sets the Asteroids 3D, Defender and Breakout 3D build
+options to match MXVK availability. It leaves Tetris 3D and Pong at their
+CMake defaults or cached values. If you use `--without-mxvk` and have
+`glslc` installed, those two games can still be selected for compilation.
 
 Build MXLex and MXParser into the same Linux SDK prefix. Run these commands
 from the MasterX_System repository root with both repositories checked out
@@ -86,7 +121,7 @@ Use `using graphics;` or `using mxvk;` to import installed modules. Linux
 module libraries use `libname.so` or `libls-name.so`, with a matching
 `name.ls-h` in `modules` beside the build executable or under the installed
 MasterX data directory. The Dashboard launches native Linux executables
-and ls-C `.c` scripts. For an installed build, resolve relative launcher
+and, with ls-C enabled, both `.c` scripts and MXVM `.mx` bytecode. For an installed build, resolve relative launcher
 paths under `share/applications/MasterX` in the install prefix. The shipped
 Notepad, File Browser, and Columns launchers work from the Dashboard with ls-C enabled.
 
@@ -297,10 +332,25 @@ installation prefix on Linux. Absolute paths also work.
 data directory. A relative `icon` names a PNG inside that directory. MasterX uses
 its default icon when the PNG is missing.
 
-Script launchers can set `dimension=new` (the default) to create a fresh
-dimension each time, or `dimension=restore` to switch back to that launcher's
-existing dimension when it is already running. This setting works for ls-C
-scripts and MXVM bytecode entries in `assets/mx.cfg`.
+For MXVM bytecode, set `path` to the folder containing the `.mx` file.
+MasterX checks the full `program` path, then runs `mxvmc --run` with the file
+name in that working directory. Keep the game's `data` folder there too.
+For example, the shipped Defender entry uses these settings.
+
+```ini
+[Defender]
+program=examples/pascal/Defender/Defender.mx
+path=examples/pascal/Defender
+icon=../../../assets/images/defender.png
+category=games
+```
+
+Embedded ls-C scripts and MXVM bytecode start a new run by default
+(`dimension=new`). Set `dimension=restore` to reuse a running instance
+of the same program. MasterX switches to its dimension if available and
+avoids starting a duplicate even before the first dimension appears.
+This setting does not apply to external `runner=ls-c` processes.
+Other values for `dimension` cause MasterX to skip the launcher.
 
 Icons appear in config order, from the top down, then in the next column.
 Click an icon to launch it. Scroll over the desktop
@@ -326,8 +376,9 @@ shortcut. For scripted launchers, set
 section in `assets/mx.cfg` to choose its submenu. Entries without a category
 appear under Programs.
 The section name is the menu label, and items appear in file order before
-Shutdown. Restart MasterX to load changes. Scroll over the menu if it has
-more entries than can fit.
+Shutdown. Restart MasterX to load changes. If a menu overflows, use the mouse wheel
+over that menu or click its top or bottom arrow to move one row at a time.
+A gray arrow indicates that you have reached that end of the list.
 
 For a script started in mXTerm, press Ctrl+C in the terminal or in a
 dimension created by the running script. MasterX interrupts the script
@@ -558,7 +609,7 @@ to the active script. Leave the directory blank to use the script's directory.
 Use quotes around arguments containing spaces. Settings last for the current
 IDE session. Installed `examples/` and `assets/` paths fall back to the
 installation data directory when absent in the working directory.
-The [MasterX API reference](MasterX_API.md) covers the functions,
+The [MasterX API reference](https://github.com/lostjared/MasterX_System/blob/main/MasterX_API.md) covers the functions,
 their arguments, and the installed examples.
 
 ## Build with Flatpak
