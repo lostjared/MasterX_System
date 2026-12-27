@@ -74,6 +74,13 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
                  masterpiece / "MasterPiece.mx")
     copy_tree(root / "compiler/MXVM/src/frontend/pas/MasterPiece/img",
               masterpiece / "img")
+    asteroids3d = resources / "examples/pascal/Asteroids3D"
+    asteroids3d.mkdir(parents=True, exist_ok=True)
+    asteroids3d_build = build / "masterx/asteroids3d-pascal"
+    for name in ("Asteroids3D.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
+                 "LICENSE.noto-fonts-cjk.txt"):
+        shutil.copy2(asteroids3d_build / name, asteroids3d / name)
+    copy_tree(asteroids3d_build / "data", asteroids3d / "data")
     modules = resources / "modules"
     modules.mkdir()
     originals = {}

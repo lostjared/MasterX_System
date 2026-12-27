@@ -62,6 +62,13 @@ When copying the executable to another Windows computer, keep the built
 On Linux or macOS, compile a native executable with
 `mxvmc Asteroids3D.mxvm --action compile --target generic`.
 
+### MasterX desktop
+
+The MasterX desktop build uses `mxx`, `mxvmc`, and `glslc` to build and
+install `examples/pascal/Asteroids3D/Asteroids3D.mx` and its `data/`
+directory. Open **Asteroids 3D** in the desktop's Games category to run it
+through MXVM. The game needs the ls-MXVK runtime, as does Space Rox.
+
 ## WebGL
 
 Build the assets using the Vulkan instructions above. In a shell with the

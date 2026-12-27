@@ -212,6 +212,12 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected MSVC MXVM module is missing: {relative}")
 
+    asteroids3d = Path("examples/pascal/Asteroids3D")
+    for relative in (asteroids3d / "Asteroids3D.mx", asteroids3d / "data/starship.obj",
+                     asteroids3d / "data/intro.frag.spv", Path("assets/images/asteroids3d.png")):
+        if relative not in installed:
+            raise ValueError(f"Expected Asteroids 3D desktop file is missing: {relative}")
+
     windows = Path(os.environ["SystemRoot"])
     env = os.environ | {"PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
                         "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}

@@ -290,6 +290,44 @@ if(TARGET MasterXMasterPieceBytecode)
   add_dependencies(MasterX MasterXMasterPieceBytecode)
 endif()
 
+option(MASTERX_BUILD_ASTEROIDS3D "Build and install the Asteroids 3D desktop game" ON)
+if(MASTERX_BUILD_ASTEROIDS3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")
+  if(GLSLC)
+    set(asteroids3d_source "${MASTERX_MXVM_SOURCE_DIR}/examples/pascal/Asteroids3D")
+    set(asteroids3d_build "${CMAKE_CURRENT_BINARY_DIR}/asteroids3d-pascal")
+    add_subdirectory("${asteroids3d_source}" "${asteroids3d_build}" EXCLUDE_FROM_ALL)
+    set(asteroids3d_sources AsteroidsFlight.pas AsteroidsRound.pas AsteroidsCamera.pas
+      AsteroidsDisplay.pas asteroids3d.pas)
+    set(asteroids3d_bytecode "${asteroids3d_build}/Asteroids3D.mx")
+    set(asteroids3d_dependencies ${asteroids3d_sources})
+    list(TRANSFORM asteroids3d_dependencies PREPEND "${asteroids3d_source}/")
+    add_custom_command(OUTPUT "${asteroids3d_bytecode}"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c ${asteroids3d_sources}
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Asteroids3D.mxvm
+        --action translate --target bytecode -o Asteroids3D.mx
+      DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+        ${asteroids3d_dependencies}
+      WORKING_DIRECTORY "${asteroids3d_build}"
+      VERBATIM)
+    add_custom_target(MasterXAsteroids3DBytecode DEPENDS "${asteroids3d_bytecode}")
+    add_dependencies(MasterXAsteroids3DBytecode asteroids3d_assets)
+    add_dependencies(MasterX MasterXAsteroids3DBytecode)
+
+    set(asteroids3d_install "examples/pascal/Asteroids3D")
+    if(NOT WIN32)
+      set(asteroids3d_install "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${asteroids3d_install}")
+    endif()
+    install(FILES "${asteroids3d_bytecode}" "${asteroids3d_build}/MXVK-LICENSE.txt"
+        "${asteroids3d_build}/Hack-LICENSE.txt" "${asteroids3d_build}/LICENSE.noto-fonts-cjk.txt"
+      DESTINATION "${asteroids3d_install}" COMPONENT Asteroids3D)
+    install(DIRECTORY "${asteroids3d_build}/data/"
+      DESTINATION "${asteroids3d_install}/data" COMPONENT Asteroids3D)
+  else()
+    message(STATUS "Asteroids 3D requires glslc. Install the Vulkan SDK or shader compiler to build it.")
+  endif()
+endif()
+
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"
