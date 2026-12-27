@@ -34,8 +34,8 @@ type
   Pilot = record
     Position, Forward: Vector3;
     Yaw, Pitch, Roll, Speed: real;
-    Lives, Score, Heat, Explosion: integer;
-    Overheated, Returning: boolean;
+    Lives, Score, Explosion: integer;
+    Returning: boolean;
   end;
 
 procedure SetVector(var V: Vector3; X, Y, Z: real);

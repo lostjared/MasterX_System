@@ -6,7 +6,7 @@ vector math and shared types, `AsteroidsRound.pas` owns the 60 Hz simulation,
 `AsteroidsCamera.pas` handles the chase and cockpit cameras and projects the
 cannon sight, and `AsteroidsDisplay.pas` draws the scene and HUD. `asteroids3d.pas` handles
 input, audio, and the console. The flight model includes automatic return
-to the asteroid field, split rocks, a cannon that overheats, five lives, and
+to the asteroid field, split rocks, a burst cannon, five lives, and
 a 270-second round.
 
 ## Vulkan
@@ -111,8 +111,10 @@ set `MXX_EXECUTABLE`, `MXVMC_EXECUTABLE`, and `MXVM_HOST_LIBRARY_DIR` at configu
 | Quit | Escape | Back |
 
 In mouse-look mode, move the pointer over the game to steer, use W and S
-for throttle, and left-click to fire. Release fire for three seconds to
-cool an overheated cannon. The console pauses flight. Use `status`, `intro`,
+for throttle, and left-click to fire. Hold fire for continuous five-shot bursts.
+Missed shots fade during their last half-second and expire after three seconds.
+
+The console pauses flight. Use `status`, `intro`,
 `play`, `restart`, `debug`, `controls` (invert pitch), `input` (mouse look),
 `camera`, `crt`, `about`, or `quit`. The red sight turns blue when an
 asteroid is in range along the firing line.

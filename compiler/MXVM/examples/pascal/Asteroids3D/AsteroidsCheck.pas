@@ -18,6 +18,28 @@ begin
   end;
 end;
 
+procedure CheckCannon;
+var I, Count: integer;
+    Shot: Projectile;
+begin
+  srand(244);
+  ResetRound();
+  Count := 0;
+  for I := 1 to 600 do
+  begin
+    StepRound(0.0, 0.0, 0.0, -1.0, true);
+    if ShotFired() then Count := Count + 1;
+  end;
+  { Five shots every 20 ticks, well beyond the 64 projectile slots. }
+  Require(Count = 150, 27);
+  for I := 1 to ShotLifetime do
+  begin
+    StepRound(0.0, 0.0, 0.0, -1.0, false);
+    Require(not ShotFired(), 28);
+  end;
+  for I := 0 to ShotCapacity - 1 do Require(not ReadShot(I, Shot), 29);
+end;
+
 procedure RenderFrame;
 begin
   Require(DrawFrame(Frame / 60.0), 4);
@@ -75,6 +97,7 @@ begin
   Require(fabs(TestView.Eye.X - TestShip.Position.X + TestShip.Forward.X * 6.0) < 0.001, 25);
   RenderFrame;
   Require(mxvk_snapshot('turn.png') <> 0, 26);
+  CheckCannon;
   mxvk_close();
   writeln('Asteroids 3D camera and rendering checks passed.');
 end.

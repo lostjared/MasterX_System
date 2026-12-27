@@ -7,6 +7,7 @@ uses AsteroidsFlight;
 const
   RockCapacity = 64;
   ShotCapacity = 64;
+  ShotLifetime = 180;
   ExplosionCapacity = 5;
   ExplosionTicks = 240;
   Intro = 0;
@@ -42,7 +43,7 @@ var
   Mode, TimeLeft, RocksLeft: integer;
   Fired, CrashEvent: boolean;
   Destroyed: integer;
-  Cooldown, Burst, Recovery: integer;
+  Cooldown, Burst: integer;
   SmoothYaw, SmoothPitch, SmoothRoll: real;
   Observer, PreviousShip, Wing, Roof: Vector3;
 
@@ -131,9 +132,7 @@ begin
   State.Speed := Ship.Speed;
   State.Lives := Ship.Lives;
   State.Score := Ship.Score;
-  State.Heat := Ship.Heat;
   State.Explosion := Ship.Explosion;
-  State.Overheated := Ship.Overheated;
   State.Returning := Ship.Returning;
 end;
 
@@ -202,11 +201,8 @@ begin
   ResetShip;
   Ship.Lives := 5;
   Ship.Score := 0;
-  Ship.Heat := 0;
-  Ship.Overheated := false;
   Cooldown := 0;
   Burst := 0;
-  Recovery := 0;
   TimeLeft := 270 * 60;
   for I := 0 to ShotCapacity - 1 do Shots[I].Life := 0;
   EffectSeed := 0;
@@ -283,7 +279,7 @@ begin
       SetVector(Shots[I].Position, Ship.Position.X, Ship.Position.Y, Ship.Position.Z);
       AddScaled(Shots[I].Position, Ship.Forward, 0.08);
       SetVector(Shots[I].Velocity, Ship.Forward.X * 52.0, Ship.Forward.Y * 52.0, Ship.Forward.Z * 52.0);
-      Shots[I].Life := 180;
+      Shots[I].Life := ShotLifetime;
       Fired := true;
       exit;
     end;
@@ -292,40 +288,17 @@ end;
 procedure UpdateCannon(Fire: boolean);
 begin
   if Cooldown > 0 then Cooldown := Cooldown - 1;
-  if Fire then
+  if Fire and (Cooldown = 0) then
   begin
-    Recovery := 0;
-    if not Ship.Overheated then
+    LaunchShot;
+    Cooldown := 3;
+    Burst := Burst + 1;
+    if Burst = 5 then
     begin
-      Ship.Heat := Ship.Heat + 1;
-      if Ship.Heat >= 180 then
-      begin
-        Ship.Overheated := true;
-        Burst := 0;
-      end
-      else if Cooldown = 0 then
-      begin
-        Cooldown := 3;
-        Burst := Burst + 1;
-        LaunchShot;
-        if Burst = 5 then
-        begin
-          Burst := 0;
-          Cooldown := 8;
-        end;
-      end;
+      Burst := 0;
+      Cooldown := 8;
     end;
-  end
-  else if Ship.Overheated then
-  begin
-    Recovery := Recovery + 1;
-    if Recovery >= 180 then
-    begin
-      Ship.Overheated := false;
-      Ship.Heat := 0;
-    end;
-  end
-  else if Ship.Heat > 0 then Ship.Heat := Ship.Heat - 1;
+  end;
 end;
 
 procedure Bounce(var Position, Velocity: Vector3);
@@ -518,10 +491,7 @@ begin
          ShipHit(Rocks[I].Position, Radius) then
       begin
         CrashEvent := true;
-        Ship.Heat := 0;
-        Ship.Overheated := false;
         Burst := 0;
-        Recovery := 0;
         Ship.Lives := Ship.Lives - 1;
         Ship.Explosion := 90;
         Explode(Ship.Position);

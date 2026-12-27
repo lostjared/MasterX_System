@@ -242,7 +242,7 @@ begin
 end;
 
 procedure DrawScene(Seconds: real);
-var I, ModelIndex: integer;
+var I, ModelIndex, ShotAlpha: integer;
     RX, RY, RZ, C, S, PitchSin, PitchCos, RollSin: real;
     Rock: Asteroid;
     Shot: Projectile;
@@ -284,9 +284,13 @@ begin
     end;
   for I := 0 to ShotCapacity - 1 do
     if ReadShot(I, Shot) then
+    begin
+      ShotAlpha := 166 + Shot.Life div 2;
+      if Shot.Life < 30 then ShotAlpha := ShotAlpha * Shot.Life div 30;
       Billboard(ProjectileSprite, Shot.Position.X, Shot.Position.Y, Shot.Position.Z,
-                (0.55 + 0.22 * (1.0 - Shot.Life / 180.0)) * (0.9 + 0.1 * sin(Seconds * 12.0)),
-                0.0, 255, 148, 31, 166 + Shot.Life div 2);
+                (0.55 + 0.22 * (1.0 - Shot.Life / ShotLifetime)) * (0.9 + 0.1 * sin(Seconds * 12.0)),
+                0.0, 255, 148, 31, ShotAlpha);
+    end;
   for I := 0 to ExplosionCapacity - 1 do
     if ReadExplosion(I, Effect) then
     begin
