@@ -309,20 +309,23 @@ begin
 end;
 
 function BulletHitsTile(x, y: integer): boolean;
-var column, row: integer;
+var
+  column, row: integer;
+  hit: boolean;
 begin
   { The original tested tile origins in the bullet's 16 by 16 collision box. }
   column := (x + TileSize - 1) div TileSize;
   row := (y + TileSize - 1) div TileSize;
-  BulletHitsTile := KongFiles.SolidAt(column, row);
+  hit := KongFiles.SolidAt(column, row);
   if x mod TileSize = 0 then
-    BulletHitsTile := BulletHitsTile or KongFiles.SolidAt(column + 1, row);
+    hit := hit or KongFiles.SolidAt(column + 1, row);
   if y mod TileSize = 0 then
   begin
-    BulletHitsTile := BulletHitsTile or KongFiles.SolidAt(column, row + 1);
+    hit := hit or KongFiles.SolidAt(column, row + 1);
     if x mod TileSize = 0 then
-      BulletHitsTile := BulletHitsTile or KongFiles.SolidAt(column + 1, row + 1);
+      hit := hit or KongFiles.SolidAt(column + 1, row + 1);
   end;
+  BulletHitsTile := hit;
 end;
 
 function AdvanceParticles: boolean;
