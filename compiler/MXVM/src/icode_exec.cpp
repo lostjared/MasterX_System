@@ -423,20 +423,24 @@ namespace mxvm {
         }
         Variable &dest = getVariable(instr.op1.op);
 
-        // Before freeing dest's old pointer, transfer ownership to any alias
+        // Keep an allocation alive when a MOV overwrites its owner.
         if (dest.type == VarType::VAR_POINTER && dest.var_value.ptr_value && dest.var_value.owns) {
             void *old_ptr = dest.var_value.ptr_value;
-            bool transferred = false;
+            Variable *new_owner = nullptr;
             for (auto &kv : vars) {
                 if (&kv.second != &dest &&
                     kv.second.type == VarType::VAR_POINTER &&
                     kv.second.var_value.ptr_value == old_ptr) {
-                    kv.second.var_value.owns = true;
-                    transferred = true;
-                    break;
+                    new_owner = &kv.second;
+                    // String copies return a borrowed alias in %rax. Prefer a
+                    // named variable since the next native call can replace %rax.
+                    if (kv.first != "%rax")
+                        break;
                 }
             }
-            if (!transferred) {
+            if (new_owner) {
+                new_owner->var_value.owns = true;
+            } else {
                 std::free(old_ptr);
             }
             dest.var_value.ptr_value = nullptr;

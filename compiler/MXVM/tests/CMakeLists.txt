@@ -64,6 +64,15 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
     set_tests_properties(mxx_pascal_unit_storage PROPERTIES
         ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
     )
+    add_test(NAME mxx_pascal_string_ownership
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXX=$<TARGET_FILE:mxx>"
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/pascal_string_ownership"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/pascal_string_ownership.cmake")
+    set_tests_properties(mxx_pascal_string_ownership PROPERTIES
+        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}")
 endif()
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
