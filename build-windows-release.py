@@ -232,6 +232,13 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected Breakout 3D desktop file is missing: {relative}")
 
+    tetris3d = Path("examples/pascal/Tetris3D")
+    for relative in (tetris3d / "Tetris3D.mx", tetris3d / "data/cube.obj",
+                     tetris3d / "data/start_screen.png", tetris3d / "data/model.vert.spv",
+                     Path("assets/images/tetris3d.png")):
+        if relative not in installed:
+            raise ValueError(f"Expected Tetris 3D desktop file is missing: {relative}")
+
     windows = Path(os.environ["SystemRoot"])
     env = os.environ | {"PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
                         "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}

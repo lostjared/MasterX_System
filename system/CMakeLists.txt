@@ -402,6 +402,43 @@ if(MASTERX_BUILD_BREAKOUT3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTA
   endif()
 endif()
 
+option(MASTERX_BUILD_TETRIS3D "Build and install the MXVK Tetris 3D game" ON)
+if(MASTERX_BUILD_TETRIS3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")
+  if(GLSLC)
+    set(tetris3d_source "${MASTERX_MXVM_SOURCE_DIR}/examples/pascal/Tetris3D")
+    set(tetris3d_build "${CMAKE_CURRENT_BINARY_DIR}/tetris3d-pascal")
+    add_subdirectory("${tetris3d_source}" "${tetris3d_build}" EXCLUDE_FROM_ALL)
+    set(tetris3d_sources TetrisBoard.pas TetrisView.pas tetris3d.pas)
+    set(tetris3d_dependencies ${tetris3d_sources})
+    list(TRANSFORM tetris3d_dependencies PREPEND "${tetris3d_source}/")
+    set(tetris3d_bytecode "${tetris3d_build}/Tetris3D.mx")
+    add_custom_command(OUTPUT "${tetris3d_bytecode}"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c ${tetris3d_sources}
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Tetris3D.mxvm
+        --action translate --target bytecode -o Tetris3D.mx
+      DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+        ${tetris3d_dependencies}
+      WORKING_DIRECTORY "${tetris3d_build}"
+      VERBATIM)
+    add_custom_target(MasterXTetris3DBytecode DEPENDS "${tetris3d_bytecode}")
+    add_dependencies(MasterXTetris3DBytecode tetris3d_assets)
+    add_dependencies(MasterX MasterXTetris3DBytecode)
+
+    set(tetris3d_install "examples/pascal/Tetris3D")
+    if(NOT WIN32)
+      set(tetris3d_install "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${tetris3d_install}")
+    endif()
+    install(FILES "${tetris3d_bytecode}" "${tetris3d_build}/MXVK-LICENSE.txt"
+        "${tetris3d_build}/Hack-LICENSE.txt" "${tetris3d_build}/LICENSE.noto-fonts-cjk.txt"
+      DESTINATION "${tetris3d_install}" COMPONENT Tetris3D)
+    install(DIRECTORY "${tetris3d_build}/data/"
+      DESTINATION "${tetris3d_install}/data" COMPONENT Tetris3D)
+  else()
+    message(STATUS "Tetris 3D requires glslc. Install the Vulkan SDK or shader compiler to build it.")
+  endif()
+endif()
+
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"
