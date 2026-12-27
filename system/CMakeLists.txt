@@ -439,6 +439,43 @@ if(MASTERX_BUILD_TETRIS3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABL
   endif()
 endif()
 
+option(MASTERX_BUILD_PONG "Build and install the MXVK Pong game" ON)
+if(MASTERX_BUILD_PONG AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")
+  if(GLSLC)
+    set(pong_source "${MASTERX_MXVM_SOURCE_DIR}/examples/pascal/Pong")
+    set(pong_build "${CMAKE_CURRENT_BINARY_DIR}/pong-pascal")
+    add_subdirectory("${pong_source}" "${pong_build}" EXCLUDE_FROM_ALL)
+    set(pong_sources PongBoard.pas PongView.pas pong.pas)
+    set(pong_dependencies ${pong_sources})
+    list(TRANSFORM pong_dependencies PREPEND "${pong_source}/")
+    set(pong_bytecode "${pong_build}/Pong.mx")
+    add_custom_command(OUTPUT "${pong_bytecode}"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c ${pong_sources}
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Pong.mxvm
+        --action translate --target bytecode -o Pong.mx
+      DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+        ${pong_dependencies}
+      WORKING_DIRECTORY "${pong_build}"
+      VERBATIM)
+    add_custom_target(MasterXPongBytecode DEPENDS "${pong_bytecode}")
+    add_dependencies(MasterXPongBytecode pong_assets)
+    add_dependencies(MasterX MasterXPongBytecode)
+
+    set(pong_install "examples/pascal/Pong")
+    if(NOT WIN32)
+      set(pong_install "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${pong_install}")
+    endif()
+    install(FILES "${pong_bytecode}" "${pong_build}/MXVK-LICENSE.txt"
+        "${pong_build}/Hack-LICENSE.txt" "${pong_build}/LICENSE.noto-fonts-cjk.txt"
+      DESTINATION "${pong_install}" COMPONENT Pong)
+    install(DIRECTORY "${pong_build}/data/"
+      DESTINATION "${pong_install}/data" COMPONENT Pong)
+  else()
+    message(STATUS "Pong requires glslc. Install the Vulkan SDK or shader compiler to build it.")
+  endif()
+endif()
+
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"

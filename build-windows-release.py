@@ -239,6 +239,13 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected Tetris 3D desktop file is missing: {relative}")
 
+    pong = Path("examples/pascal/Pong")
+    for relative in (pong / "Pong.mx", pong / "data/better_sphere.obj",
+                     pong / "data/model.vert.spv", pong / "data/ping.wav",
+                     Path("assets/images/pong.png")):
+        if relative not in installed:
+            raise ValueError(f"Expected Pong desktop file is missing: {relative}")
+
     windows = Path(os.environ["SystemRoot"])
     env = os.environ | {"PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
                         "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}

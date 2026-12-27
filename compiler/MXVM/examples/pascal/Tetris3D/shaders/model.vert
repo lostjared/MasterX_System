@@ -29,6 +29,9 @@ mat3 yaw(float a) {
 void main() {
     fragTexCoord = inTexCoord;
     if (ubo.fx.w < 0.0) {
+        // The WebGL OBJ loader already flips V. The Vulkan loader preserves it.
+        if (ubo.proj[1][1] < 0.0)
+            fragTexCoord.y = 1.0 - inTexCoord.y;
         fragTint = ubo.fx.xyz;
         gl_Position = vec4(inPosition.x, inPosition.y * sign(ubo.proj[1][1]), 0.9999, 1.0);
         return;
