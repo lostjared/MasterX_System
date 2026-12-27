@@ -4,8 +4,14 @@ interface
 
 function Limit(Value, Low, High: real): real;
 procedure CheckView(Pitch, Yaw, Zoom, Delta: real);
+function Ninth(A, B, C, D, E, F, G, H, I: real): real;
 
 implementation
+
+function Ninth(A, B, C, D, E, F, G, H, I: real): real;
+begin
+  result := I;
+end;
 
 function Limit(Value, Low, High: real): real;
 begin

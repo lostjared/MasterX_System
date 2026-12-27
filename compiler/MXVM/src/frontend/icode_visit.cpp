@@ -355,6 +355,21 @@ namespace pascal {
         }
     }
 
+    std::vector<std::string> CodeGenVisitor::saveCallerRegisters(const std::vector<std::string> &arguments) {
+        std::vector<std::string> saved;
+        auto saveLive = [&](const auto &names, const auto &inUse, size_t first) {
+            for (size_t i = first; i < names.size() && i < inUse.size(); ++i) {
+                if (inUse[i] && std::find(arguments.begin(), arguments.end(), names[i]) == arguments.end()) {
+                    emit1("push", names[i]);
+                    saved.push_back(names[i]);
+                }
+            }
+        };
+        saveLive(registers, regInUse, 1);
+        saveLive(floatRegisters, floatRegInUse, 0);
+        return saved;
+    }
+
     void CodeGenVisitor::registerParameters(const std::string &name,
             const std::vector<std::unique_ptr<ASTNode>> &parameters) {
         auto &types = parameterTypes[mangleVariableName(name)];
@@ -382,8 +397,7 @@ namespace pascal {
                 if (ptrIndex < ptrRegisters.size())
                     targets[i] = ptrRegisters[ptrIndex++];
             } else if (type == VarType::DOUBLE) {
-                if (floatIndex < floatRegisters.size())
-                    targets[i] = floatRegisters[floatIndex++];
+                targets[i] = floatParameterRegister(floatIndex++);
             } else if (intIndex < registers.size()) {
                 targets[i] = registers[intIndex++];
             }
@@ -408,6 +422,8 @@ namespace pascal {
                 else
                     spill = allocReg(intIndex);
                 emit2("mov", spill, values[j]);
+                if (isFloatReg(values[j]))
+                    freeFloatReg(values[j]);
                 values[j] = spill;
             }
         }
@@ -698,19 +714,7 @@ namespace pascal {
         std::vector<std::string> evaluated_args;
         const auto targetRegs = prepareCallArguments(node.name, true, node.arguments, evaluated_args);
 
-        // Save caller's in-use registers that could be clobbered by this call
-        std::vector<std::string> savedRegs;
-        for (size_t i = 1; i < regInUse.size() && i < registers.size(); ++i) {
-            if (!regInUse[i]) continue;
-            bool isEvalArg = false;
-            for (const auto &ea : evaluated_args) {
-                if (ea == registers[i]) { isEvalArg = true; break; }
-            }
-            if (isEvalArg) continue;
-            savedRegs.push_back(registers[i]);
-        }
-        for (const auto &sr : savedRegs)
-            emit1("push", sr);
+        const auto savedRegs = saveCallerRegisters(evaluated_args);
 
         // Now move into target registers
         {
@@ -811,19 +815,7 @@ namespace pascal {
         std::vector<std::string> evaluated_args;
         const auto targetRegs = prepareCallArguments(node.name, false, node.arguments, evaluated_args);
 
-        // Save caller's in-use registers that could be clobbered by this call
-        std::vector<std::string> savedRegs;
-        for (size_t i = 1; i < regInUse.size() && i < registers.size(); ++i) {
-            if (!regInUse[i]) continue;
-            bool isEvalArg = false;
-            for (const auto &ea : evaluated_args) {
-                if (ea == registers[i]) { isEvalArg = true; break; }
-            }
-            if (isEvalArg) continue;
-            savedRegs.push_back(registers[i]);
-        }
-        for (const auto &sr : savedRegs)
-            emit1("push", sr);
+        const auto savedRegs = saveCallerRegisters(evaluated_args);
 
         // Now move into target registers
         {
@@ -855,10 +847,7 @@ namespace pascal {
             }
         }
 
-        // Restore caller's saved registers
-        for (auto rit = savedRegs.rbegin(); rit != savedRegs.rend(); ++rit)
-            emit1("pop", *rit);
-
+        // Copy the result before restoring a live caller value in xmm0.
         auto it = functionReturnTypes.find(node.name);
         VarType returnType = (it != functionReturnTypes.end()) ? it->second : VarType::INT;
 
@@ -877,6 +866,10 @@ namespace pascal {
                 emit2("mov", resultLocation, objPrefix + "rax");
             }
         }
+        // Restore caller's saved registers
+        for (auto rit = savedRegs.rbegin(); rit != savedRegs.rend(); ++rit)
+            emit1("pop", *rit);
+
         pushValue(resultLocation);
 
         for (const auto &arg : evaluated_args)
