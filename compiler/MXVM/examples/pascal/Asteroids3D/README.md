@@ -23,12 +23,15 @@ mxx -c AsteroidsFlight.pas AsteroidsRound.pas AsteroidsCamera.pas AsteroidsDispl
 mxvmc Asteroids3D.mxvm
 ```
 
-The asset build defaults to the sibling `MXVK` checkout. If it lives
-elsewhere, configure with `-DMXVK_SOURCE_DIR=/path/to/MXVK`. Run from the
-staging directory so the game can find `data/`. Point `MXVM_MXVK_LIBRARY`
-at the ls-MXVK shared library if it is outside the loader's search paths.
-Audio playback requires a runtime built with mixer support. The impact and
-crash sounds come from MXVK's Defender sample.
+The example includes its game assets. CMake copies them from the source
+`data/` directory and compiles the shaders into the build's `data/`
+directory. You can stage the assets with just this example directory,
+CMake, and `glslc`.
+
+Run the interpreter from the build directory so it can find `data/`. For
+Vulkan, install the matching ls-MXVK runtime and point `MXVM_MXVK_LIBRARY`
+at its shared library if it is outside the loader's search paths. Audio
+playback requires a runtime built with mixer support.
 
 To check the camera, projection and rendering on a headless Vulkan device,
 run the following commands in the staging directory after compiling the units.
@@ -53,6 +56,8 @@ cmake --build build/asteroids3d-pascal --target Asteroids3D
 
 Open `Asteroids3D.exe` from the build directory. It has an embedded asteroid
 icon and starts without a console window. The in-game F3 console is available.
+When copying the executable to another Windows computer, keep the built
+`data/` directory beside it and provide the ls-MXVK runtime there.
 
 On Linux or macOS, compile a native executable with
 `mxvmc Asteroids3D.mxvm --action compile --target generic`.
@@ -107,10 +112,12 @@ asteroid is in range along the firing line.
 
 ## Rendering and assets
 
-The intro uses the MXVK distortion shader and a GPU implementation of the red
-rain. The small `rain.png` atlas contains the 55 half-width katakana glyphs
-from MXVK's Rain sample, rendered with Noto Sans CJK Bold at 22 px.
-The asset build stages the MXVK and Noto license notices.
+The models, textures, intro, music, and cannon sound come from MXVK's
+Asteroids 3D example. The impact and crash sounds come from its Defender
+example. The intro uses the MXVK distortion shader and a GPU implementation
+of the red rain. The `data/rain.png` atlas contains the 55 half-width
+katakana glyphs from MXVK's Rain sample, rendered with Noto Sans CJK Bold
+at 22 px. The asset build stages the MXVK, Hack, and Noto license notices.
 
 The star and exhaust shaders use generated triangle meshes to draw the
 22,000 stars and two 40-segment flame cones in one draw each. The star

@@ -3,13 +3,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(Asteroids3DAssets NONE)
 endif()
 
-set(MXVK_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../MXVK" CACHE PATH
-    "MXVK checkout containing examples/asteroids3d")
-set(original "${MXVK_SOURCE_DIR}/examples/asteroids3d")
-if(NOT EXISTS "${original}/data/starship.obj")
-    message(FATAL_ERROR "Set MXVK_SOURCE_DIR to the MXVK checkout containing examples/asteroids3d.")
-endif()
-
 set(game_units AsteroidsFlight AsteroidsRound AsteroidsCamera AsteroidsDisplay)
 set(game_sources "")
 foreach(unit IN LISTS game_units)
@@ -24,50 +17,39 @@ foreach(asset IN ITEMS
         starship.obj starship.mtl rock.tex rock2.tex
         ship_engine_side.png plane.png ship_cockpit_red.png ship_fin.png ship_engine.png
         rock.png rock2.png intro.png particle_star.png particle_projectile.png particle_explosion.png
-        font.ttf cannon.wav music.ogg sprite.vert.spv)
-    configure_file("${original}/data/${asset}" "data/${asset}" COPYONLY)
+        font.ttf cannon.wav music.ogg crash.wav asteroid.wav rain.png)
+    configure_file("data/${asset}" "data/${asset}" COPYONLY)
 endforeach()
 # The original uses the OBJ materials. Its legacy .tex lists different textures.
-file(STRINGS "${original}/data/starship.mtl" maps REGEX "^map_Kd ")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/data/starship.mtl" maps REGEX "^map_Kd ")
 set(manifest "")
 foreach(map IN LISTS maps)
     string(REGEX REPLACE "^map_Kd +" "" texture "${map}")
     string(APPEND manifest "${texture}\n")
 endforeach()
 file(CONFIGURE OUTPUT "data/starship.tex" CONTENT "@manifest@" @ONLY)
-configure_file("${MXVK_SOURCE_DIR}/examples/rain/data/LICENSE.noto-fonts-cjk.txt"
-    "LICENSE.noto-fonts-cjk.txt" COPYONLY)
-configure_file("rain.png" "data/rain.png" COPYONLY)
-foreach(sound IN ITEMS crash.wav asteroid.wav)
-    configure_file("${MXVK_SOURCE_DIR}/examples/defender/data/${sound}" "data/${sound}" COPYONLY)
+foreach(notice IN ITEMS MXVK-LICENSE.txt Hack-LICENSE.txt LICENSE.noto-fonts-cjk.txt)
+    configure_file("${notice}" "${notice}" COPYONLY)
 endforeach()
-configure_file("${MXVK_SOURCE_DIR}/LICENSE" "MXVK-LICENSE.txt" COPYONLY)
 
 find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
-function(asteroids3d_shader asset input)
-    set(output "${CMAKE_CURRENT_BINARY_DIR}/data/${asset}.spv")
+foreach(shader IN ITEMS
+        sprite.vert sprite3d.vert sprite3d.frag model.vert model.frag
+        crt.frag intro.frag rain.frag tint.frag
+        stars.vert stars.frag flame.vert flame.frag explosion.vert explosion.frag)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/${shader}")
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/data/${shader}.spv")
     add_custom_command(OUTPUT "${output}"
         COMMAND "${GLSLC}" "${input}" -o "${output}"
         DEPENDS "${input}"
         VERBATIM)
-    set(asteroids3d_shaders ${asteroids3d_shaders} "${output}" PARENT_SCOPE)
-endfunction()
-foreach(shader IN ITEMS model.frag crt.frag intro.frag)
-    asteroids3d_shader("${shader}" "${original}/shaders/${shader}")
-endforeach()
-foreach(shader IN ITEMS sprite3d.vert sprite3d.frag)
-    asteroids3d_shader("${shader}" "${MXVK_SOURCE_DIR}/mxvk/shaders/${shader}")
-endforeach()
-foreach(shader IN ITEMS model.vert stars.vert stars.frag flame.vert flame.frag explosion.vert explosion.frag)
-    asteroids3d_shader("${shader}" "${CMAKE_CURRENT_SOURCE_DIR}/${shader}")
+    list(APPEND asteroids3d_shaders "${output}")
 endforeach()
 file(CONFIGURE OUTPUT "data/explosion.tex" CONTENT "particle_explosion.png\n")
 file(CONFIGURE OUTPUT "data/stars.tex" CONTENT "particle_star.png\n")
 add_custom_command(OUTPUT data/stars.obj data/flame.obj data/explosion.obj
     COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/effects.cmake"
     DEPENDS effects.cmake VERBATIM)
-asteroids3d_shader(rain.frag "${CMAKE_CURRENT_SOURCE_DIR}/rain.frag")
-asteroids3d_shader(tint.frag "${CMAKE_CURRENT_SOURCE_DIR}/tint.frag")
 add_custom_target(asteroids3d_assets ALL DEPENDS ${asteroids3d_shaders} data/stars.obj data/flame.obj data/explosion.obj)
 
 option(ASTEROIDS3D_BUILD_WINDOWS "Build the Windows desktop game with MSVC" OFF)

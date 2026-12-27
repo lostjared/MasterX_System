@@ -167,7 +167,7 @@ if(MXVK_GL_ASTEROIDS3D_ASSETS)
     mxvk_gl_example(asteroids3d Asteroids3D "${MXVK_GL_ASTEROIDS3D_ASSETS}" "${asteroids3d}/asteroids3d.pas"
         "${asteroids3d}/AsteroidsFlight.pas" "${asteroids3d}/AsteroidsRound.pas" "${asteroids3d}/AsteroidsCamera.pas"
         "${asteroids3d}/AsteroidsDisplay.pas")
-    foreach(notice IN ITEMS MXVK-LICENSE.txt LICENSE.noto-fonts-cjk.txt)
+    foreach(notice IN ITEMS MXVK-LICENSE.txt Hack-LICENSE.txt LICENSE.noto-fonts-cjk.txt)
         configure_file("${MXVK_GL_ASTEROIDS3D_ASSETS}/${notice}" "asteroids3d/${notice}" COPYONLY)
     endforeach()
     foreach(shader IN ITEMS model.vert model.frag sprite3d.vert sprite3d.frag crt.frag intro.frag rain.frag
