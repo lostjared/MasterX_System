@@ -15,6 +15,10 @@ licenses are included in this folder.
 
 ## Windows
 
+The MasterX desktop build compiles and installs `Defender.mx` with its
+assets when the MXVM tools and `glslc` are available. Launch it from
+**Games → Defender** on the dashboard.
+
 Build in a Visual Studio developer shell with the Vulkan SDK, Ninja, and
 matching MXVM tools. Set `MXVM_HOST_LIBRARY_DIR` to the library directory
 that contains MXVM's `modules/` folder.

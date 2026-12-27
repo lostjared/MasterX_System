@@ -81,6 +81,13 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
                  "LICENSE.noto-fonts-cjk.txt"):
         shutil.copy2(asteroids3d_build / name, asteroids3d / name)
     copy_tree(asteroids3d_build / "data", asteroids3d / "data")
+    defender = resources / "examples/pascal/Defender"
+    defender.mkdir(parents=True, exist_ok=True)
+    defender_build = build / "masterx/defender-pascal"
+    for name in ("Defender.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
+                 "LICENSE.noto-fonts-cjk.txt"):
+        shutil.copy2(defender_build / name, defender / name)
+    copy_tree(defender_build / "data", defender / "data")
     modules = resources / "modules"
     modules.mkdir()
     originals = {}

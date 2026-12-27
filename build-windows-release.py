@@ -218,6 +218,13 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected Asteroids 3D desktop file is missing: {relative}")
 
+    defender = Path("examples/pascal/Defender")
+    for relative in (defender / "Defender.mx", defender / "data/starship.obj",
+                     defender / "data/stars.obj", defender / "data/intro.png",
+                     defender / "data/rain.frag.spv", Path("assets/images/defender.png")):
+        if relative not in installed:
+            raise ValueError(f"Expected Defender desktop file is missing: {relative}")
+
     windows = Path(os.environ["SystemRoot"])
     env = os.environ | {"PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
                         "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}

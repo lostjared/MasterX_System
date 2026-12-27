@@ -126,6 +126,7 @@ cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DMASTERX_MXX_EXECUTABLE="$install_prefix/bin/mxx" \
   -DMASTERX_MXVMC_EXECUTABLE="$install_prefix/bin/mxvmc" \
   -DMASTERX_BUILD_ASTEROIDS3D="$with_mxvk" \
+  -DMASTERX_BUILD_DEFENDER="$with_mxvk" \
   -DMASTERX_MUTATRIS_RESOURCE_DIR="$mutatris_asset_dir" \
   -DMASTERX_ASTEROIDS_ASSET_DIR="$asteroids_asset_dir" \
   -DMASTERX_DARKSIDE_ASSET_DIR="$darkside_asset_dir" \

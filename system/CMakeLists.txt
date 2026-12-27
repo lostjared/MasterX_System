@@ -328,6 +328,43 @@ if(MASTERX_BUILD_ASTEROIDS3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUT
   endif()
 endif()
 
+option(MASTERX_BUILD_DEFENDER "Build and install the Defender desktop game" ON)
+if(MASTERX_BUILD_DEFENDER AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")
+  if(GLSLC)
+    set(defender_source "${MASTERX_MXVM_SOURCE_DIR}/examples/pascal/Defender")
+    set(defender_build "${CMAKE_CURRENT_BINARY_DIR}/defender-pascal")
+    add_subdirectory("${defender_source}" "${defender_build}" EXCLUDE_FROM_ALL)
+    set(defender_sources DefenderWorld.pas DefenderView.pas defender.pas)
+    set(defender_dependencies ${defender_sources})
+    list(TRANSFORM defender_dependencies PREPEND "${defender_source}/")
+    set(defender_bytecode "${defender_build}/Defender.mx")
+    add_custom_command(OUTPUT "${defender_bytecode}"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c ${defender_sources}
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Defender.mxvm
+        --action translate --target bytecode -o Defender.mx
+      DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+        ${defender_dependencies}
+      WORKING_DIRECTORY "${defender_build}"
+      VERBATIM)
+    add_custom_target(MasterXDefenderBytecode DEPENDS "${defender_bytecode}")
+    add_dependencies(MasterXDefenderBytecode defender_assets)
+    add_dependencies(MasterX MasterXDefenderBytecode)
+
+    set(defender_install "examples/pascal/Defender")
+    if(NOT WIN32)
+      set(defender_install "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${defender_install}")
+    endif()
+    install(FILES "${defender_bytecode}" "${defender_build}/MXVK-LICENSE.txt"
+        "${defender_build}/Hack-LICENSE.txt" "${defender_build}/LICENSE.noto-fonts-cjk.txt"
+      DESTINATION "${defender_install}" COMPONENT Defender)
+    install(DIRECTORY "${defender_build}/data/"
+      DESTINATION "${defender_install}/data" COMPONENT Defender)
+  else()
+    message(STATUS "Defender requires glslc. Install the Vulkan SDK or shader compiler to build it.")
+  endif()
+endif()
+
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"

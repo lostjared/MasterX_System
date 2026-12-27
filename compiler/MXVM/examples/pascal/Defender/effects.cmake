@@ -1,16 +1,26 @@
 # One triangle per star or cone segment. The vertex shaders use Z as an
 # instance number so both renderers can submit each effect in a single draw.
 function(make_triangles name count)
+    set(output "data/${name}.obj")
+    set(temporary "${output}.tmp")
+    file(WRITE "${temporary}" "")
     set(mesh "")
     foreach(i RANGE 1 ${count})
         math(EXPR a "3 * ${i} - 2")
         math(EXPR b "${a} + 1")
         math(EXPR c "${a} + 2")
         string(APPEND mesh "v 0 0 ${i}\nv 1 0 ${i}\nv 0 1 ${i}\nf ${a} ${b} ${c}\n")
+        math(EXPR remainder "${i} % 1024")
+        if(remainder EQUAL 0)
+            file(APPEND "${temporary}" "${mesh}")
+            set(mesh "")
+        endif()
     endforeach()
-    file(WRITE "data/${name}.obj" "${mesh}")
+    file(APPEND "${temporary}" "${mesh}")
+    file(RENAME "${temporary}" "${output}")
 endfunction()
 
-make_triangles(stars 22000)
+# Match the star count in the original Defender sample.
+make_triangles(stars 90000)
 make_triangles(flame 80)
 make_triangles(explosion 1200)
