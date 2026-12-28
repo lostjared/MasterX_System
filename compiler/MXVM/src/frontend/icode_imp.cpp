@@ -5,6 +5,7 @@
  */
 #include "icode.hpp"
 #include "../../modules/mxvk/mxvk_api.h"
+#include "../graphics_native_signature.hpp"
 #include <algorithm>
 
 namespace pascal {
@@ -39,10 +40,13 @@ namespace pascal {
         "sdl_quit_text", "sdl_load_font", "sdl_draw_text", "sdl_create_render_target", "sdl_set_render_target",
         "sdl_destroy_render_target", "sdl_present_scaled", "sdl_present_stretched"};
 
-    std::unordered_set<std::string> mxvkFunctions = {
+    std::unordered_set<std::string> graphicsFunctions = {
 #define MXVK_NAME(name) #name,
         MXVK_VM_FUNCTIONS(MXVK_NAME)
 #undef MXVK_NAME
+#define GFX_API(result, name, params, args, slot) #name,
+#include "../../modules/gfx/api.def"
+#undef GFX_API
     };
 
     std::unordered_set<std::string> stdFunctions = {
@@ -1077,18 +1081,30 @@ namespace pascal {
         return false;
     }
 
-    bool MXVKFunctionHandler::canHandle(const std::string &funcName) const {
-        return mxvkFunctions.count(toLower(funcName)) != 0;
+    bool GraphicsFunctionHandler::canHandle(const std::string &funcName) const {
+        return graphicsFunctions.count(toLower(funcName)) != 0;
     }
 
-    void MXVKFunctionHandler::generate(CodeGenVisitor &visitor, const std::string &funcName,
-                                       const std::vector<std::unique_ptr<ASTNode>> &arguments) {
-        visitor.usedModules.insert("mxvk");
+    static std::string graphicsModule(const std::string &name, size_t count, bool value) {
+        if (!name.starts_with("gfx_"))
+            return "mxvk";
+        const auto *signature = mxvm::native::find_graphics_signature(name);
+        if (!signature || signature->parameters.size() != count)
+            throw std::runtime_error("Invalid argument count for " + name);
+        if (value && name == "gfx_close")
+            throw std::runtime_error("gfx_close does not return a value");
+        return "gfx";
+    }
+
+    void GraphicsFunctionHandler::generate(CodeGenVisitor &visitor, const std::string &funcName,
+                                           const std::vector<std::unique_ptr<ASTNode>> &arguments) {
+        const auto name = toLower(funcName);
+        visitor.usedModules.insert(graphicsModule(name, arguments.size(), false));
         std::vector<std::string> args;
         args.reserve(arguments.size());
         for (const auto &arg : arguments)
             args.push_back(visitor.eval(arg.get()));
-        visitor.emit_invoke(funcName, args);
+        visitor.emit_invoke(name, args);
         for (const auto &arg : args)
             if (visitor.isReg(arg) && !visitor.isParmReg(arg)) {
                 visitor.freeOwnedTempPtr(arg);
@@ -1096,9 +1112,10 @@ namespace pascal {
             }
     }
 
-    bool MXVKFunctionHandler::generateWithResult(CodeGenVisitor &visitor, const std::string &funcName,
-                                                 const std::vector<std::unique_ptr<ASTNode>> &arguments) {
-        visitor.usedModules.insert("mxvk");
+    bool GraphicsFunctionHandler::generateWithResult(CodeGenVisitor &visitor, const std::string &funcName,
+                                                     const std::vector<std::unique_ptr<ASTNode>> &arguments) {
+        const auto name = toLower(funcName);
+        visitor.usedModules.insert(graphicsModule(name, arguments.size(), true));
         std::vector<std::string> args;
         args.reserve(arguments.size());
         for (const auto &arg : arguments)
@@ -1111,7 +1128,7 @@ namespace pascal {
             result = visitor.allocTempPtr();
         else
             result = visitor.allocReg();
-        visitor.emit_invoke(toLower(funcName), args);
+        visitor.emit_invoke(name, args);
         visitor.emit("return " + result);
         for (const auto &arg : args)
             if (visitor.isReg(arg) && !visitor.isParmReg(arg)) {
@@ -1122,7 +1139,7 @@ namespace pascal {
         return true;
     }
 
-    VarType MXVKFunctionHandler::getReturnType(const std::string &funcName) const {
+    VarType GraphicsFunctionHandler::getReturnType(const std::string &funcName) const {
         const auto f = toLower(funcName);
         if (f == "mxvk_console_line")
             return VarType::STRING;

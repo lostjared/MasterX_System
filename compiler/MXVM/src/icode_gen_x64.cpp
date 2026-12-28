@@ -4,7 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
-#include "mxvk_native_signature.hpp"
+#include "graphics_native_signature.hpp"
 #include "native_registers.hpp"
 #include "native_string_print.hpp"
 #include "native_math.hpp"
@@ -389,7 +389,7 @@ namespace mxvm {
             return;
         }
         const bool variadic = name == "printf" || name == "fprintf" || name == "snprintf" || name == "sprintf";
-        const auto *mxvk = native::find_mxvk_signature(name);
+        const auto *graphics = native::find_graphics_signature(name);
         const bool double_parameters = native::c_math_functions.contains(name) || name == "float_to_int" ||
                                        name == "floattostr";
         const size_t stack_args = (args.size() > 4) ? (args.size() - 4) : 0;
@@ -430,8 +430,8 @@ namespace mxvm {
                 t = VarType::VAR_FLOAT;
 
             RealType parameter = (double_parameters || t == VarType::VAR_FLOAT) ? RealType::double_precision : RealType::none;
-            if (mxvk && i < mxvk->parameters.size())
-                parameter = mxvk->parameters[i].real;
+            if (graphics && i < graphics->parameters.size())
+                parameter = graphics->parameters[i].real;
             const bool real_argument = parameter != RealType::none;
             const bool narrow_float = parameter == RealType::single;
             if (!real_argument && (t == VarType::VAR_FLOAT || t == VarType::VAR_BYTE))
@@ -474,10 +474,10 @@ namespace mxvm {
         }
 
         out << "\tcall " << (name == "abs" ? "llabs" : name) << "\n";
-        if (mxvk && mxvk->float_result)
+        if (graphics && graphics->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
         // Win64 returns signed int in EAX; MXVM stores it in a 64-bit slot.
-        if (extend_result && mxvk && mxvk->int_result)
+        if (extend_result && graphics && graphics->int_result)
             out << "\tmovslq %eax, %rax\n";
         if (name != "exit")
             x64_release_call_area(out, frame);
@@ -1074,7 +1074,7 @@ namespace mxvm {
             }
         };
         auto emit_invoke = [&](const Instruction &invoke, size_t n) {
-            const auto *signature = native::find_mxvk_signature(invoke.op1.op);
+            const auto *signature = native::find_graphics_signature(invoke.op1.op);
             if (adjacent_native_returns && signature && signature->int_result && n + 3 < end && targets[n + 1].empty() &&
                 targets[n + 2].empty() && targets[n + 3].empty()) {
                 const auto &result = inc[n + 1];

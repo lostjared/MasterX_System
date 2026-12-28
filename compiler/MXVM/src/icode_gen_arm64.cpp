@@ -7,7 +7,7 @@
  * and symbols use the leading underscore required by the Mach-O assembler.
  */
 #include "mxvm/icode.hpp"
-#include "mxvk_native_signature.hpp"
+#include "graphics_native_signature.hpp"
 #include "native_registers.hpp"
 #include "native_return_moves.hpp"
 #include "../modules/sdl/mx_sdl.h"
@@ -34,13 +34,13 @@ namespace {
 using native::RealType;
 
 /** @brief Describe native signatures that differ from the VM word ABI. */
-const native::MxvkSignature *find_native_signature(std::string_view name) {
-    if (const auto *signature = native::find_mxvk_signature(name))
+const native::CallSignature *find_native_signature(std::string_view name) {
+    if (const auto *signature = native::find_graphics_signature(name))
         return signature;
 // Only the prototype is needed. Taking the address here would make
     // unoptimized compiler builds depend on the optional runtime symbols.
-#define MXVM_SIGNATURE(function) {#function, native::mxvk_signature(static_cast<decltype(&::function)>(nullptr))}
-    static const std::unordered_map<std::string_view, native::MxvkSignature> signatures{
+#define MXVM_SIGNATURE(function) {#function, native::call_signature(static_cast<decltype(&::function)>(nullptr))}
+    static const std::unordered_map<std::string_view, native::CallSignature> signatures{
         MXVM_SIGNATURE(argc), MXVM_SIGNATURE(rand), MXVM_SIGNATURE(strcmp),
         MXVM_SIGNATURE(strncmp), MXVM_SIGNATURE(memcmp), MXVM_SIGNATURE(atoi),
         MXVM_SIGNATURE(fclose), MXVM_SIGNATURE(fflush), MXVM_SIGNATURE(fseek),
@@ -76,7 +76,7 @@ bool is_stream(const Variable &var) {
         (var.var_name == "stdin" || var.var_name == "stdout" || var.var_name == "stderr");
 }
 
-void emit_call_result(std::ostream &out, const native::MxvkSignature *signature) {
+void emit_call_result(std::ostream &out, const native::CallSignature *signature) {
     if (signature && signature->float_result)
         out << "\tfcvt d0, s0\n";
     else if (signature && signature->int_result)
@@ -2287,7 +2287,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             for (const Operand &arg : instruction.vop) if (!arg.op.empty()) args.push_back(arg);
             struct StackArgument {
                 const Operand &operand;
-                native::MxvkParameter parameter;
+                native::NativeParameter parameter;
                 size_t offset;
             };
             std::vector<StackArgument> stack_args;
@@ -2296,7 +2296,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             size_t stack_size = 0;
             for (size_t index = 0; index < args.size(); ++index) {
                 const Operand &arg = call_input(pc, args[index]);
-                native::MxvkParameter parameter{
+                native::NativeParameter parameter{
                     isVariable(arg.op) && getVariable(arg.op).type == VarType::VAR_FLOAT
                         ? RealType::double_precision : RealType::none, 8};
                 if (signature && index < signature->parameters.size())

@@ -43,7 +43,7 @@ namespace lsc {
                 continue; // The SDL module uses native pointers for surfaces.
             if (module == "mxvk" && !exposed.contains(name))
                 continue;
-            if (module != "mxvk" && module != "sdl" && module != "string" &&
+            if (module != "mxvk" && module != "gfx" && module != "sdl" && module != "string" &&
                 name != "argc" && name != "argv" && name != "int_to_float" &&
                 name != "seed_random" && name != "rand_number" && name != "fsize")
                 continue;
@@ -95,10 +95,11 @@ namespace lsc {
         return table;
     }
 
-    string declarations(const string &module) {
+    string declarations(const string &requested) {
+        const string module = requested == "graphics" ? "gfx" : requested;
         string source;
         for (const auto &[name, entry] : imports()) {
-            if (module == "cstd" ? entry.module == "sdl" || entry.module == "mxvk" :
+            if (module == "cstd" ? entry.module == "sdl" || entry.module == "mxvk" || entry.module == "gfx" :
                 module != entry.module && !(module == "std" && entry.module == "lsc"))
                 continue;
             const string result = module == "cstd" && name == "abs" ? "unsigned int" : entry.result;

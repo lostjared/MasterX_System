@@ -1,0 +1,81 @@
+program NativeFfiGfx {
+    section module { gfx }
+    section data {
+        int result = 0
+        int image = 0
+        float x = 2.5
+        float invalid = -1.25
+        string title = "MXVM gfx"
+        string path = "sample.bmp"
+        string success = "gfx ok\n"
+    }
+    section code {
+        invoke gfx_poll
+        return result
+        cmp result, -1
+        jne fail
+        invoke gfx_open, title, 160, 160
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_running
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_color, 10, 20, 30, 255
+        invoke gfx_clear
+        invoke gfx_point, x, 5
+        invoke gfx_line, 0, x, 8, 10
+        invoke gfx_fill_rect, 0, 1, invalid, 10
+        return result
+        cmp result, 0
+        jne fail
+        invoke gfx_text, x, 10, title
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_image_load, path
+        return image
+        cmp image, 0
+        jle fail
+        invoke gfx_image_width, image
+        return result
+        cmp result, 128
+        jne fail
+        invoke gfx_image_height, image
+        return result
+        cmp result, 128
+        jne fail
+        invoke gfx_image_draw, image, x, x, 0, 0
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_present
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_image_free, image
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_image_free, image
+        return result
+        cmp result, 0
+        jne fail
+        invoke gfx_close
+        invoke gfx_running
+        return result
+        cmp result, 0
+        jne fail
+        invoke gfx_open, title, 32, 32
+        return result
+        cmp result, 1
+        jne fail
+        invoke gfx_close
+        print success
+        done
+    fail:
+        invoke gfx_close
+        exit 1
+    }
+}

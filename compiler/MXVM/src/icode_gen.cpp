@@ -4,7 +4,7 @@
  * @author Jared Bruni
  */
 #include "mxvm/icode.hpp"
-#include "mxvk_native_signature.hpp"
+#include "graphics_native_signature.hpp"
 #include "native_registers.hpp"
 #include "native_string_print.hpp"
 
@@ -750,7 +750,7 @@ namespace mxvm {
     void Program::generateFunctionCall(std::ostream &out, const std::string &name, std::vector<Operand> &op) {
         const std::vector<Operand> &args = op;
         xmm_offset = 0;
-        const auto *mxvk = native::find_mxvk_signature(name);
+        const auto *graphics = native::find_graphics_signature(name);
 
         out << "\tmovq %rsp, %rbx\n";
         out << "\tandq $-16, %rsp\n";
@@ -776,8 +776,8 @@ namespace mxvm {
             const auto &arg = args[argument_index];
             VarType type = isVariable(arg.op) ? getVariable(arg.op).type : VarType::VAR_INTEGER;
             RealType real = type == VarType::VAR_FLOAT ? RealType::double_precision : RealType::none;
-            if (mxvk && argument_index < mxvk->parameters.size())
-                real = mxvk->parameters[argument_index].real;
+            if (graphics && argument_index < graphics->parameters.size())
+                real = graphics->parameters[argument_index].real;
             int register_index = -1;
             if (real != RealType::none) {
                 if (float_register < 8)
@@ -837,7 +837,7 @@ namespace mxvm {
         else
             out << "\txor %eax, %eax\n";
         out << "\tcall " << getPlatformSymbolName(name == "abs" ? "llabs" : name) << "\n";
-        if (mxvk && mxvk->float_result)
+        if (graphics && graphics->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
         // A C int result in EAX needs sign extension to an MXVM integer.
         static const std::unordered_set<std::string> int_results = {
@@ -847,7 +847,7 @@ namespace mxvm {
             "fflush", "fclose", "feof", "ferror", "fseek", "remove", "rename", "setvbuf",
             "scanf", "fscanf", "sscanf", "fprintf", "sprintf", "ungetc", "getc"
         };
-        if ((mxvk && mxvk->int_result) || int_results.contains(name))
+        if ((graphics && graphics->int_result) || int_results.contains(name))
             out << "\tcltq\n";
         out << "\tmovq %rbx, %rsp\n";
     }

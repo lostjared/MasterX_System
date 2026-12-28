@@ -80,6 +80,21 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
     if(TARGET mxvm_sdl)
         mxvm_add_ffi_test(native_ffi_sdl "SDL ok")
     endif()
+    if(TARGET mxvm_gfx AND GFX_RUNTIME_LIBRARY)
+        mxvm_add_ffi_test(native_ffi_gfx "gfx ok"
+            "-DGFX_RUNTIME=${GFX_RUNTIME_LIBRARY}"
+            "-DGFX_IMAGE=${PROJECT_SOURCE_DIR}/mxvm_src/SDL/MasterPiece/icon.bmp")
+    endif()
+    if(TARGET mxvm_gfx)
+        if(TARGET lsc2mxvm)
+            set(gfx_frontend "-DLSC=$<TARGET_FILE:lsc2mxvm>")
+        endif()
+        add_test(NAME mxvm_gfx_frontends COMMAND ${CMAKE_COMMAND}
+            "-DMXX=$<TARGET_FILE:mxx>" "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            ${gfx_frontend} "-DRUNTIME_DIR=$<TARGET_FILE_DIR:mxvm>"
+            "-DMODULE_DIR=${PROJECT_BINARY_DIR}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gfx_frontends"
+            "-DGFX_RUNTIME=${GFX_RUNTIME_LIBRARY}" -P "${CMAKE_CURRENT_SOURCE_DIR}/gfx.cmake")
+    endif()
     if(TARGET mxvm_mxvk)
         add_library(mxvm_ffi_mxvk_stub SHARED fixtures/native_ffi_mxvk.c)
         mxvm_add_ffi_test(native_ffi_mxvk "1.25" "-DMXVK_STUB=$<TARGET_FILE:mxvm_ffi_mxvk_stub>")

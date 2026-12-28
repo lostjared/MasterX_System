@@ -147,19 +147,20 @@ static std::optional<std::filesystem::path> find_module_archive(const Args &args
 // Prefer the runtime beside the selected MXVM libraries. A build tree also
 // keeps the SDK in a sibling directory of the MXVM install prefix.
 #ifdef __APPLE__
-static std::optional<std::filesystem::path> find_macos_mxvk_runtime_dir(const Args &args) {
+static std::optional<std::filesystem::path> find_macos_runtime_dir(const Args &args, const std::string &module) {
     std::error_code error;
     const auto libraries = std::filesystem::weakly_canonical(args.module_path, error);
     if (error)
         return std::nullopt;
     const auto build_sdk = libraries.parent_path().parent_path() / "sdk" / "lib";
-    for (const auto &directory : {libraries, module_directory(args, "mxvk"), build_sdk}) {
-        if (std::filesystem::is_regular_file(directory / "libls-mxvk.dylib", error))
+    const auto filename = module == "gfx" ? "libls-graphics.dylib" : "libls-mxvk.dylib";
+    for (const auto &directory : {libraries, module_directory(args, module), build_sdk}) {
+        if (std::filesystem::is_regular_file(directory / filename, error))
             return std::filesystem::absolute(directory);
     }
 #ifdef MXVK_CONFIGURED_LIBRARY
     const std::filesystem::path configured(MXVK_CONFIGURED_LIBRARY);
-    if (std::filesystem::is_regular_file(configured, error))
+    if (module == "mxvk" && std::filesystem::is_regular_file(configured, error))
         return configured.parent_path();
 #endif
     return std::nullopt;
@@ -187,9 +188,22 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
         }
         command << '"' << archive->string() << "\" ";
     }
-    if (!msvc && modules.contains("lsc")) {
+    if (!msvc && (modules.contains("lsc") || modules.contains("gfx"))) {
         command << (args.platform == mxvm::Platform::DARWIN ? "-lc++ " : "-lstdc++ ");
     }
+#ifdef __APPLE__
+    if (!msvc) {
+        std::set<std::filesystem::path> runtime_dirs;
+        for (const auto &module : modules) {
+            if (module == "gfx" || module == "mxvk") {
+                if (auto dir = find_macos_runtime_dir(args, module))
+                    runtime_dirs.insert(*dir);
+            }
+        }
+        for (const auto &dir : runtime_dirs)
+            command << "-Xlinker -rpath -Xlinker " << shell_quote_path(dir) << " ";
+    }
+#endif
     if (include_sdl_dependencies && modules.contains("sdl")) {
 #ifdef __APPLE__
         if (!msvc && (args.platform == mxvm::Platform::DARWIN || args.target == vm_target::generic)) {
@@ -225,7 +239,7 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
 #endif
         }
     }
-    if (!msvc && args.platform == mxvm::Platform::LINUX && modules.contains("mxvk"))
+    if (!msvc && args.platform == mxvm::Platform::LINUX && (modules.contains("mxvk") || modules.contains("gfx")))
         command << "-ldl ";
 }
 
@@ -564,12 +578,6 @@ int process_arguments(Args *args) {
                             arch.insert(m.mod);
                     }
                     append_module_link_flags(cc_cmd, *args, arch, args->vc, true);
-#ifdef __APPLE__
-                    if (!args->vc && arch.contains("mxvk")) {
-                        if (const auto runtime = find_macos_mxvk_runtime_dir(*args))
-                            cc_cmd << "-Xlinker -rpath -Xlinker " << shell_quote_path(*runtime) << " ";
-                    }
-#endif
                     if (args->vc)
                         cc_cmd << "/Fe:" << mxvm::Program::base->root_name << ".exe";
                     else
@@ -710,12 +718,6 @@ int process_arguments(Args *args) {
                         }
                     }
                     append_module_link_flags(modules_archives, *args, arch, false, true);
-#ifdef __APPLE__
-                    if (arch.contains("mxvk")) {
-                        if (const auto runtime = find_macos_mxvk_runtime_dir(*args))
-                            ldflags += " -Xlinker -rpath -Xlinker " + shell_quote_path(*runtime);
-                    }
-#endif
                     std::ostringstream clang_link_cmd;
                     clang_link_cmd << clang << " ";
                     for (auto &obj : object_files) {

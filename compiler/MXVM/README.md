@@ -46,7 +46,7 @@ Use [mxvk_gl](modules/mxvk_gl/README.md) to link MXVK apps against WebGL 2
 and build the browser versions of Dark Side, Mutatris, and Space Rox.
 
 The native interpreter uses libffi for C calls in the `std`, `io`, `string`,
-`sdl`, and `mxvk` modules. Existing module declarations, bytecode, and native
+`sdl`, `gfx`, `lsc`, and `mxvk` modules. Existing module declarations, bytecode, and native
 C entry points use the same interfaces. Modules built with the earlier MXVM
 callback interface still load through that interface.
 
@@ -141,6 +141,7 @@ the same native symbols and module files as Pascal.
 | `string` | `strlen`, `strcmp`, `strfind`, `pos`, `strtoint`, `inttostr`, `realtostr`, `copy`, `insert`, `delete` |
 | `io` | `seed_random`, `rand_number`, `fopen`, `fputs`, `fsize`, `fseek`, `feof`, `fclose`. Store file IDs in `unsigned long long`. An open failure returns zero. |
 | `sdl` | Use the Pascal prefix, for example `sdl_init`, `sdl_create_window`, `sdl_poll_event`, `sdl_quit`. Execution requires `WITH_SDL=ON`. |
+| [`gfx`](#ls-c-graphics-module) | Use `using graphics;` or `using gfx;` for the ls-C `gfx_*` API. Execution requires the installed `ls-graphics` library. |
 | `mxvk` | Use `mxvk_open_window`, `mxvk_present`, `mxvk_close` and the other compatible MXVM exports. `mxvk_open` selects a window with vsync. Execution requires `WITH_MXVK=ON` and the MXVK runtime. |
 
 `using cstd;` supplies compatible `cstd_` aliases, including `cstd_printf`,
@@ -256,6 +257,47 @@ installed example directory.
 
 When MXVK is enabled, Linux and macOS installs include the Darkside Pascal
 demo assets under `examples/mxvk/data`.
+
+### ls-C graphics module
+
+The `gfx` module exposes all 26 [ls-C graphics functions](modules/gfx/api.def)
+to MXVM IR, bytecode, Pascal and ls-C. It uses the existing `ls-graphics`
+runtime for the window, persistent canvas, images, events and timing. It can
+run independently of the MXVM `sdl` module and the MXParser compiler SDK.
+
+Native builds enable the bridge by default. Pass `-DWITH_GFX=OFF` to omit
+it. To build the external runtime, configure MXParser with
+`-DWITH_SDL3_DEMO=ON` and install it with its SDL3 dependencies.
+Use `-DCMAKE_PREFIX_PATH=/path/to/sdk` or
+`-DGFX_RUNTIME_LIBRARY=/full/path/to/library` when configuring MXVM.
+To select the runtime at launch set `MXVM_GFX_LIBRARY` to the full path
+of `ls-graphics.dll`, `libls-graphics.so` or `libls-graphics.dylib`.
+An explicit override takes precedence over automatic discovery.
+
+Run the [ls-C example](examples/gfx/demo.c) from the repository root with
+the installed tools on your PATH. Press Escape to exit or let the animation
+finish. Passing a program argument renders just one frame.
+
+```sh
+lsc2mxvm compiler/MXVM/examples/gfx/demo.c -o demo.mxvm
+mxvmc demo.mxvm
+mxvmc demo.mxvm --action translate --target bytecode -o demo.mx
+mxvmc --run demo.mx -- smoke
+```
+
+In ls-C, use `using graphics;`, `using gfx;` or the corresponding
+`--module` option. Pascal recognizes `gfx_*` calls directly. In handwritten
+IR, add `section module { gfx }` and call the same names, for example
+`invoke gfx_open, title, 640, 400` followed by `return status`.
+See the [IR test](tests/fixtures/native_ffi_gfx.mxvm) for a complete sequence.
+
+- Check `gfx_open` for success before drawing. Use `gfx_present` to display
+  the canvas and `gfx_close` when finished.
+- `gfx_poll` returns -1 on error, 0 when idle, 1 for quit, 2 and 3 for key
+  down and up, 4 for mouse motion, and 5 and 6 for mouse button down and up.
+- `gfx_image_load` returns a positive image ID or zero on failure. Release
+  each ID with `gfx_image_free`. Image paths are relative to the program's
+  working directory. BMP requires SDL 3.2 or newer and PNG requires SDL 3.4.
 
 ### MXVK compatibility module
 

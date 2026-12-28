@@ -140,8 +140,8 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
         if not candidates:
             raise RuntimeError(f"Missing installed module: {pattern}")
         add(candidates[0], modules / pattern)
-        if pattern == "libls-mxvk.dylib":
-            # MXVM searches its own lib directory for the MXVK runtime.
+        if pattern in ("libls-mxvk.dylib", "libls-graphics.dylib"):
+            # The MXVM graphics bridges search their own lib directory.
             add(candidates[0], vm_bundle / "lib" / pattern)
     for header in (sdk / "share/ls-c").glob("*.ls-h"):
         shutil.copy2(header, modules / header.name)

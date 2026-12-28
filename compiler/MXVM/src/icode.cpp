@@ -160,6 +160,10 @@ namespace mxvm {
         releaseAllocations();
         for (auto &h : RuntimeFunction::handles) {
             if (h.second) {
+                // A module that owns another library must release it before
+                // teardown enters the Windows loader lock.
+                if (auto shutdown = dynamic_library::symbol(h.second, "mxvm_native_shutdown_v1"))
+                    reinterpret_cast<void (*)() noexcept>(shutdown)();
                 if (!dynamic_library::close(h.second)) {
                     std::cerr << "Error releasing module: " << dynamic_library::error() << "\n";
                 } else if (mxvm::debug_mode) {

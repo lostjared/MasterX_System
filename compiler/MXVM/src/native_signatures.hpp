@@ -20,6 +20,9 @@ constexpr const char *mxvk_return_slot = std::is_floating_point_v<T> ? "f" : "i"
 
 // Native helpers with fixed C ABI signatures.
 inline const std::unordered_map<std::string, NativeSignature> native_signatures = {
+#define GFX_API(result, name, params, args, slot) {#name, {"gfx", #result, #params, slot}},
+#include "../modules/gfx/api.def"
+#undef GFX_API
 #define LSC_API(result, name, args, slot) {#name, {"lsc", #result, #args, slot}},
 #include "../modules/lsc/api.def"
 #undef LSC_API
