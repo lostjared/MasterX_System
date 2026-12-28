@@ -8,11 +8,13 @@
  */
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
+#include "native_registers.hpp"
 #include "native_return_moves.hpp"
 #include "../modules/sdl/mx_sdl.h"
 #include "../modules/std/mx_std.h"
 
 #include <bit>
+#include <tuple>
 #include <optional>
 
 #include <cstdint>
@@ -317,7 +319,9 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
     std::vector<std::string> lines;
     std::unordered_map<std::string, std::vector<Access>> uses;
     auto finish_block = [&] {
-        unsigned integer = 9, floating = 17;
+        // A cached value is dead after its last access in this block.
+        // Reuse the slot for a later, disjoint lifetime of the same class.
+        size_t integer[7]{}, floating[7]{};
         /** @brief Visit in source order so allocation is deterministic. */
         for (size_t i = 0; i < lines.size(); ++i) {
             if (!lines[i].starts_with("\tadrp x16, "))
@@ -330,10 +334,14 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
                 !accesses.front().store && accesses.back().store))
                 continue;
             const bool real = accesses.front().reg.front() == 'd';
-            unsigned &next = real ? floating : integer;
-            if (next > (real ? 23u : 15u))
+            auto &busy_until = real ? floating : integer;
+            size_t slot_index = 0;
+            while (slot_index < std::size(busy_until) && busy_until[slot_index] > i)
+                ++slot_index;
+            if (slot_index == std::size(busy_until))
                 continue;
-            const std::string slot = (real ? "d" : "x") + std::to_string(next++);
+            busy_until[slot_index] = accesses.back().line + 1;
+            const std::string slot = (real ? "d" : "x") + std::to_string((real ? 17 : 9) + slot_index);
             const std::string move = real ? "\tfmov " : "\tmov ";
             const Access *last_store = nullptr;
             for (const auto &a : accesses)
@@ -754,6 +762,15 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
                     a.clear();
                     continue;
                 }
+            }
+            if (i+2 < code.size() && code[i+2] == "\tcmp x0, x1" &&
+                a.starts_with("\tmov x0, ") && b.starts_with("\tmov x1, ") &&
+                callee_reg(a.substr(9)) && callee_reg(b.substr(9)) &&
+                scratch_dead(i+3, "x0") && scratch_dead(i+3, "x1")) {
+                code[i+2] = "\tcmp " + a.substr(9) + ", " + b.substr(9);
+                a.clear();
+                b.clear();
+                continue;
             }
             /** Fold an ALU operation into its final destination only when
              * the intervening copies and both scratch results are dead. */
@@ -1410,10 +1427,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::unordered_map<std::string, unsigned> registers;
     std::unordered_set<std::string> local_slots;
     std::unordered_map<size_t, std::vector<Operand>> native_parameters;
+    std::vector<int64_t> main_initializers;
     if (private_slots && !cross_frame) {
         std::unordered_map<size_t, std::string> function_names;
         for (const auto &[label, location] : labels)
-            if (location.second && (label.starts_with("PROC_") || label.starts_with("FUNC_")))
+            if (location.first && location.second && (label.starts_with("PROC_") || label.starts_with("FUNC_")))
                 function_names.emplace(location.first, label.substr(5) + "_");
         std::unordered_map<size_t, std::vector<size_t>> calls;
         std::unordered_map<std::string, std::vector<size_t>> uses;
@@ -1428,8 +1446,15 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
             if (ins.instruction == CALL && labels.contains(ins.op1.op))
                 calls[frame_owner[pc]].push_back(labels.at(ins.op1.op).first);
         }
+        const auto weights = native::register_weights(*this, 0, inc.size());
+        // A standalone main has no slot-ABI callers. Its private loop values
+        // can live across branches and C calls in the same saved register bank.
+        if (objects.empty() && frames.size() == 1 &&
+            std::none_of(labels.begin(), labels.end(), [](const auto &item) { return item.second.second; }) &&
+            std::none_of(inc.begin(), inc.end(), [](const auto &ins) { return ins.instruction == CALL; }))
+            function_names.emplace(0, "");
         for (const auto &[entry, prefix] : function_names) {
-            if (!entry || entry >= inc.size() || !frames.at(entry).fixed) continue;
+            if (entry >= inc.size() || !frames.at(entry).fixed) continue;
             std::vector<size_t> pending(calls[entry]);
             std::unordered_set<size_t> visited;
             bool recursive = false;
@@ -1441,32 +1466,43 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     pending.insert(pending.end(), calls[next].begin(), calls[next].end());
             }
             if (recursive) continue;
-            std::vector<std::pair<size_t, std::string>> candidates;
+            // Rank direct register parameters first, then weighted frequency.
+            std::vector<std::tuple<bool, size_t, std::string>> candidates;
             for (const auto &[slot, use] : uses) {
-                if (!slot.starts_with(prefix) || use.size() < 2 ||
+                if (!slot.starts_with(prefix) || (entry && use.size() < 2) ||
                     !std::all_of(use.begin(), use.end(), [&](size_t i) { return frame_owner[i] == entry; }))
                     continue;
                 const auto &arg = inc[use.front()].op1;
                 Operand local;
                 local.op = slot;
-                if (!local_int(local) || read_before_write({entry}, slot, entry)) continue;
+                if (!local_int(local) || getVariable(slot).is_global || slot == "rax") continue;
+                if (entry && read_before_write({entry}, slot, entry)) continue;
                 const auto symbol = arm_symbol(*this, local);
                 if (!uses.contains(symbol)) {
-                    const bool parameter = inc[use.front()].instruction == MOV &&
+                    const bool parameter = entry && inc[use.front()].instruction == MOV &&
                         arg.op == slot && inc[use.front()].op2.op.starts_with("r") &&
                         plain_range(entry + 1, use.front());
+                    size_t score = 0;
+                    for (const auto pc : use)
+                        score += weights[pc];
+                    if (!entry && score == use.size()) continue;
                     local_slots.insert(symbol);
-                    candidates.emplace_back(use.size() + (parameter ? inc.size() : 0), symbol);
+                    candidates.emplace_back(parameter, score, slot);
                 }
             }
             std::sort(candidates.rbegin(), candidates.rend());
             auto &allocated = frames.at(entry).registers;
-            for (const auto &[count, symbol] : candidates) {
+            for (const auto &[parameter, score, slot] : candidates) {
                 if (allocated.size() == 9) break;
+                Operand local;
+                local.op = slot;
+                const auto symbol = arm_symbol(*this, local);
                 const unsigned reg = 20 + allocated.size();
                 allocated.emplace(symbol, reg);
                 registers.emplace(symbol, reg);
+                if (!entry) main_initializers.push_back(getVariable(slot).var_value.int_value);
             }
+            if (!entry) continue;
             /** Keep the exported slot-ABI entry for external callers. Local
              * calls enter after that shim with the inputs already in x0-x7. */
             if (std::count_if(labels.begin(), labels.end(), [&](const auto &item) {
@@ -1620,6 +1656,8 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     if (!object) {
         out << "\t.globl _main\n_main:\n";
         emit_prologue(out, frames.at(0));
+        for (size_t i = 0; i < main_initializers.size(); ++i)
+            emit_imm(out, "x" + std::to_string(20 + i), std::to_string(main_initializers[i]));
         initialize_streams();
         if (uses_std_module)
             out << "\tbl _set_program_args\n";

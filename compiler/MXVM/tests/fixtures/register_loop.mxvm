@@ -1,0 +1,88 @@
+program RegisterLoop {
+    section data {
+        int rax = 0
+        int seed = 1
+        int mix_a = 0
+        int mix_b = 0
+        int mix_c = 0
+        int mix_d = 0
+        int mix_e = 0
+        int mix_f = 0
+        int mix_g = 0
+        int mix_h = 0
+        int mix_i = 0
+        int mix_sum = 0
+        int mix_index = 0
+        int mix_step = 0
+        int mix_limit = 0
+        int mix_extra = 0
+    }
+    section code {
+    start:
+        call FUNC_mix
+        cmp rax, 197
+        jne failure
+        done
+    failure:
+        exit 1
+    function FUNC_mix:
+        mov mix_a, seed
+        mov mix_b, seed
+        mov mix_c, seed
+        mov mix_d, seed
+        mov mix_e, seed
+        mov mix_f, seed
+        mov mix_g, seed
+        mov mix_h, seed
+        mov mix_i, seed
+        mov mix_index, 0
+        mov mix_limit, 16
+        mov mix_step, 1
+        mov mix_extra, 2
+        mov mix_sum, 0
+        add mix_a, seed
+        mul mix_a, 2
+        add mix_a, seed
+        add mix_sum, mix_a
+        add mix_b, seed
+        mul mix_b, 2
+        add mix_b, seed
+        add mix_sum, mix_b
+        add mix_c, seed
+        mul mix_c, 2
+        add mix_c, seed
+        add mix_sum, mix_c
+        add mix_d, seed
+        mul mix_d, 2
+        add mix_d, seed
+        add mix_sum, mix_d
+        add mix_e, seed
+        mul mix_e, 2
+        add mix_e, seed
+        add mix_sum, mix_e
+        add mix_f, seed
+        mul mix_f, 2
+        add mix_f, seed
+        add mix_sum, mix_f
+        add mix_g, seed
+        mul mix_g, 2
+        add mix_g, seed
+        add mix_sum, mix_g
+        add mix_h, seed
+        mul mix_h, 2
+        add mix_h, seed
+        add mix_sum, mix_h
+        add mix_i, seed
+        mul mix_i, 2
+        add mix_i, seed
+        add mix_sum, mix_i
+    count_loop:
+        add mix_sum, mix_index
+        add mix_sum, mix_extra
+        add mix_index, mix_step
+        cmp mix_index, mix_limit
+        jl count_loop
+        mov rax, mix_sum
+        ret
+    }
+}

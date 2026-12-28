@@ -8,6 +8,25 @@ add_test(NAME mxvm_icode_opt_tests COMMAND mxvm_icode_opt_tests)
 get_filename_component(MXVM_TEST_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 
 if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
+    # Always inspect all three emitters. Link and execute where the native
+    # toolchain accepts the target's assembly syntax and calling convention.
+    set(register_host "")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+        set(register_host linux)
+    elseif(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+        set(register_host windows)
+    elseif(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+        set(register_host macos-arm)
+    endif()
+    add_test(NAME mxvm_register_allocation
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DCC=${CMAKE_C_COMPILER}"
+            "-DHOST_TARGET=${register_host}"
+            "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/register_allocation"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/register_allocation.cmake")
+
     add_executable(mxvm_runtime_memory test_runtime_memory.cpp)
     target_link_libraries(mxvm_runtime_memory PRIVATE mxvm)
     add_test(NAME mxvm_runtime_memory COMMAND mxvm_runtime_memory)
@@ -195,7 +214,7 @@ endif()
 
 # Windows loads the native modules and their dependent DLLs from separate directories.
 if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
-    set(runtime_tests mxvm_icode_opt_tests mxvm_runtime_memory mxx_pascal_examples
+    set(runtime_tests mxvm_icode_opt_tests mxvm_runtime_memory mxvm_register_allocation mxx_pascal_examples
         mxx_pascal_unit_storage mxx_pascal_string_ownership)
     set(runtime_dirs "$<TARGET_FILE_DIR:mxvm>" "$<TARGET_FILE_DIR:mxvm_std>" "${MXVM_TEST_COMPILER_DIR}")
     if(TARGET mxvm_sdl)

@@ -22,6 +22,7 @@ backend selected with `--target macos-arm`.
 | **Middle** | Code Generator | Emits MXVM bytecode from the AST |
 | **Backend** | Interpreter | Stack-based execution engine for bytecode |
 | **Backend** | Native Codegen | Native assembly output (System V, Win64, Darwin x86-64, Darwin ARM64) |
+| **Backend** | Register allocation | Gives frequently used loop variables priority on System V, Win64 and Darwin ARM64. Preserves values across calls according to each ABI. |
 | **Backend** | Peephole Optimizer | Post-generation assembly cleanup passes |
 | **Runtime** | Module System | Dynamically loaded C shared libraries (`io`, `std`, `string`, `sdl`) and Pascal unit linking |
 

@@ -5,6 +5,7 @@
  */
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
+#include "native_registers.hpp"
 #include "native_math.hpp"
 
 #include <algorithm>
@@ -72,9 +73,9 @@ namespace mxvm {
         x64_reg_vars.clear();
         x64_reg_save_order.clear();
 
-        std::vector<std::string> available_regs = leaf
-            ? std::vector<std::string>{"%r10", "%r11", "%r9", "%r8"}
-            : std::vector<std::string>{"%rbx", "%r14", "%r15", "%rsi", "%rdi", "%r12", "%r13"};
+        std::vector<std::string> available_regs;
+        if (leaf)
+            available_regs = {"%r10", "%r11", "%r9", "%r8"};
 
         if (leaf && first < inc.size()) {
             for (const auto &[label, location] : labels) {
@@ -90,27 +91,31 @@ namespace mxvm {
             }
         }
 
-        std::unordered_map<std::string, int> usage_count;
-        auto countOp = [&](const Operand &op) {
+        const size_t volatile_count = available_regs.size();
+        available_regs.insert(available_regs.end(), {"%rbx", "%r14", "%r15", "%rsi", "%rdi", "%r12", "%r13"});
+        const auto weights = native::register_weights(*this, first, end);
+        std::unordered_map<std::string, size_t> usage_count;
+        auto countOp = [&](const Operand &op, size_t weight) {
             if (!op.op.empty() && isVariable(op.op)) {
                 Variable &v = getVariable(op.op);
                 if (v.type == VarType::VAR_INTEGER && !v.is_global && op.op != "rax" && !is_stdio_name(op.op) &&
                     !x64_uncached.contains(getMangledName(op))) {
-                    usage_count[op.op]++;
+                    usage_count[op.op] += weight;
                 }
             }
         };
 
         for (size_t index = first; index < end; ++index) {
             const auto &instr = inc[index];
-            countOp(instr.op1);
-            countOp(instr.op2);
-            countOp(instr.op3);
+            const auto weight = weights[index - first];
+            countOp(instr.op1, weight);
+            countOp(instr.op2, weight);
+            countOp(instr.op3, weight);
             for (const auto &vop : instr.vop)
-                countOp(vop);
+                countOp(vop, weight);
         }
 
-        std::vector<std::pair<std::string, int>> sorted_vars(usage_count.begin(), usage_count.end());
+        std::vector<std::pair<std::string, size_t>> sorted_vars(usage_count.begin(), usage_count.end());
         // Keep allocation stable when variables have equal frequency.  This
         // makes generated assembly reproducible and prevents harmless hash
         // iteration order changes from moving variables between registers.
@@ -123,9 +128,11 @@ namespace mxvm {
 
         size_t n = std::min(available_regs.size(), sorted_vars.size());
         for (size_t i = 0; i < n; ++i) {
-            if (sorted_vars[i].second >= 2) {
+            // Only extend a leaf frame when the saved traffic justifies
+            // the push, unwind record and pop for a nonvolatile register.
+            if (sorted_vars[i].second >= (leaf && i >= volatile_count ? 6u : 2u)) {
                 x64_reg_vars[sorted_vars[i].first] = available_regs[i];
-                if (!leaf)
+                if (i >= volatile_count)
                     x64_reg_save_order.push_back(available_regs[i]);
             }
         }
@@ -2811,6 +2818,9 @@ namespace mxvm {
 
             out << "\tcomisd %xmm1, %xmm0\n";
             last_cmp_type = CMP_FLOAT;
+        } else if (x64_reg_vars.contains(i.op1.op) && x64_reg_vars.contains(i.op2.op)) {
+            out << "\tcmpq " << x64_reg_vars.at(i.op2.op) << ", " << x64_reg_vars.at(i.op1.op) << "\n";
+            last_cmp_type = CMP_INTEGER;
         } else if (t1 == VarType::VAR_POINTER && (t2 == VarType::VAR_INTEGER || t2 == VarType::VAR_BYTE)) {
             x64_generateLoadVar(out, t1, "%rax", i.op1);
             x64_generateLoadVar(out, t2, "%rcx", i.op2);

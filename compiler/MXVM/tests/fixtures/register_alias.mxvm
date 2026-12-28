@@ -1,0 +1,33 @@
+program RegisterAlias {
+    section data {
+        int value = 3
+        int step = 2
+        int total = 0
+        int remaining = 4
+        ptr address = null
+    }
+    section code {
+    start:
+        lea address, value
+    again:
+        add total, value
+        add value, step
+        load step, address, 0, 8
+        sub remaining, 1
+        cmp remaining, 0
+        jne again
+        cmp total, 38
+        jne failure
+        sub step, total, step
+        cmp step, -2
+        jne failure
+        invoke abs, step
+        return step
+        add total, step
+        cmp total, 40
+        jne failure
+        done
+    failure:
+        exit 1
+    }
+}

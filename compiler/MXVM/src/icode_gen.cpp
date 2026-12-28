@@ -5,9 +5,12 @@
  */
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
+#include "native_registers.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <set>
+#include <span>
 #include <unordered_set>
 
 namespace mxvm {
@@ -26,52 +29,79 @@ namespace mxvm {
         return name;
     }
 
+    // 64-bit x86 arithmetic and comparisons sign-extend a 32-bit immediate.
+    static bool sysv_immediate(const std::string &literal) {
+        if (literal.empty())
+            return false;
+        int32_t value;
+        const auto end = literal.data() + literal.size();
+        const auto parsed = std::from_chars(literal.data(), end, value);
+        return parsed.ec == std::errc{} && parsed.ptr == end;
+    }
+
     void Program::sysv_analyzeRegAlloc(bool uses_std_module, size_t begin, size_t end) {
         sysv_reg_vars.clear();
         sysv_reg_save_order.clear();
 
-        // %rbx is reserved for stack alignment scratch
-        // %rsi, %rdi are caller-saved on System V (not available)
-        std::vector<std::string> available_regs = {"%r14", "%r15"};
-        if (!uses_std_module) {
-            available_regs.push_back("%r12");
-            available_regs.push_back("%r13");
+        // Numeric leaf bodies never use the argument registers for calls,
+        // conversions or indexed memory operations. Keep r10/r11 as scratch.
+        bool numeric_leaf = true;
+        bool single_main = !object && begin == 0 && end == inc.size() && objects.empty();
+        const auto weights = native::register_weights(*this, begin, end);
+        std::unordered_map<std::string, size_t> usage_count;
+        std::unordered_set<std::string> uncached;
+        auto check_alias = [&](const Operand &op, bool address_taken = false) {
+            if (!op.op.empty() && (address_taken || op.op.find('.') != std::string::npos ||
+                                   !op.object.empty()) && isVariable(op.op))
+                uncached.insert(getMangledName(op));
+        };
+        for (size_t index = begin; index < end; ++index) {
+            const auto &ins = inc[index];
+            if (ins.instruction == CALL)
+                single_main = false;
+            check_alias(ins.op1);
+            check_alias(ins.op2, ins.instruction == LEA);
+            check_alias(ins.op3);
+            for (const auto &arg : ins.vop)
+                check_alias(arg);
         }
-
-        std::unordered_map<std::string, int> usage_count;
-        std::unordered_set<std::string> address_taken;
-        for (size_t index = begin; index < end; ++index)
-            if (inc[index].instruction == LEA)
-                address_taken.insert(inc[index].op2.op);
         std::string function_prefix;
         for (const auto &[label, position] : labels)
             if (position.second && position.first == begin)
                 function_prefix = label.substr(label.find('_') + 1) + "_";
-        auto countOp = [&](const Operand &op) {
+        auto countOp = [&](const Operand &op, size_t weight) {
             if (!op.op.empty() && isVariable(op.op)) {
                 Variable &v = getVariable(op.op);
-                if (v.type == VarType::VAR_INTEGER && !v.is_global &&
-                    !function_prefix.empty() && op.op.starts_with(function_prefix) &&
-                    !address_taken.contains(op.op) &&
+                if (v.type == VarType::VAR_STRING)
+                    numeric_leaf = false;
+                if (v.type == VarType::VAR_INTEGER && !v.is_global && op.op != "rax" &&
+                    ((single_main && function_prefix.empty()) ||
+                     (!function_prefix.empty() && op.op.starts_with(function_prefix))) &&
+                    !uncached.contains(getMangledName(op)) &&
                     op.op.find('.') == std::string::npos &&
                     op.op.find("_tmpptr") == std::string::npos) {
-                    usage_count[op.op]++;
+                    usage_count[op.op] += weight;
                 }
             }
         };
 
         for (size_t index = begin; index < end; ++index) {
             const auto &instr = inc[index];
-            if (instr.instruction == PUSH || instr.instruction == POP)
+            const auto op = instr.instruction;
+            if (!((op >= ADD && op <= JB) || (op >= JAE && op <= JNS) ||
+                  op == MOV || op == NEG || op == RET || op == DONE))
+                numeric_leaf = false;
+            if (op == PUSH || op == POP)
                 continue;
-            countOp(instr.op1);
-            countOp(instr.op2);
-            countOp(instr.op3);
+            const auto weight = weights[index - begin];
+            countOp(instr.op1, weight);
+            countOp(instr.op2, weight);
+            countOp(instr.op3, weight);
             for (const auto &vop : instr.vop)
-                countOp(vop);
+                countOp(vop, weight);
         }
 
-        std::vector<std::pair<std::string, int>> sorted_vars(usage_count.begin(), usage_count.end());
+        std::vector<std::pair<std::string, size_t>> sorted_vars(usage_count.begin(), usage_count.end());
         // Keep allocation stable when variables have equal frequency.  This
         // makes generated assembly reproducible across compiler invocations.
         std::sort(sorted_vars.begin(), sorted_vars.end(),
@@ -81,11 +111,20 @@ namespace mxvm {
                       return a.first < b.first;
                   });
 
+        std::vector<std::string> available_regs;
+        if (numeric_leaf)
+            available_regs = {"%r8", "%r9", "%rsi", "%rdi"};
+        const size_t volatile_count = available_regs.size();
+        // rbx holds the stack pointer across aligned calls.
+        available_regs.insert(available_regs.end(), {"%r14", "%r15"});
+        if (!uses_std_module || numeric_leaf)
+            available_regs.insert(available_regs.end(), {"%r12", "%r13"});
         size_t n = std::min(available_regs.size(), sorted_vars.size());
         for (size_t i = 0; i < n; ++i) {
             if (sorted_vars[i].second >= 2) {
                 sysv_reg_vars[sorted_vars[i].first] = available_regs[i];
-                sysv_reg_save_order.push_back(available_regs[i]);
+                if (i >= volatile_count)
+                    sysv_reg_save_order.push_back(available_regs[i]);
             }
         }
     }
@@ -96,20 +135,31 @@ namespace mxvm {
         }
     }
 
-    void Program::sysv_emitReloadRegs(std::ostream &out, bool initial_load) {
-        for (const auto &[var, reg] : sysv_reg_vars) {
-            // Function entry loads must reflect writes made by earlier calls.
-            if (initial_load) {
-                if (isVariable(var)) {
-                    const auto &initial = getVariable(var);
-                    if (initial.type == VarType::VAR_INTEGER) {
-                        out << "\tmovq $" << initial.var_value.int_value << ", " << reg << "\n";
-                        continue;
-                    }
+    static void sysv_reload(Program &program, std::ostream &out, bool initial_load,
+                            std::span<const Instruction> entry = {}) {
+        for (const auto &[var, reg] : program.sysv_reg_vars) {
+            // A leading assignment supplies the initial value unless an earlier
+            // move reads it. Never look past a branch, call or indirect access.
+            bool overwritten = false;
+            for (const auto &ins : entry) {
+                if (ins.instruction != MOV || ins.op2.op == var)
+                    break;
+                if (ins.op1.op == var) {
+                    overwritten = true;
+                    break;
                 }
             }
-            out << "\tmovq " << getPlatformSymbolName(getMangledName(var)) << "(%rip), " << reg << "\n";
+            if (overwritten)
+                continue;
+            if (initial_load)
+                out << "\tmovq $" << program.getVariable(var).var_value.int_value << ", " << reg << "\n";
+            else
+                out << "\tmovq " << program.getPlatformSymbolName(program.getMangledName(var)) << "(%rip), " << reg << "\n";
         }
+    }
+
+    void Program::sysv_emitReloadRegs(std::ostream &out, bool initial_load) {
+        sysv_reload(*this, out, initial_load);
     }
 
     void Program::sysv_emitSaveRegs(std::ostream &out) {
@@ -138,8 +188,11 @@ namespace mxvm {
         auto it = sysv_reg_vars.find(dest.op);
         if (it != sysv_reg_vars.end()) {
             out << "\tmovq $" << imm << ", " << it->second << "\n";
-        } else {
+        } else if (sysv_immediate(imm)) {
             out << "\tmovq $" << imm << ", " << getPlatformSymbolName(getMangledName(dest)) << "(%rip)\n";
+        } else {
+            out << "\tmovq $" << imm << ", %rax\n";
+            sysv_emitStoreVar(out, "%rax", dest);
         }
     }
 
@@ -329,7 +382,8 @@ namespace mxvm {
             if (var.ends_with("_result") && counts.first == counts.second &&
                 !used_elsewhere.contains(var))
                 unused_saves.insert(var);
-        sysv_analyzeRegAlloc(uses_std_module, 0, nextFunction(0));
+        const auto main_end = nextFunction(0);
+        sysv_analyzeRegAlloc(uses_std_module, 0, main_end);
 
         if (!this->object) {
             out << "\t.p2align 4, 0x90\n";
@@ -348,7 +402,7 @@ namespace mxvm {
                 out << "\tsub $8, %rsp\n";
             }
             sysv_emitSaveRegs(out);
-            sysv_emitReloadRegs(out, true);
+            sysv_reload(*this, out, true, std::span(inc).first(main_end));
         }
 
         bool done_found = false;
@@ -357,7 +411,8 @@ namespace mxvm {
             const Instruction &instr = inc[i];
             for (auto l : labels) {
                 if (l.second.first == i && l.second.second) {
-                    sysv_analyzeRegAlloc(uses_std_module, i, nextFunction(i));
+                    const auto end = nextFunction(i);
+                    sysv_analyzeRegAlloc(uses_std_module, i, end);
                     out << "\t.p2align 4, 0x90\n";
                     out << getPlatformSymbolName(name + "_" + l.first) << ":\n";
                     out << "\tpush %rbp\n";
@@ -365,7 +420,7 @@ namespace mxvm {
                     out << "\tpush %rbx\n";
                     out << "\tsub $8, %rsp\n";
                     sysv_emitSaveRegs(out);
-                    sysv_emitReloadRegs(out);
+                    sysv_reload(*this, out, false, std::span(inc).subspan(i, end - i));
                     if (isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
                         Operand rax_op;
                         rax_op.op = "rax";
@@ -1948,12 +2003,15 @@ namespace mxvm {
             out << "\tcomisd %xmm1, %xmm0\n";
             last_cmp_type = CMP_FLOAT;
 
+        } else if (sysv_reg_vars.contains(i.op1.op) && sysv_reg_vars.contains(i.op2.op)) {
+            out << "\tcmpq " << sysv_reg_vars.at(i.op2.op) << ", " << sysv_reg_vars.at(i.op1.op) << "\n";
+            last_cmp_type = CMP_INTEGER;
         } else if (type1 == VarType::VAR_POINTER && (type2 == VarType::VAR_INTEGER || type2 == VarType::VAR_BYTE)) {
             generateLoadVar(out, type1, "%rax", i.op1);
             generateLoadVar(out, type2, "%rcx", i.op2);
             out << "\tcmpq %rcx, %rax\n";
             last_cmp_type = CMP_INTEGER;
-        } else if (!isVariable(i.op2.op) && i.op2.type == OperandType::OP_CONSTANT && isVariable(i.op1.op)) {
+        } else if (i.op2.type == OperandType::OP_CONSTANT && sysv_immediate(i.op2.op) && isVariable(i.op1.op)) {
             auto ra = sysv_reg_vars.find(i.op1.op);
             if (ra != sysv_reg_vars.end()) {
                 out << "\tcmpq $" << i.op2.op << ", " << ra->second << "\n";
@@ -2092,9 +2150,10 @@ namespace mxvm {
                     {
                         auto src_it = sysv_reg_vars.find(i.op2.op);
                         auto dst_it = sysv_reg_vars.find(i.op1.op);
-                        if (src_it != sysv_reg_vars.end() && dst_it != sysv_reg_vars.end()) {
-                            if (src_it->second != dst_it->second)
-                                out << "\tmovq " << src_it->second << ", " << dst_it->second << "\n";
+                        if (src_it != sysv_reg_vars.end()) {
+                            sysv_emitStoreVar(out, src_it->second, i.op1);
+                        } else if (dst_it != sysv_reg_vars.end()) {
+                            sysv_emitLoadVar(out, dst_it->second, i.op2);
                         } else {
                             sysv_emitLoadVar(out, "%rax", i.op2);
                             sysv_emitStoreVar(out, "%rax", i.op1);
@@ -2140,7 +2199,8 @@ namespace mxvm {
         const std::string integer_op = (arth == "mul") ? "imul" : arth;
         const std::string float_op = arth;
         auto emitIntegerOp = [&](const Operand &lhs, const Operand &rhs, const Operand &dest) {
-            if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT && integer_op != "imul" && lhs.op == dest.op && isVariable(lhs.op)) {
+            const bool immediate = rhs.type == OperandType::OP_CONSTANT && sysv_immediate(rhs.op);
+            if (immediate && integer_op != "imul" && lhs.op == dest.op && isVariable(lhs.op)) {
                 auto ra = sysv_reg_vars.find(lhs.op);
                 if (ra != sysv_reg_vars.end()) {
                     out << "\t" << integer_op << "q $" << rhs.op << ", " << ra->second << "\n";
@@ -2149,14 +2209,21 @@ namespace mxvm {
                 }
                 return;
             }
-            generateLoadVar(out, VarType::VAR_INTEGER, "%r10", lhs);
-            if (!isVariable(rhs.op) && rhs.type == OperandType::OP_CONSTANT) {
-                out << "\t" << integer_op << "q $" << rhs.op << ", %r10\n";
+            const auto dst = sysv_reg_vars.find(dest.op);
+            const auto src = sysv_reg_vars.find(rhs.op);
+            // SUB d, a, d must still read the old d after loading a.
+            const bool overlaps = rhs.op == dest.op && lhs.op != dest.op;
+            const std::string reg = dst != sysv_reg_vars.end() && !overlaps ? dst->second : "%r10";
+            generateLoadVar(out, VarType::VAR_INTEGER, reg, lhs);
+            if (immediate) {
+                out << "\t" << integer_op << "q $" << rhs.op << ", " << reg << "\n";
+            } else if (src != sysv_reg_vars.end()) {
+                out << "\t" << integer_op << "q " << src->second << ", " << reg << "\n";
             } else {
                 generateLoadVar(out, VarType::VAR_INTEGER, "%r11", rhs);
-                out << "\t" << integer_op << "q %r11, %r10\n";
+                out << "\t" << integer_op << "q %r11, " << reg << "\n";
             }
-            sysv_emitStoreVar(out, "%r10", dest);
+            sysv_emitStoreVar(out, reg, dest);
         };
 
         if (i.op3.op.empty()) {
