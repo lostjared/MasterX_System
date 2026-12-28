@@ -95,12 +95,12 @@ namespace {
 
     class Generator {
       public:
-        Generator(const SemanticAnalyzer &semantics, const BufferCalls &buffers) : sem(semantics), buffers(buffers) {}
+        Generator(const SemanticAnalyzer &semantics, const FormatCalls &formats) : sem(semantics), formats(formats) {}
         string run(const ProgramNode &program, const string &name);
 
       private:
         const SemanticAnalyzer &sem;
-        const BufferCalls &buffers;
+        const FormatCalls &formats;
         string data, code, literals;
         size_t next = 0;
         std::unordered_map<string, string> constants;
@@ -570,6 +570,14 @@ namespace {
                     case S::Int: code = 104; break;
                     case S::Long: code = 105; break;
                     case S::LongLong: code = 106; break;
+                    case S::UnsignedChar: code = 107; break;
+                    case S::UnsignedShort: code = 108; break;
+                    case S::UnsignedInt: code = 109; break;
+                    case S::UnsignedLong: code = 110; break;
+                    case S::UnsignedLongLong: code = 111; break;
+                    case S::Float: code = 112; break;
+                    case S::Double: code = 113; break;
+                    case S::LongDouble: code = 114; break;
                     default: break;
                 }
             }
@@ -582,37 +590,58 @@ namespace {
     }
 
     string Generator::print(const CallNode &node) {
-        const bool buffer = buffers.contains({node.location.line, node.location.column});
-        const size_t format = buffer ? 2 : 0;
-        if (buffer) {
-            if (node.arguments.size() < 3)
-                fail(node, "cstd_snprintf expects a buffer, capacity and format");
-            auto dest = type(*node.arguments[0]), size = type(*node.arguments[1]);
-            if (formatType(dest) != 101 || floating(size) || pointer(size) ||
-                (formatType(type(*node.arguments[2])) != 101 && formatType(type(*node.arguments[2])) != 121))
-                fail(node, "Invalid cstd_snprintf arguments");
-        }
-        // A nested lsprintf must finish before we start its parent's argument list.
+        const auto found = formats.find({node.location.line, node.location.column});
+        const size_t skip = found == formats.end() ? 0 : 1;
+        const string name = skip ? found->second : "printf";
+        const bool scan = name.ends_with("scanf");
+        const bool file = name == "cstd_fscanf" || name == "cstd_fprintf";
+        const bool bounded = name == "cstd_snprintf";
+        const size_t format = bounded ? 2 : (file || name == "cstd_sprintf" || name == "cstd_sscanf" ? 1 : 0);
+        auto argType = [&](size_t i) { return type(*node.arguments[i + skip]); };
+        auto stringArg = [&](size_t i) { return formatType(argType(i)) == 101 || formatType(argType(i)) == 121; };
+        auto integerArg = [&](size_t i) {
+            auto t = argType(i);
+            return !floating(t) && !pointer(t) && !structure(t) && !isVoid(t);
+        };
+        if (node.arguments.size() <= skip + format || !stringArg(format) ||
+            (file && !integerArg(0)) || (bounded && !integerArg(1)) ||
+            (name == "cstd_sscanf" && !stringArg(0)) ||
+            ((bounded || name == "cstd_sprintf") && formatType(argType(0)) != 101 &&
+             !(bounded && sem.info(*node.arguments[skip]).integer_constant == 0)))
+            fail(node, "Invalid " + name + " arguments");
+
+        // Finish nested calls before queuing this call's variadic arguments.
         std::vector<string> args;
-        for (const auto &arg : node.arguments) {
-            if (structure(type(*arg)))
-                fail(*arg, "Cannot format a struct");
-            args.push_back(expression(*arg));
+        for (size_t i = skip; i < node.arguments.size(); ++i) {
+            const auto &arg = *node.arguments[i];
+            if (structure(type(arg)) || isVoid(type(arg)))
+                fail(arg, "Invalid format argument");
+            if (scan && i > format + skip && (!pointer(type(arg)) || formatType(type(arg)) >= 120))
+                fail(arg, "Expected a writable scanf destination");
+            args.push_back(expression(arg));
         }
         for (size_t i = format + 1; i < args.size(); ++i) {
-            const auto t = type(*node.arguments[i]);
+            const auto t = argType(i);
             invoke(floating(t) ? "lsc_arg_real" : "lsc_arg", {number(formatType(t)), args[i]}, "void");
         }
-        if (buffer) {
+        if (scan)
+            return invoke("lsc_scan", {format ? args[0] : number(-1), args[format], number(name == "cstd_sscanf")});
+        if (file)
+            return invoke("lsc_fprintf", {args[0], args[1]});
+        if (bounded) {
             emit("cmp " + args[1] + ", 0");
             emit("jl lscFault");
             return invoke("lsc_printf", {args[2], args[0], args[1]});
         }
-        return invoke("lsc_printf", {args.at(0), number(0), number(-1)});
+        if (name == "cstd_sprintf")
+            return invoke("lsc_printf", {args[1], args[0], number(-2)});
+        return invoke("lsc_printf", {args[0], number(0), number(-1)});
     }
 
     string Generator::native(const CallNode &node, string name, std::vector<string> args) {
-        if (name.starts_with("cstd_"))
+        if (name == "cstd_eval")
+            fail(node, "cstd_eval requires a live ls-C interpreter and cannot be compiled to MXVM");
+        if (name.starts_with("cstd_") && !imports().contains(name))
             name.erase(0, 5);
         auto it = imports().find(name);
         if (it == imports().end())
@@ -622,11 +651,11 @@ namespace {
         auto matches = [](const TypePtr &t, const string &expected) {
             if (expected == "void")
                 return isVoid(t);
-            if (expected == "void *" || expected == "char *" || expected == "const char *") {
+            if (expected == "void *" || expected == "const void *" || expected == "char *" || expected == "const char *") {
                 if (!pointer(t))
                     return false;
                 const auto &target = t->unqualified().element;
-                return expected == "void *" ? isVoid(target) :
+                return expected.ends_with("void *") ? isVoid(target) :
                     target->unqualified().kind == K::Scalar && target->unqualified().scalar == S::Char;
             }
             if (expected == "double" || expected == "float")
@@ -649,7 +678,20 @@ namespace {
         if (name == "fopen")
             return invoke("lsc_fopen", args);
 
+        if (entry.module == "lsc")
+            return invoke(symbol, args);
         modules.insert(entry.module);
+        if (name == "cstd_dir_path") {
+            auto path = invoke("cstd_dir_path_text", {args[0], args[1]}, "ptr");
+            auto result = temp(), done = unique("dirPathEnd");
+            emit("mov " + result + ", -1");
+            emit("cmp " + path + ", 0");
+            emit("je " + done);
+            auto length = invoke("lsc_dir_path", {args[2], args[3], path});
+            emit("mov " + result + ", " + length);
+            label(done);
+            return result;
+        }
         if (name == "mxvk_open") {
             args.push_back(number(0)); // windowed
             args.push_back(number(1)); // vsync
@@ -944,6 +986,12 @@ namespace {
         auto bodies = std::exchange(code, {});
         label("start");
         emit("invoke lsc_begin");
+        if (modules.contains("cstd")) {
+            emit("invoke cstd_ready");
+            emit("return lscStatus");
+            emit("cmp lscStatus, 0");
+            emit("je lscFault");
+        }
         code += literals + init;
         if (!main.parameters.empty()) {
             // Copy mxx's program arguments into writable, null-terminated ls-C storage.
@@ -991,13 +1039,13 @@ namespace {
 } // namespace
 
     std::string generate(const mx::ProgramNode &program, const mx::SemanticAnalyzer &semantics,
-                         const std::string &sourceStem, const BufferCalls &buffers) {
+                         const std::string &sourceStem, const FormatCalls &formats) {
         // mxvmc's generic backend writes <program>.c by default. Keep it
         // distinct from the input even when compiling in the source directory.
         std::string name = "lsc_";
         for (char c : sourceStem)
             name += (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                     (c >= '0' && c <= '9') ? c : '_';
-        return Generator(semantics, buffers).run(program, name);
+        return Generator(semantics, formats).run(program, name);
     }
 } // namespace lsc

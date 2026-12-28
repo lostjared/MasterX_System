@@ -2,6 +2,7 @@
 
 #include "../modules/mxvk/mxvk.h"
 #include "../modules/gfx/gfx.h"
+#include "../modules/cstd/cstd.h"
 
 #include <array>
 #include <cstddef>
@@ -55,6 +56,9 @@ inline const CallSignature *find_graphics_signature(std::string_view name) {
 #define GFX_API(result, name, params, args, slot) GRAPHICS_SIGNATURE(name)
 #include "../modules/gfx/api.def"
 #undef GFX_API
+#define CSTD_API(result, name, params, args, slot) GRAPHICS_SIGNATURE(name)
+#include "../modules/cstd/api.def"
+#undef CSTD_API
 #undef GRAPHICS_SIGNATURE
     };
     const auto found = signatures.find(name);

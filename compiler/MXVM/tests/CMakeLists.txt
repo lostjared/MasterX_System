@@ -12,6 +12,7 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME mxvm_lsc_frontend
             COMMAND ${CMAKE_COMMAND}
                 "-DLSC=$<TARGET_FILE:lsc2mxvm>"
+                "-DCSTD_RUNTIME=${CSTD_RUNTIME_LIBRARY}"
                 "-DMXVMC=$<TARGET_FILE:mxvmc>"
                 "-DRUNTIME_DIR=$<TARGET_FILE_DIR:mxvm>"
                 "-DEXAMPLE=${CMAKE_CURRENT_SOURCE_DIR}/../src/cfrontend/example.c"

@@ -43,11 +43,11 @@ namespace lsc {
                 continue; // The SDL module uses native pointers for surfaces.
             if (module == "mxvk" && !exposed.contains(name))
                 continue;
-            if (module != "mxvk" && module != "gfx" && module != "sdl" && module != "string" &&
+            if (module != "mxvk" && module != "gfx" && module != "cstd" && module != "sdl" && module != "string" &&
                 name != "argc" && name != "argv" && name != "int_to_float" &&
                 name != "seed_random" && name != "rand_number" && name != "fsize")
                 continue;
-            if (name == "delete_str")
+            if (name == "delete_str" || name == "cstd_ready" || name == "cstd_dir_path_text")
                 continue;
             string params = sig.parameters;
             if (params.starts_with('('))
@@ -77,6 +77,7 @@ namespace lsc {
         add("string", "strlen", "unsigned long long", {"const char *"});
         add("string", "strcmp", "int", {"const char *", "const char *"});
         const string handle = "unsigned long long";
+        add("cstd", "cstd_dir_path", "int", {handle, "int", "char *", "int"});
         add("io", "fopen", handle, {"const char *", "const char *"});
         add("io", "fclose", "int", {handle});
         add("io", "fseek", "int", {handle, "long", "int"});
@@ -87,6 +88,25 @@ namespace lsc {
         add("lsc", "malloc", "void *", {"unsigned long"});
         add("lsc", "calloc", "void *", {"unsigned long", "unsigned long"});
         add("lsc", "free", "void", {"void *"});
+        // Keep VM addresses and opaque stream IDs in the checked ls-C runtime.
+        auto checked = [&](const string &name, const string &result, const std::vector<string> &params) {
+            table.emplace("cstd_" + name, Import{"lsc", "lsc_" + name, result, params});
+        };
+        table.emplace("cstd_fopen", Import{"lsc", "lsc_try_fopen", handle, {"const char *", "const char *"}});
+        checked("fclose", "int", {handle});
+        checked("fseek", "int", {handle, "long", "int"});
+        checked("feof", "int", {handle});
+        checked("fputs", "int", {"const char *", handle});
+        checked("fgets", "char *", {"char *", "int", handle});
+        checked("fgetc", "int", {handle});
+        checked("fputc", "int", {"int", handle});
+        checked("fflush", "int", {handle});
+        checked("ferror", "int", {handle});
+        checked("ftell", "long", {handle});
+        checked("fread", "unsigned long", {"void *", "unsigned long", "unsigned long", handle});
+        checked("fwrite", "unsigned long", {"const void *", "unsigned long", "unsigned long", handle});
+        checked("readfile", "char *", {"const char *"});
+        checked("writefile", "int", {"const char *", "const char *", "const char *"});
         return table;
     }
 
@@ -98,12 +118,23 @@ namespace lsc {
     string declarations(const string &requested) {
         const string module = requested == "graphics" ? "gfx" : requested;
         string source;
+        if (module == "cstd") {
+            source = "typedef signed char int8_t; typedef unsigned char uint8_t; "
+                     "typedef short int16_t; typedef unsigned short uint16_t; "
+                     "typedef int int32_t; typedef unsigned int uint32_t; "
+                     "typedef long long int64_t; typedef unsigned long long uint64_t; "
+                     "char *cstd_eval(const char *source); ";
+        }
         for (const auto &[name, entry] : imports()) {
+            if (module == "cstd" && imports().contains("cstd_" + name))
+                continue;
+            if (name.starts_with("cstd_") && module != "cstd")
+                continue;
             if (module == "cstd" ? entry.module == "sdl" || entry.module == "mxvk" || entry.module == "gfx" :
                 module != entry.module && !(module == "std" && entry.module == "lsc"))
                 continue;
             const string result = module == "cstd" && name == "abs" ? "unsigned int" : entry.result;
-            source += result + " " + (module == "cstd" ? "cstd_" : "") + name + "(";
+            source += result + " " + (module == "cstd" && !name.starts_with("cstd_") ? "cstd_" : "") + name + "(";
             if (entry.parameters.empty())
                 source += "void";
             for (size_t i = 0; i < entry.parameters.size(); ++i)

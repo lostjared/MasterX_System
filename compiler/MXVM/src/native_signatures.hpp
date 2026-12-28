@@ -20,6 +20,11 @@ constexpr const char *mxvk_return_slot = std::is_floating_point_v<T> ? "f" : "i"
 
 // Native helpers with fixed C ABI signatures.
 inline const std::unordered_map<std::string, NativeSignature> native_signatures = {
+    {"cstd_ready", {"cstd", "int", "void", "i"}},
+    {"cstd_dir_path_text", {"cstd", "const char *", "unsigned long long, int", "p"}},
+#define CSTD_API(result, name, params, args, slot) {#name, {"cstd", #result, #params, slot}},
+#include "../modules/cstd/api.def"
+#undef CSTD_API
 #define GFX_API(result, name, params, args, slot) {#name, {"gfx", #result, #params, slot}},
 #include "../modules/gfx/api.def"
 #undef GFX_API

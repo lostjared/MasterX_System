@@ -1,12 +1,12 @@
 #pragma once
 
 #include <MXParser/semantic.hpp>
-#include <set>
+#include <map>
 #include <string>
 #include <utility>
 
 namespace lsc {
-    using BufferCalls = std::set<std::pair<size_t, size_t>>;
+    using FormatCalls = std::map<std::pair<size_t, size_t>, std::string>;
     std::string generate(const mx::ProgramNode &program, const mx::SemanticAnalyzer &semantics,
-                         const std::string &sourceStem, const BufferCalls &buffers = {});
+                         const std::string &sourceStem, const FormatCalls &formats = {});
 }

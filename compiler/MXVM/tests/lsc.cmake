@@ -168,6 +168,69 @@ if(NOT actual MATCHES "invoke delay," OR NOT actual MATCHES "invoke mxvk_width")
     message(FATAL_ERROR "Expected SDL and MXVK imports")
 endif()
 
+configure_file("${CMAKE_CURRENT_LIST_DIR}/../src/cfrontend/scores.c" "${WORK_DIR}/scores.c" COPYONLY)
+check_program(scores "Ada A-1 scored 23" --module cstd)
+
+file(WRITE "${WORK_DIR}/streams.c" [=[
+using cstd;
+int main(void) {
+    if (cstd_writefile("input.txt", "w", "12x34!") != 0) return 1;
+    char *saved = cstd_readfile("input.txt");
+    if (!saved || cstd_strcmp(saved, "12x34!")) return 2;
+    cstd_free(saved);
+    uint64_t f = cstd_fopen("input.txt", "rb");
+    if (cstd_fclose(stdout) != -1 || cstd_fopen("input.txt", "bogus") != 0) return 8;
+    int a, b, used;
+    if (cstd_fscanf(f, "%dx%d%n", &a, &b, &used) != 2 || used != 5) return 3;
+    if (cstd_fgetc(f) != '!' || cstd_ftell(f) != 6 || cstd_fclose(f)) return 4;
+    if (cstd_fclose(f) != -1 || cstd_fgetc(f) != -1) return 9;
+    f = cstd_fopen("bytes.bin", "wb");
+    char bytes[4] = {'A', 0, 'B', 'C'};
+    if (cstd_fwrite(bytes, 2, 2, f) != 2 || cstd_fputc('D', f) != 'D' || cstd_fclose(f)) return 5;
+    f = cstd_fopen("bytes.bin", "rb");
+    char buf[6];
+    if (cstd_fread(buf, 2, 3, f) != 2 || buf[1] != 0 || buf[4] != 'D' || cstd_fclose(f)) return 6;
+    if (cstd_snprintf(0, 0, "%d", 123) != 3) return 10;
+    double value;
+    unsigned int hex;
+    char letter;
+    if (cstd_sscanf("0x2a, 1.25e1 X", "%x%*1[,] %lf %c", &hex, &value, &letter) != 3) return 7;
+    char msg[64];
+    cstd_sprintf(msg, "%d %d %u %.1f %c", a, b, hex, value, letter);
+    cstd_fprintf(stdout, "%s\n", msg);
+    return 0;
+}
+]=])
+check_program(streams "12 34 42 12.5 X")
+
+if(CSTD_RUNTIME)
+    set(ENV{MXVM_CSTD_LIBRARY} "${CSTD_RUNTIME}")
+    file(WRITE "${WORK_DIR}/sdk.c" [=[
+using cstd;
+int main(void) {
+    if (cstd_time() <= 0 || cstd_clock_seconds() < 0.0 || !cstd_isxdigit('e')) return 1;
+    long long re = cstd_regex_capture("a123", "([0-9]+)", 0);
+    if (re <= 0 || cstd_regex_group_start(re, 1) != 1 || cstd_regex_close(re)) return 2;
+    long long dir = cstd_dir_open(".", "");
+    char path[1024];
+    int length = cstd_dir_path(dir, 0, path, sizeof path);
+    if (length <= 0 || length != cstd_strlen(path) || cstd_dir_path(dir, 0, 0, 0) != length) return 3;
+    if (cstd_dir_close(dir) || cstd_dir_path(dir, 0, path, sizeof path) != -1) return 4;
+    cstd_printf("%lld %llu %.1f %lld\n", cstd_strtoll("ff", 16), cstd_strspn("abc1", "abc"),
+                cstd_fmin(2.0, 3.0), cstd_strchr_index("xy", 'z'));
+    return 0;
+}
+]=])
+    check_program(sdk "255 3 2.0 -1")
+    set(ENV{MXVM_CSTD_LIBRARY} "${WORK_DIR}/missing-cstd-library")
+    execute_process(COMMAND "${MXVMC}" sdk.mxvm WORKING_DIRECTORY "${WORK_DIR}"
+        RESULT_VARIABLE status ERROR_VARIABLE errors)
+    if(NOT status STREQUAL "1" OR NOT errors MATCHES "cannot load .*missing-cstd-library")
+        message(FATAL_ERROR "Expected missing cstd runtime diagnostic, got ${status}: ${errors}")
+    endif()
+    set(ENV{MXVM_CSTD_LIBRARY} "${CSTD_RUNTIME}")
+endif()
+
 function(reject source)
     file(WRITE "${WORK_DIR}/bad.c" "${source}")
     file(WRITE "${WORK_DIR}/keep.mxvm" "previous")
@@ -179,6 +242,9 @@ function(reject source)
     endif()
 endfunction()
 
+reject("using cstd; int main(void) { return cstd_sscanf(\"5\", \"%d\", 3); }")
+reject("using cstd; int main(void) { return cstd_fprintf(\"invalid\", \"%d\", 3); }")
+reject("using cstd; int main(void) { cstd_eval(\"1\"); return 0; }")
 reject("int main(void) { return 1;")
 reject("int main(void) { return undeclared; }")
 reject("int sqrt(int x); int main(void) { return sqrt(1); }")
@@ -196,7 +262,7 @@ endif()
 
 function(runtime_error body diagnostic)
     file(WRITE "${WORK_DIR}/fault.c" "int main(void) { ${body} }")
-    run_checked("${LSC}" fault.c --module std --module io)
+    run_checked("${LSC}" fault.c --module std --module io --module cstd)
     execute_process(COMMAND "${MXVMC}" fault.mxvm WORKING_DIRECTORY "${WORK_DIR}"
         RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
     if(NOT status STREQUAL "1" OR NOT errors MATCHES "${diagnostic}")
@@ -213,3 +279,10 @@ runtime_error("int *p = malloc(4); free(p); free(p); return 0;" "repeated free")
 runtime_error("int x = 2147483647; return x + 1;" "overflow")
 runtime_error("int n = 32; return 1 << n;" "shift count")
 runtime_error("return fclose(1234);" "file handle")
+runtime_error("return fopen(\"bad\", \"invalid\") != 0;" "invalid file mode")
+runtime_error("char buf[2]; return cstd_sscanf(\"abc\", \"%s\", buf);" "bounds")
+runtime_error("int x; return cstd_sscanf(\"1\", \"%lf\", &x);" "incompatible scanf")
+runtime_error("char buf[4]; return cstd_sscanf(\"abc\", \"%[abc\", buf);" "unterminated scanf")
+runtime_error("char buf[2]; return cstd_sprintf(buf, \"abc\");" "bounds")
+runtime_error("char buf[2]; return cstd_fread(buf, 1048576, 2, stdin);" "transfer size")
+runtime_error("char buf[1]; return cstd_fgets(buf, 3, stdin) != 0;" "bounds")

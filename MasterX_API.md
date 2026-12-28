@@ -8,6 +8,10 @@ title bars, window focus, clipping, minimize and maximize controls, and taskbar.
 
 For MXVM Pascal binary I/O and text formatting, see the [MXVM IO module](https://github.com/lostjared/MasterX_System/blob/main/compiler/MXVM/mainpage.md).
 
+For ls-C programs compiled with `lsc2mxvm`, see the [MXVM ls-C standard library](compiler/MXVM/README.md#ls-c-standard-library)
+and [score-file example](compiler/MXVM/src/cfrontend/scores.c). Use `using cstd;`
+to access file I/O, formatted input and output, regex, directory and time functions.
+
 For the separate MXCMD shell, see [C standard library commands](cmd/README.md#c-standard-library-commands)
 and [Perl-compatible regular expressions](cmd/README.md#perl-compatible-regular-expressions).
 

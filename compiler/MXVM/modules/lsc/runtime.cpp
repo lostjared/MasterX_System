@@ -1,4 +1,8 @@
 #include "runtime.hpp"
+#include "scan.hpp"
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -9,6 +13,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -357,13 +362,172 @@ I lsc_ctype(I value) {
 
 // Only opaque IDs cross into ls-C. The io module borrows a stream for
 // one call, or takes ownership when it is about to call fclose.
-I lsc_fopen(I path, I mode) {
+namespace {
+    bool validMode(const string &mode) {
+        return mode.find_first_of("rwa") == 0 && mode.find_first_of("rwa", 1) == string::npos &&
+               mode.find_first_not_of("rwa+b") == string::npos &&
+               std::count(mode.begin(), mode.end(), '+') <= 1 &&
+               std::count(mode.begin(), mode.end(), 'b') <= 1;
+    }
+
+    FILE *stream(I id) {
+        if (id == -1) return stdin;
+        if (id == -2) return stdout;
+        if (id == -3) return stderr;
+        auto it = state.files.find(id);
+        return it != state.files.end() ? it->second.get() : nullptr;
+    }
+
+    void storeBytes(I dest, std::string_view data, bool terminate) {
+        locate(dest, I(data.size()) + terminate, true);
+        for (char c : data)
+            cell(dest++, 1, true).bits = int8_t(c);
+        if (terminate)
+            cell(dest, 1, true).bits = 0;
+    }
+}
+
+I lsc_dir_path(I dest, I capacity, const char *path) {
+    return checked([&]() -> I {
+        if (!path || capacity < 0)
+            return -1;
+        std::string_view value(path);
+        if (I(value.size()) < capacity)
+            storeBytes(dest, value, true);
+        return I(value.size());
+    });
+}
+
+// The SDK returns an error status for closed IDs. Plain io imports keep
+// their existing diagnostic via lsc_file and share the same table.
+I lsc_fclose(I id) {
+    return checked([&] {
+        auto it = state.files.find(id);
+        if (it == state.files.end())
+            return -1;
+        int result = std::fclose(it->second.release());
+        state.files.erase(it);
+        return result ? -1 : 0;
+    });
+}
+I lsc_fseek(I id, I offset, I origin) {
+    return checked([&] {
+        constexpr int origins[] = {SEEK_SET, SEEK_CUR, SEEK_END};
+        auto *file = stream(id);
+        if (!file || origin < 0 || origin > 2 || !std::in_range<long>(offset))
+            return -1;
+        return std::fseek(file, long(offset), origins[origin]) ? -1 : 0;
+    });
+}
+
+namespace {
+    template<class F> I withFile(I id, F function) {
+        return checked([&]() -> I {
+            if (auto *file = stream(id))
+                return function(file);
+            return -1;
+        });
+    }
+}
+I lsc_fgetc(I id) { return withFile(id, std::fgetc); }
+I lsc_fputc(I c, I id) { return withFile(id, [&](FILE *f) { return std::fputc(int(c), f); }); }
+I lsc_fputs(I source, I id) { return withFile(id, [&](FILE *f) { return std::fputs(text(source).c_str(), f); }); }
+I lsc_fflush(I id) { return id == -1 ? -1 : withFile(id, std::fflush); }
+I lsc_feof(I id) { return withFile(id, [](FILE *f) { return std::feof(f) != 0; }); }
+I lsc_ferror(I id) { return withFile(id, [](FILE *f) { return std::ferror(f) != 0; }); }
+I lsc_ftell(I id) { return withFile(id, std::ftell); }
+
+I lsc_fgets(I dest, I capacity, I id) {
+    return checked([&]() -> I {
+        auto *file = stream(id);
+        if (!file || capacity <= 0)
+            return 0;
+        locate(dest, capacity, true);
+        I n = 0;
+        while (n < capacity - 1) {
+            const int c = std::fgetc(file);
+            if (c == EOF) {
+                if (!n || std::ferror(file))
+                    return 0;
+                break;
+            }
+            cell(dest + n++, 1, true).bits = int8_t(c);
+            if (c == '\n')
+                break;
+        }
+        cell(dest + n, 1, true).bits = 0;
+        return dest;
+    });
+}
+
+namespace {
+    I transfer(I buffer, I size, I count, I id, bool reading) {
+        if (!size || !count)
+            return 0;
+        require(size > 0 && count > 0 && size <= limit / count, "invalid file transfer size");
+        const auto bytes = size * count;
+        auto *file = stream(id);
+        if (!file)
+            return 0;
+        locate(buffer, bytes, reading);
+        string data(size_t(bytes), '\0');
+        if (reading) {
+            data.resize(std::fread(data.data(), 1, data.size(), file));
+            storeBytes(buffer, data, false);
+            return I(data.size()) / size;
+        }
+        for (char &c : data)
+            c = char(cell(buffer++, 1, false).bits);
+        return I(std::fwrite(data.data(), size_t(size), size_t(count), file));
+    }
+}
+I lsc_fread(I buffer, I size, I count, I id) {
+    return checked([&] { return transfer(buffer, size, count, id, true); });
+}
+I lsc_fwrite(I buffer, I size, I count, I id) {
+    return checked([&] { return transfer(buffer, size, count, id, false); });
+}
+
+I lsc_readfile(I path) {
+    return checked([&]() -> I {
+        Run::File file(std::fopen(text(path).c_str(), "r"), &std::fclose);
+        if (!file)
+            return 0;
+        string data;
+        for (int c; (c = std::fgetc(file.get())) != EOF;) {
+            if (I(data.size()) + 1 >= limit - state.used)
+                return 0;
+            data += char(c);
+        }
+        if (std::ferror(file.get()))
+            return 0;
+        I dest = allocate(I(data.size()) + 1, 2);
+        if (dest)
+            storeBytes(dest, data, true);
+        return dest;
+    });
+}
+
+I lsc_writefile(I path, I mode, I source) {
+    return checked([&] {
+        const auto flags = text(mode);
+        if (!validMode(flags) || flags.front() == 'r')
+            return -1;
+        const auto data = text(source);
+        Run::File file(std::fopen(text(path).c_str(), flags.c_str()), &std::fclose);
+        if (!file || std::fwrite(data.data(), 1, data.size(), file.get()) != data.size())
+            return -1;
+        return std::fclose(file.release());
+    });
+}
+
+static I openFile(I path, I mode, bool strict) {
     return checked([&]() -> I {
         const auto flags = text(mode);
-        require(!flags.empty() && flags.find_first_not_of("rwa+b") == string::npos &&
-                flags.find_first_of("rwa") == 0 && flags.find_first_of("rwa", 1) == string::npos &&
-                std::count(flags.begin(), flags.end(), '+') <= 1 &&
-                std::count(flags.begin(), flags.end(), 'b') <= 1, "invalid file mode");
+        if (!validMode(flags)) {
+            require(!strict, "invalid file mode");
+            return 0;
+        }
         require(state.nextFile < INT64_MAX, "too many file handles");
         Run::File file(std::fopen(text(path).c_str(), flags.c_str()), &std::fclose);
         if (!file)
@@ -373,15 +537,18 @@ I lsc_fopen(I path, I mode) {
         return id;
     });
 }
+I lsc_fopen(I path, I mode) { return openFile(path, mode, true); }
+I lsc_try_fopen(I path, I mode) { return openFile(path, mode, false); }
+
 void *lsc_file(I id, I close) {
     return checked([&]() -> void * {
         auto it = state.files.find(id);
         require(it != state.files.end(), "invalid or closed file handle");
         if (!close)
             return it->second.get();
-        auto *stream = it->second.release();
+        auto *file = it->second.release();
         state.files.erase(it);
-        return stream;
+        return file;
     });
 }
 void lsc_arg(I type, I value) {
@@ -524,21 +691,87 @@ namespace {
     };
 }
 
+I lsc_fprintf(I id, I format) {
+    return checked([&]() -> I {
+        auto *file = stream(id);
+        auto output = Formatter(format).render();
+        state.arguments.clear();
+        return file && std::fwrite(output.data(), 1, output.size(), file) == output.size() ? I(output.size()) : -1;
+    });
+}
+
 I lsc_printf(I format, I dest, I capacity) {
+    if (capacity == -1)
+        return lsc_fprintf(-2, format);
     return checked([&]() -> I {
         auto output = Formatter(format).render();
         state.arguments.clear();
-        if (capacity == -1) {
-            if (std::fwrite(output.data(), 1, output.size(), stdout) != output.size())
-                return -1;
-        } else if (capacity) {
-            require(capacity > 0, "negative buffer capacity");
-            I count = std::min<I>(capacity - 1, I(output.size()));
-            locate(dest, count + 1, true);
-            for (I i = 0; i < count; ++i)
-                cell(dest + i, 1, true).bits = int8_t(output[size_t(i)]);
-            cell(dest + count, 1, true).bits = 0;
-        }
+        if (capacity == -2)
+            capacity = I(output.size()) + 1;
+        require(capacity >= 0, "negative buffer capacity");
+        if (capacity)
+            storeBytes(dest, std::string_view(output).substr(0, size_t(capacity - 1)), true);
         return I(output.size());
+    });
+}
+
+I lsc_scan(I source, I format, I fromString) {
+    return checked([&] {
+        FILE *file = fromString ? nullptr : stream(source);
+        if (!fromString && !file) {
+            state.arguments.clear();
+            return -1;
+        }
+        lsc::ScanInput input(file, fromString ? text(source) : string{}, limit);
+        size_t arg = 0;
+        auto destination = [&](I code) {
+            require(arg < state.arguments.size(), "missing scanf destination");
+            const auto target = state.arguments[arg++];
+            require(target.type == code, "incompatible scanf destination");
+            return target.bits;
+        };
+        int result = input.scan(text(format), [&](char c, std::string_view length, const string &item, bool skip) {
+            if (c == 'c' || c == 's' || c == '[') {
+                if (!skip)
+                    storeBytes(destination(101), item, c != 'c');
+                return true;
+            }
+            char *end = nullptr;
+            errno = 0;
+            if (std::strchr("fFeEgGaA", c)) {
+                double value = std::strtod(item.c_str(), &end);
+                if (end != item.data() + item.size() || errno == ERANGE || !std::isfinite(value))
+                    return false;
+                if (length.empty()) {
+                    if (std::abs(value) > std::numeric_limits<float>::max())
+                        return false;
+                    value = float(value);
+                }
+                if (!skip) {
+                    I code = length.empty() ? 112 : length == "l" ? 113 : 114;
+                    cell(destination(code), code == 112 ? 32 : code == 113 ? 64 : 80, true).bits = std::bit_cast<I>(value);
+                }
+                return true;
+            }
+            const int base = c == 'i' ? 0 : c == 'o' ? 8 : c == 'x' || c == 'X' ? 16 : 10;
+            const bool isSigned = c == 'd' || c == 'i' || c == 'n';
+            I bytes = length == "hh" ? 1 : length == "h" ? 2 : length.empty() ? 4 : 8;
+            I code = bytes == 1 ? 102 : bytes == 2 ? 103 : bytes == 4 ? 104 : length == "ll" ? 106 : 105;
+            bool negative = item.front() == '-';
+            auto digits = item.c_str() + (negative || item.front() == '+');
+            U magnitude = std::strtoull(digits, &end, base);
+            if (end == digits || end != item.data() + item.size() || errno == ERANGE)
+                return false;
+            U mask = UINT64_MAX >> (64 - bytes * 8);
+            if (!skip) {
+                if (magnitude > (isSigned ? (mask >> 1) + negative : mask))
+                    return false;
+                I value = I(negative ? U(0) - magnitude : magnitude);
+                cell(destination(isSigned ? code : code + 5), isSigned ? bytes : -bytes, true).bits = value;
+            }
+            return true;
+        });
+        state.arguments.clear();
+        return result;
     });
 }

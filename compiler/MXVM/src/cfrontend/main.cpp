@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -12,8 +13,14 @@
 
 namespace fs = std::filesystem;
 
+using Aliases = std::set<std::string>;
+static const Aliases formattedFunctions = {
+    "cstd_printf", "cstd_sprintf", "cstd_snprintf", "cstd_fprintf",
+    "cstd_scanf", "cstd_sscanf", "cstd_fscanf"
+};
+
 // Use the SDK lexer so import markers in strings and comments stay untouched.
-static std::string readImports(std::istream &input, bool &printfAlias, bool &snprintfAlias) {
+static std::string readImports(std::istream &input, Aliases &aliases) {
     mx::Scanner lexer(input);
     std::string declarations, statement;
     bool variadic = false;
@@ -30,10 +37,10 @@ static std::string readImports(std::istream &input, bool &printfAlias, bool &snp
         if (word == ";") {
             if (!variadic)
                 declarations += statement;
-            else if (statement.find(" cstd_printf ") != std::string::npos)
-                printfAlias = true;
-            else if (statement.find(" cstd_snprintf ") != std::string::npos)
-                snprintfAlias = true;
+            else
+                for (const auto &name : formattedFunctions)
+                    if (statement.find(" " + name + " ") != std::string::npos)
+                        aliases.insert(name);
             statement.clear();
             variadic = false;
         }
@@ -43,12 +50,23 @@ static std::string readImports(std::istream &input, bool &printfAlias, bool &snp
     return declarations;
 }
 
-// Resolve leading "using module;" directives and the two cstd variadic
-// aliases before MXParser validation. Retain the location of each buffer
-// call because both aliases use the SDK's built-in printf signature.
-static std::string prepare(std::string source, std::string declarations, bool printfAlias,
-                           bool snprintfAlias, lsc::BufferCalls &buffers) {
-    if (!printfAlias && !snprintfAlias && source.find("using") == std::string::npos)
+// A full cstd header has already supplied the fixed-width typedefs. MXParser
+// rejects repeated typedefs, even if both definitions are identical.
+static void addModule(const std::string &module, std::string &declarations, Aliases &aliases) {
+    if (module == "cstd") {
+        if (aliases == formattedFunctions)
+            return;
+        aliases = formattedFunctions;
+    }
+    declarations += lsc::declarations(module);
+}
+
+// MXParser only grants variadic syntax to its built-in printf. Keep the
+// original operation by source position, and supply a dummy first format
+// so file handles and writable buffers are validated by our own lowering.
+static std::string prepare(std::string source, std::string declarations, Aliases aliases,
+                           lsc::FormatCalls &formats) {
+    if (aliases.empty() && source.find("using") == std::string::npos)
         return declarations + source;
 
     std::istringstream stream(source);
@@ -64,12 +82,11 @@ static std::string prepare(std::string source, std::string declarations, bool pr
     size_t i = 0;
     while (i + 2 < tokens.size() && tokens[i].get_token() == "using" &&
            tokens[i + 1].get_type() == mx::TOKEN_TYPE::IDENTIFIER && tokens[i + 2].get_token() == ";") {
-        const auto &module = tokens[i + 1].get_token();
-        declarations += lsc::declarations(module);
-        printfAlias |= module == "cstd";
-        snprintfAlias |= module == "cstd";
+        addModule(tokens[i + 1].get_token(), declarations, aliases);
         i += 3;
     }
+    if (!aliases.empty())
+        declarations += "const unsigned long long stdin = ~0ULL, stdout = ~1ULL, stderr = ~2ULL; ";
     size_t line = 1, start = 0;
     for (; i < tokens.size(); ++i) {
         const auto &token = tokens[i];
@@ -79,11 +96,12 @@ static std::string prepare(std::string source, std::string declarations, bool pr
             line = token.get_line();
         }
         const auto &word = token.get_token();
-        if (snprintfAlias && word == "cstd_snprintf") {
-            buffers.emplace(line, declarations.size() - start + 1);
-            declarations += "lsprintf";
+        if (aliases.contains(word) && i + 1 < tokens.size() && tokens[i + 1].get_token() == "(") {
+            formats.emplace(std::make_pair(line, declarations.size() - start + 1), word);
+            declarations += "lsprintf ( \"\" ,";
+            ++i;
         } else {
-            declarations += printfAlias && word == "cstd_printf" ? "lsprintf" : word;
+            declarations += word;
         }
         declarations += ' ';
     }
@@ -105,24 +123,25 @@ int main(int argc, char **argv) {
         const fs::path input(argv[1]);
         fs::path destination;
         std::string declarations;
-        bool printfAlias = false, snprintfAlias = false;
+        Aliases aliases;
+        std::vector<std::string> modules;
         for (int i = 2; i < argc; i += 2) {
             const std::string_view option = argv[i];
             if (option == "-o" && destination.empty()) {
                 destination = argv[i + 1];
             } else if (option == "--module") {
-                declarations += lsc::declarations(argv[i + 1]);
-                if (std::string_view(argv[i + 1]) == "cstd")
-                    printfAlias = snprintfAlias = true;
+                modules.emplace_back(argv[i + 1]);
             } else if (option == "--imports") {
                 std::ifstream header(argv[i + 1]);
                 if (!header)
                     throw std::runtime_error("cannot open " + std::string(argv[i + 1]));
-                declarations += readImports(header, printfAlias, snprintfAlias);
+                declarations += readImports(header, aliases);
             } else {
                 throw std::runtime_error(usage);
             }
         }
+        for (const auto &module : modules)
+            addModule(module, declarations, aliases);
         const bool fromStdin = input == "-";
         std::ifstream fileInput;
         if (!fromStdin) {
@@ -131,17 +150,17 @@ int main(int argc, char **argv) {
                 throw std::runtime_error("cannot open input");
         }
         std::istream &source = fromStdin ? std::cin : fileInput;
-        lsc::BufferCalls buffers;
+        lsc::FormatCalls formats;
         std::string contents(std::istreambuf_iterator<char>(source), {});
         std::istringstream combined(prepare(std::move(contents), std::move(declarations),
-                                           printfAlias, snprintfAlias, buffers));
+                                           std::move(aliases), formats));
         mx::Parser parser(combined);
         auto program = parser.parse_program();
         if (source.bad() || !program)
             throw std::runtime_error("could not read translation unit");
         mx::SemanticAnalyzer semantics;
         semantics.validate(*program);
-        const auto ir = lsc::generate(*program, semantics, fromStdin ? "stdin" : input.stem().string(), buffers);
+        const auto ir = lsc::generate(*program, semantics, fromStdin ? "stdin" : input.stem().string(), formats);
 
         if (destination.empty() ? fromStdin : destination == "-") {
             if (!(std::cout << ir << std::flush))

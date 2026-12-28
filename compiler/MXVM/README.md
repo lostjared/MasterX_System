@@ -140,17 +140,47 @@ the same native symbols and module files as Pascal.
 | `std` | `sqrt`, `pow`, `sin`, `rand`, `toupper`, `atoi`, `argc`, `argv` |
 | `string` | `strlen`, `strcmp`, `strfind`, `pos`, `strtoint`, `inttostr`, `realtostr`, `copy`, `insert`, `delete` |
 | `io` | `seed_random`, `rand_number`, `fopen`, `fputs`, `fsize`, `fseek`, `feof`, `fclose`. Store file IDs in `unsigned long long`. An open failure returns zero. |
+| [`cstd`](#ls-c-standard-library) | ls-C file and console I/O, formatted strings, memory, math, character classification, regular expressions, directory listings and time. |
 | `sdl` | Use the Pascal prefix, for example `sdl_init`, `sdl_create_window`, `sdl_poll_event`, `sdl_quit`. Execution requires `WITH_SDL=ON`. |
 | [`gfx`](#ls-c-graphics-module) | Use `using graphics;` or `using gfx;` for the ls-C `gfx_*` API. Execution requires the installed `ls-graphics` library. |
 | `mxvk` | Use `mxvk_open_window`, `mxvk_present`, `mxvk_close` and the other compatible MXVM exports. `mxvk_open` selects a window with vsync. Execution requires `WITH_MXVK=ON` and the MXVK runtime. |
 
-`using cstd;` supplies compatible `cstd_` aliases, including `cstd_printf`,
-`cstd_snprintf`, `cstd_malloc`, `cstd_calloc` and `cstd_free`. The option
-`--imports path/to/declarations.ls-h` reads typedefs and `__import__`
+The option `--imports path/to/declarations.ls-h` reads typedefs and `__import__`
 prototypes from an existing MXParser header. Conversion does not load
 arbitrary shared libraries. Calls must resolve to an ls-C definition or
 a compatible [MXVM binding](src/cfrontend/imports.cpp). Other variadic imports,
 native output buffers and raw host pointers are unsupported.
+
+#### ls-C standard library
+
+Use `using cstd;`, pass `--module cstd`, or load the SDK's `cstd.ls-h` with
+`--imports`. The [scores example](src/cfrontend/scores.c) writes `scores.txt`
+in the working directory, reads it back with `cstd_fgets` and parses the
+record with `cstd_sscanf`. From the MXVM source directory, run
+
+```sh
+lsc2mxvm src/cfrontend/scores.c -o scores.mxvm
+mxvmc scores.mxvm --action translate --target bytecode -o scores.mx
+mxvmc --run scores.mx
+```
+
+The frontend reuses MXVM's standard math and string operations. The `lsc`
+runtime checks virtual pointers, file IDs, `stdin`, `stdout`, `stderr` and
+formatted arguments. Scanning supports integer and floating conversions,
+field widths, assignment suppression, `%s`, `%c`, scansets and `%n`.
+Use byte arrays for block I/O and release `cstd_readfile` results with
+`cstd_free`. Close files, regex captures and directory listings with
+`cstd_fclose`, `cstd_regex_close` and `cstd_dir_close`.
+
+The [`cstd` module](modules/cstd/api.def) loads the installed SDK for
+additional math, character, string, regex, directory, console and time calls.
+Programs that use these calls need `cstd.dll`, `libcstd.so` or `libcstd.dylib`
+and its dependencies at runtime. CMake searches the SDK installation and
+accepts `-DCSTD_RUNTIME_LIBRARY=/path/to/library`. Set `MXVM_CSTD_LIBRARY`
+to an absolute library path to override discovery at runtime. The compiler
+can emit IR without loading that library.
+
+`cstd_eval` needs a live interpreter and cannot be compiled to MXVM.
 
 #### Runtime and limits
 
@@ -471,6 +501,7 @@ External functions are called with `invoke` (bytecode) or normal call syntax (Pa
 | **io** | File I/O, RNG | `fopen`, `fclose`, `fread`, `fwrite`, `fseek`, `fprintf`, `feof`, `fgets`, `fputs`, `rand_number`, `seed_random` |
 | **std** | Math, memory, system | `abs`, `sqrt`, `sin`, `cos`, `pow`, `malloc`, `free`, `memcpy`, `atoi`, `system`, `argc`, `argv` |
 | **string** | String manipulation | `strlen`, `strcmp`, `strncpy`, `strncat`, `snprintf`, `strfind`, `substr` |
+| **cstd** | ls-C SDK bridge | `cstd_time`, `cstd_clock_seconds`, `cstd_regex_match`, `cstd_dir_open`, `cstd_strtoll` |
 | **sdl** | SDL3/SDL3_ttf graphics | Window, renderer, textures, events, audio, text rendering |
 
 ---

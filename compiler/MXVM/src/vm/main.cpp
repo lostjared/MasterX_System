@@ -153,7 +153,8 @@ static std::optional<std::filesystem::path> find_macos_runtime_dir(const Args &a
     if (error)
         return std::nullopt;
     const auto build_sdk = libraries.parent_path().parent_path() / "sdk" / "lib";
-    const auto filename = module == "gfx" ? "libls-graphics.dylib" : "libls-mxvk.dylib";
+    const auto filename = module == "gfx" ? "libls-graphics.dylib" :
+                          module == "cstd" ? "libcstd.dylib" : "libls-mxvk.dylib";
     for (const auto &directory : {libraries, module_directory(args, module), build_sdk}) {
         if (std::filesystem::is_regular_file(directory / filename, error))
             return std::filesystem::absolute(directory);
@@ -188,14 +189,14 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
         }
         command << '"' << archive->string() << "\" ";
     }
-    if (!msvc && (modules.contains("lsc") || modules.contains("gfx"))) {
+    if (!msvc && (modules.contains("lsc") || modules.contains("gfx") || modules.contains("cstd"))) {
         command << (args.platform == mxvm::Platform::DARWIN ? "-lc++ " : "-lstdc++ ");
     }
 #ifdef __APPLE__
     if (!msvc) {
         std::set<std::filesystem::path> runtime_dirs;
         for (const auto &module : modules) {
-            if (module == "gfx" || module == "mxvk") {
+            if (module == "gfx" || module == "mxvk" || module == "cstd") {
                 if (auto dir = find_macos_runtime_dir(args, module))
                     runtime_dirs.insert(*dir);
             }
@@ -239,7 +240,8 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
 #endif
         }
     }
-    if (!msvc && args.platform == mxvm::Platform::LINUX && (modules.contains("mxvk") || modules.contains("gfx")))
+    if (!msvc && args.platform == mxvm::Platform::LINUX &&
+        (modules.contains("mxvk") || modules.contains("gfx") || modules.contains("cstd")))
         command << "-ldl ";
 }
 
