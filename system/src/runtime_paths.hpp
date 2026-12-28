@@ -6,11 +6,32 @@
 
 #include "sdl_compat.hpp"
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string_view>
 #include <vector>
 
 namespace mx {
+#if defined(MASTERX_MXCMD) && !defined(_WIN32)
+// Installed Unix builds share a bin directory with the CLI. Build trees
+// keep tools under bin/ beside MasterX. The app launcher handles macOS bundles.
+inline void addBundledBinToPath(const std::filesystem::path &directory) {
+  if (directory.empty())
+    return;
+  for (const auto &bin : {directory / "bin", directory}) {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(bin / "mxcmd-cli", error))
+      continue;
+    const char *oldPath = std::getenv("PATH");
+    const auto path = bin.string() + ":" + (oldPath && *oldPath ? oldPath : "/usr/bin:/bin");
+    if (setenv("PATH", path.c_str(), 1) != 0)
+      std::perror("MasterX: failed to add bundled tools to PATH");
+    return;
+  }
+}
+#endif
+
 /** @brief Converts a filesystem path to a UTF-8 string. */
 inline std::filesystem::path utf8Path(std::string_view path) {
   return std::filesystem::path(std::u8string(path.begin(), path.end()));

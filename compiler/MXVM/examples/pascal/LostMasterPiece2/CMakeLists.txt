@@ -12,6 +12,7 @@ foreach(asset IN LISTS assets)
     configure_file("${asset}" "${asset}" COPYONLY)
 endforeach()
 configure_file(README.md README.md COPYONLY)
+configure_file(../../../licenses/Hack.txt Hack-LICENSE.txt COPYONLY)
 
 find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin" REQUIRED)
 file(GLOB shaders CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"

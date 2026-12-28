@@ -132,7 +132,15 @@ namespace scan {
         template<typename Ch, typename String>
         std::optional<Ch> StringBuffer<Ch, String>::backward_step(int num) {
             if (static_cast<int>(index) >= num) {
-                index -= num;
+                while (num-- > 0) {
+                    if (buffer_[--index] == '\n') {
+                        --currentLine;
+                        const auto previous = index ? buffer_.rfind('\n', index - 1) : String::npos;
+                        currentColumn = previous == String::npos ? index + 1 : index - previous;
+                    } else if (currentColumn > 1) {
+                        --currentColumn;
+                    }
+                }
                 return buffer_[index];
             }
             return std::nullopt;
@@ -245,11 +253,8 @@ namespace scan {
             using string_type = String;
             Token() = default;
             Token(const types::TokenType &t) : type{t} {}
-            Token(const Token<Ch,String> &t) : type{t.type}, value{t.value}, line{t.line}, col{t.col}, filename{t.filename} {}
-            Token(Token<Ch,String>  &&t) : type{t.type}, value{std::move(t.value)}, line{t.line}, col{t.col}, filename{t.filename} {}
+            bool interpolate = false;
             Token<Ch,String> &operator=(const types::TokenType &type);
-            Token<Ch,String> &operator=(const Token<Ch,String> &t);
-            Token<Ch,String> &operator=(Token<Ch,String> &&t);
             void setToken(const types::TokenType &type, const String &value);
             string_type getTokenValue() const { return value; }
             types::TokenType getTokenType() const { return type; }
@@ -259,9 +264,9 @@ namespace scan {
             void set_filename(const std::string &filename) { this->filename = filename; }
             std::string get_filename() const { return this->filename; }
         private:
-            types::TokenType type;
+            types::TokenType type = types::TokenType::TT_NULL;
             string_type value;
-            uint64_t line, col;
+            uint64_t line = 0, col = 0;
             std::string filename;
         };
         
@@ -276,18 +281,6 @@ namespace scan {
             setToken(type, value);
             return *this;
         }
-        template<typename Ch, typename String>
-        Token<Ch,String> &Token<Ch,String>::operator=(const Token<Ch,String> &t) {
-            setToken(t.type, t.value);
-            filename = t.filename;
-            return *this;
-        }
-        template<typename Ch, typename String>
-        Token<Ch,String> &Token<Ch,String>::operator=(Token<Ch,String> &&t) {
-            setToken(t.type, t.value);
-            return *this;
-        }
-
         template<typename Ch, typename String>
         void Token<Ch, String>::print(std::ostream &out) {
             out << value << " -> \t";

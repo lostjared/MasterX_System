@@ -2,6 +2,8 @@
 #define _GAME_STATE__
 
 #include<string>
+#include<optional>
+#include<vector>
 #include<iostream>
 #include<iomanip>
 #include<fstream>
@@ -208,6 +210,32 @@ namespace state {
             lists.clear();
         }
 
+        void enterFunction() {
+            if (locals.size() >= 128)
+                throw std::runtime_error("Function nesting limit exceeded");
+            locals.emplace_back();
+        }
+
+        void declareLocal(const std::string &name) {
+            if (locals.empty())
+                throw std::runtime_error("local requires a function");
+            auto &scope = locals.back();
+            if (!scope.contains(name)) {
+                auto it = variables.find(name);
+                scope[name] = it == variables.end() ? std::nullopt : std::optional(it->second);
+            }
+        }
+
+        void leaveFunction() {
+            for (auto &[name, value] : locals.back()) {
+                if (value)
+                    variables[name] = std::move(*value);
+                else
+                    variables.erase(name);
+            }
+            locals.pop_back();
+        }
+
         void setVariable(const std::string& name, const std::string& value) {
             variables[name] = value;
         }
@@ -343,6 +371,7 @@ namespace state {
             return result; 
         }        
     protected:
+       std::vector<std::unordered_map<std::string, std::optional<std::string>>> locals;
        std::unordered_map<std::string, std::string> variables;
        std::unordered_map<std::string, std::vector<std::string>> lists;
     };

@@ -314,6 +314,7 @@ endif()
 # self-contained and can be used as a project/template directory.  Copy the
 # complete trees because the examples use companion assets such as fonts and
 # bitmaps in addition to their source files.
+install(FILES licenses/Hack.txt licenses/DejaVu-Sans.txt DESTINATION licenses)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mxvm_src/
     DESTINATION examples/mxvm)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src/frontend/pas/

@@ -9,7 +9,7 @@ Visualizer/Code Formatter: https://lostsidedead.biz/debug
 
 # MXCMD Shell Interpreter
 
-MXCMD Beta: a lightweight shell scripting language and command-line interpreter for Windows x64 (MSYS2/MinGW-w64), Linux, macOS, and BSD. This guide provides an overview of supported commands, control flow constructs, and expressions & syntax.
+MXCMD v1.12 is a lightweight shell scripting language and command-line interpreter for Windows x64 (MSYS2/MinGW-w64), Linux, macOS, and BSD. This guide provides an overview of supported commands, control flow constructs, and expressions & syntax.
 
 # TODO:
 
@@ -21,21 +21,19 @@ In the embdded termianal,  commands run single threaded in the foreground thread
 in a background thread so the foreground thread doesn't lock up when in a loop or processing a script.
 
 
-## How to build from source:
-Building from Source on Linux/Unix first install the required packages, readline, git, g++, cmake.:
-```bash
-git clone https://github.com/lostjared/libmx2.git --depth 1
-cd libmx2/cmd
-mkdir build
-cd build
-cmake .. -DCMD=ON -DSHARED=ON
-cmake --build .
-sudo cmake --install .
-```
+## How to build from source
 
-Then at your shell prompt:
+From the MasterX_System repository root, use CMake and a C++20 compiler.
+Readline is optional. The interactive shell uses standard input when it is
+unavailable. CMake looks for the 8-bit PCRE2 development library by default.
+Install it before configuring to enable [Perl-compatible regular expressions](#perl-compatible-regular-expressions).
+Use `-DMXCMD_PCRE2=OFF` to skip detection.
+
 ```bash
-$ mxcmd-cli
+cmake -S cmd -B build/mxcmd -DCMD=ON
+cmake --build build/mxcmd
+ctest --test-dir build/mxcmd --output-on-failure
+./build/mxcmd/mxcmd-cli
 ```
 
 ### macOS
@@ -52,14 +50,35 @@ ctest --test-dir build/mxcmd --output-on-failure
 
 The `exec` command uses `openpty` from `<util.h>` on macOS and `<pty.h>` on Linux.
 
-## Optional compile SDL module
+## SDL3 app module
+
+Install SDL3 and SDL3_ttf 3.2 or later. The module and CLI share the
+interpreter library. The separate GUI console remains optional and uses SDL2.
+
 ```bash
-cd libmx2/cmd/modules/sdl
-mkdir build && cd build
-cmake .. 
-cmake --build .
-sudo  cmake --install .
+cmake -S cmd -B build/mxcmd -DCMD=ON -DMXCMD_BUILD_SDL=ON
+cmake --build build/mxcmd
+ctest --test-dir build/mxcmd --output-on-failure
 ```
+
+With the desktop build, `cmake -S system -B build/desktop -DWITH_MXCMD=ON`
+adds the CLI and SDL3 module. The default is `OFF`. See the [desktop
+build instructions](../README.md) for dependencies. On Linux, to run an
+app directly from the standalone build tree, use
+
+```bash
+LD_LIBRARY_PATH="$PWD/build/mxcmd:$LD_LIBRARY_PATH" ./build/mxcmd/mxcmd-cli cmd/modules/sdl/bounce.mxcmd
+```
+
+## Installed examples
+
+The MasterX build helpers enable MXCMD by default. The installed CLI is
+`bin/mxcmd-cli` (`bin/mxcmd-cli.exe` on Windows). The mXTerm ls-C prompt
+accepts `sh mxcmd-cli --version`. From a regular shell in the installation
+directory, try `mxcmd-cli scripts/def.mxcmd` or `mxcmd-cli scripts/sdl/bounce.mxcmd`.
+The second example requires the SDL3 app module. Keep the SDL scripts and
+their `res` directory together. A macOS app bundle places the examples
+under `Contents/Resources/scripts`.
 
 # Command Line Arguments for mxcmd-cli
 
@@ -69,6 +88,7 @@ The following table describes the available command line arguments:
 |--------------------------------------|---------------------------|
 | `-h`, `--help`                       | Display help message      |
 | `-v`, `--version`                    | Display version           |
+| `-n`, `--check`                      | Parse a script, stdin or command without running it |
 | `-i`, `--stdin`                      | stdin input               |
 | `-d`, `--debug`                      | debug output              |
 | `-s`, `--syntax`                     | debug syntax highlight    |
@@ -76,8 +96,15 @@ The following table describes the available command line arguments:
 | `-c <value>`, `--command <value>`    | command                   |
 
 
+Run `mxcmd-cli path/to/script.mxcmd first "two words" --flag`. Options
+after the file name or `-c` command are script arguments. A file starts
+in its parent directory. Nested `cmd` calls share the current directory
+and restore the caller's arguments when they finish.
+
 ## Table of Contents
 
+- [C standard library commands](#c-standard-library-commands)
+- [Perl-compatible regular expressions](#perl-compatible-regular-expressions)
 - [Supported Commands](#supported-commands)
 - [Control Flow Constructs](#control-flow-constructs)
 - [Expressions & Syntax](#expressions--syntax)
@@ -115,6 +142,24 @@ done
 ### Break & Continue
 Use `break` to exit loops and `continue` to skip to the next iteration.
 
+### Functions and locals
+
+`function name(parameters) begin ... end` is an alias for `define`.
+Parameters and `local` assignments restore their previous bindings on
+return. Ordinary assignments still update the shared script environment.
+A `local` declaration outside a function is an error.
+
+```bash
+name = outer
+function greet(person) begin
+    local name = $person
+    echo "Hello $name"
+    return 0
+end
+greet Ada
+echo $name    # outer
+```
+
 ### Return
 Use `return <expression>` to exit a user-defined command with a status.
 
@@ -122,7 +167,7 @@ Use `return <expression>` to exit a user-defined command with a status.
 
 ### Literals
 - Numbers: `42`, `3.14`
-- Quote strings that contain spaces or punctuation, including file paths.
+- Quote strings with spaces, reserved words like `end`, or shell operators.
 
 ### Variables & Assignment
 When assigning a single bare word, MXCMD uses the value of an existing variable
@@ -146,6 +191,20 @@ echo name          # Ada
 --<var_name>    # decrement
 ```
 
+### Shell expansion
+
+Use `$name` or `${name}` alone or inside double quotes. Single quotes
+suppress dollar expansion. An unset `$name` expands to empty text.
+Bare variable names, `%{name}` in stored values and `$(command)` still
+work. Expanded arguments stay together even if they contain spaces.
+
+| Expansion | Value |
+|---|---|
+| `$0` | Script name as supplied, or CLI executable in command mode |
+| `$1`, `$2`, ... | One-based script arguments. Missing arguments yield empty text. |
+| `$#` | Number of script arguments |
+| `$?` | Last command's exit status |
+
 ### Operators
 - Arithmetic: `+`, `-`, `*`, `/`, `%`
 - Unary: prefix `-`, `++`, `--`; postfix `++`, `--`
@@ -156,14 +215,18 @@ echo name          # Ada
 - Redirect input: `cmd < file`
 
 ### Logical Operators
-Use `&&` and `||` for boolean logic.
+`true` succeeds with status 0 and `false` fails with status 1. Both are
+silent. `a && b` runs `b` on success. `a || b` runs it on failure.
+Pipelines bind first, then `&&` and `||` run left to right. Conditions can
+handle failures even when early termination is enabled. Use `set +e` to
+continue after failures and `set -e` to restore early termination.
 ```bash
 pwd && pwd
 ls || pwd
 ```
 # Supported Commands
 
-**All file paths must be surrounded in quotes**
+Simple paths such as `./data.txt`, `../src` and `/tmp` can be unquoted. Quote paths with spaces and ambiguous arithmetic such as `"a/b"` in assignments.
 
 ### Jump to:
 - [exec](#exec)
@@ -291,11 +354,11 @@ print [--i|--f] ARG...
 ---
 
 ### cd
-Change the shells current working directory.
+Change the current directory. With no argument, use `HOME` or the Windows `USERPROFILE` fallback. `cd -` returns to the previous directory.
 
 #### Usage
 ```bash
-cd DIR
+cd [DIR]
 ```
 
 ---
@@ -627,6 +690,101 @@ getline variable
 ```
 
 ---
+
+
+### C standard library commands
+
+These commands print their result without a trailing newline. Use
+`value = $(sqrt 81)` to store it or `echo $(sqrt 81)` to print a line.
+They return status 0 on a valid call, including when the result is zero.
+Wrong argument counts, invalid numbers, overflow, and math domain errors
+produce a diagnostic and status 1.
+
+#### Numbers and strings
+
+| Command | Behavior | Example | Result |
+|---|---|---|---|
+| `atoi text` | Read a signed decimal integer prefix. | `atoi '-42kg'` | `-42` |
+| `atof text` | Read a floating-point prefix, including scientific notation. | `atof '1.5e2ms'` | `150` |
+| `strtol text base` | Read a signed integer prefix in base 2 through 36. Base 0 detects decimal, leading-zero octal and `0x` hex. | `strtol 'FF' 16` | `255` |
+| `toupper text` | Convert lowercase letters to uppercase. | `toupper 'Ada'` | `ADA` |
+| `tolower text` | Convert uppercase letters to lowercase. | `tolower 'Ada'` | `ada` |
+| `strspn text accepted` | Count leading bytes in the accepted set. | `strspn 'aab!' 'ab'` | `3` |
+| `strcspn text rejected` | Count leading bytes outside the rejected set. | `strcspn 'abc:xyz' ':'` | `3` |
+
+Conversions skip leading whitespace and require a valid prefix. Integer
+conversions use signed 64-bit values. Quote numeric strings to preserve
+their spelling, especially leading zeros. Case conversion and classification
+work on bytes using the C locale. Each predicate prints `1` if the input is
+nonempty and **every** byte passes the test, or `0` otherwise.
+
+| Command | Test | Example | Result |
+|---|---|---|---|
+| `isdigit text` | Decimal digits | `isdigit '042'` | `1` |
+| `isalpha text` | Letters | `isalpha 'Ada'` | `1` |
+| `isalnum text` | Letters or digits | `isalnum 'abc9'` | `1` |
+| `isspace text` | Whitespace | `isspace ' \t'` | `1` |
+| `isxdigit text` | Hexadecimal digits | `isxdigit 'FF00'` | `1` |
+| `isupper text` | Uppercase letters | `isupper 'ABC'` | `1` |
+| `islower text` | Lowercase letters | `islower 'abc1'` | `0` |
+
+#### Math
+
+Math commands use finite double-precision numbers. Trigonometric arguments
+are in radians. Quote scientific notation, for example `sqrt '1e4'`.
+
+| Command | Behavior | Example | Result |
+|---|---|---|---|
+| `abs x` | Absolute value, including fractions | `abs -3.5` | `3.5` |
+| `sqrt x` | Square root for nonnegative x | `sqrt 81` | `9` |
+| `ceil x` | Round up | `ceil 2.1` | `3` |
+| `floor x` | Round down | `floor 2.9` | `2` |
+| `round x` | Round to the nearest integer, ties away from zero | `round -2.5` | `-3` |
+| `pow x y` | Raise x to the power y | `pow 2 8` | `256` |
+| `fmod x y` | Floating-point remainder with the sign of x. Requires nonzero y. | `fmod 7.5 2` | `1.5` |
+| `sin x` | Sine | `sin 0` | `0` |
+| `cos x` | Cosine | `cos 0` | `1` |
+| `tan x` | Tangent | `tan 0` | `0` |
+| `log x` | Natural logarithm of positive x | `log 1` | `0` |
+| `log10 x` | Base-ten logarithm of positive x | `log10 100` | `2` |
+| `exp x` | Raise e to the power x | `exp 0` | `1` |
+
+### Perl-compatible regular expressions
+
+The following five commands are available when built with PCRE2. Use
+`cmdlist` to check availability. The original `regex_match`, `regex_search`,
+`regex_replace` and `regex_split` always use the C++ ECMAScript grammar.
+`regex_replace` still replaces all matches and accepts `"$1"` as a capture.
+
+Pass the pattern directly, without Perl's slash delimiters. Single quotes
+keep dollar signs literal. MXCMD still recognizes `\n`, `\t`, `\r`, escaped
+quotes and `\\` in single quotes. Use `'\d+'` for a sequence of digits.
+Use the final optional flags string to combine `i` (ignore case), `m`
+(line anchors), `s` (dot matches newlines), `x` (extended whitespace and
+comments) and `u` (UTF-8 with Unicode character properties). Only `regex_sub`
+also accepts `g` (global replacement).
+
+| Command | Behavior | Example | Result |
+|---|---|---|---|
+| `regex_test pattern text [flags]` | Print `1` if a match exists anywhere, else `0`. | `regex_test '(?<=id:)\d+' 'ID:42' i` | `1` |
+| `regex_capture pattern group text [flags]` | Extract the first match's numbered or named group. Group 0 is the full match. Missing matches and unmatched optional groups yield empty text. | `regex_capture '(?<id>\d+)' 'id' 'uid=42'` | `42` |
+| `regex_findall pattern text [flags]` | Print each non-overlapping match on its own line. No matches produce no output. | `regex_findall '\d+' 'a12b34'` | `12` and `34` on separate lines |
+| `regex_count pattern text [flags]` | Count non-overlapping matches, including zero-length matches. | `regex_count '(?=ana)' 'banana'` | `2` |
+| `regex_sub pattern replacement text [flags]` | Replace the first match or use `g` for all matches. Use `$1`, `${name}` and `$$` for a numbered group, named group and literal dollar. | `regex_sub '(\d+)' '[$1]' 'a12b34' g` | `a[12]b[34]` |
+
+A valid search that finds nothing returns status 0. Test the printed value
+in a condition. Invalid patterns, group names or flags produce status 1.
+For example, this script prints `ADA` and `user=Ada id=0xFF`.
+
+```bash
+line = 'user=Ada id=255'
+if test $(regex_test '\bid=\d+' $line) --eq 1
+then
+    who = $(regex_capture 'user=(?<name>\w+)' 'name' $line)
+    echo $(toupper $who)
+    echo $(regex_sub 'id=\d+' 'id=0xFF' $line)
+fi
+```
 
 ### regex_match
 Check if a string fully matches a regular expression pattern.

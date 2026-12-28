@@ -28,8 +28,6 @@ REQUIRED_NOTICES = {
     "sdl3.txt", "sdl3-ttf.txt", "sdl3-mixer.txt", "sdl3-mixer-stb-vorbis.txt",
     "mxlex.txt", "mxparser.txt", "mxvk.txt", "mxwrite.txt", "mxvm.txt",
     "brotli.txt", "bzip2.txt", "libffi.txt", "libpng.txt", "zlib.txt", "glm.txt", "sljit.txt",
-    "dejavu-sans.txt", "hack.txt", "jetbrainsmono-nerdfont-ofl.txt",
-    "nerd-fonts-license.txt", "keifont-apache-2.0.txt", "keifont-mplus-license-english.txt",
     "microsoft-visual-studio-redist.txt", "microsoft-vc14-runtime-terms.docx",
 }
 
@@ -84,7 +82,7 @@ def stage_builds(options, projects, sdk, package):
             "MASTERX_LSC_EXAMPLES_DIR": projects["MXParser"] / "examples",
             "MASTERX_MXX_EXECUTABLE": package / "bin/mxx.exe",
             "MASTERX_MXVMC_EXECUTABLE": package / "bin/mxvmc.exe",
-            "MASTERX_USE_SDL2": "OFF",
+            "MASTERX_USE_SDL2": "OFF", "WITH_MXCMD": "ON",
         }),
     )
     mutatris_assets = options.work_dir / "mutatris-assets"
@@ -113,20 +111,20 @@ def stage_builds(options, projects, sdk, package):
 
 def add_notices(package, options, projects):
     notices = package / "licenses"
-    notices.mkdir()
+    notices.mkdir(exist_ok=True)
     provided = {path.name.lower(): path for path in options.licenses.iterdir() if path.is_file()}
     missing = REQUIRED_NOTICES - provided.keys()
     if missing:
         raise ValueError("License input is missing " + ", ".join(sorted(missing)))
     for name, path in provided.items():
-        if name not in RETIRED_NOTICES and name not in {"readme.md", "sdl2.txt", "sdl2-ttf.txt"}:
+        if (name not in RETIRED_NOTICES and name not in {"readme.md", "sdl2.txt", "sdl2-ttf.txt"}
+                and not (notices / path.name).exists()):
             shutil.copyfile(path, notices / path.name)
     for dependency in ("brotli", "bzip2", "freetype", "glm", "libffi", "libpng", "sdl2", "sdl2-ttf",
                        "sdl3", "sdl3-mixer", "sdl3-ttf", "zlib"):
         shutil.copyfile(options.vcpkg / "installed/x64-windows/share" / dependency / "copyright",
                         notices / f"{dependency}.txt")
     shutil.copyfile(REPO / "LICENSE", package / "LICENSE")
-    shutil.copyfile(REPO / "system/assets/fonts/Nunito-OFL.txt", notices / "Nunito-OFL.txt")
     shutil.copyfile(projects["MXVK"] / "MXNetwork/LICENSE", notices / "MXNetwork.txt")
     shutil.copyfile(options.vulkan_sdk / "Licenses/LICENSE.txt", notices / "Vulkan-SDK-notice.txt")
 
@@ -261,6 +259,15 @@ def smoke_test(package, scratch, installed):
     bytecode = scratch / "release-smoke.mxvm"
     source.write_text("program smoke;\nbegin\n writeln('MasterX release smoke');\nend.\n", encoding="ascii")
     run(package / "MasterX.exe", "-h", cwd=scratch, env=env, timeout=20)
+    command = 'extern "sdl-mod" "sdl_quit" "sdl_quit"\nsdl_quit\necho "MXCMD ready"'
+    result = run(package / "bin/mxcmd-cli.exe", "-c", command, cwd=scratch, env=env,
+                 capture_output=True, text=True, timeout=20)
+    if "MXCMD ready" not in result.stdout:
+        raise ValueError("The packaged MXCMD shell or SDL3 module failed to load")
+    result = run(package / "bin/mxcmd-cli.exe", package / "scripts/def.mxcmd",
+                 cwd=scratch, env=env, capture_output=True, text=True, timeout=20)
+    if "hello world" not in result.stdout:
+        raise ValueError("The installed MXCMD example did not run")
     run(package / "bin/mxx.exe", "-i", source, "-o", bytecode, cwd=scratch, env=env, timeout=20)
     result = run(package / "bin/mxvmc.exe", "-a", "interpret", bytecode,
                  cwd=scratch, env=env, timeout=20, text=True, capture_output=True)
@@ -312,11 +319,37 @@ def publish_file(source, destination):
             time.sleep(delay)
 
 
+def verify_fonts(files):
+    # Many examples call their font "font.ttf". Check the actual bytes.
+    fonts = REPO / "system/assets/fonts"
+    approved = {
+        sha256(font): notices for font, notices in (
+            (fonts / "Nunito-Regular.ttf", ("Nunito-OFL.txt",)),
+            (fonts / "Nunito-ExtraBold.ttf", ("Nunito-OFL.txt",)),
+            (fonts / "dejavusans.ttf", ("DejaVu-Sans.txt",)),
+            (fonts / "jetbrainsmono.ttf", ("JetBrainsMono-NerdFont-OFL.txt", "Nerd-Fonts-LICENSE.txt")),
+            (fonts / "keifont.ttf", ("KeiFont-Apache-2.0.txt", "KeiFont-Mplus-License-English.txt",
+                                    "KeiFont-Original-Readme.txt")),
+            (REPO / "cmd/modules/sdl/res/font.ttf", ("Hack.txt",)),
+        )
+    }
+    for relative, source in files.items():
+        if relative.suffix.lower() not in {".ttf", ".otf", ".ttc", ".woff", ".woff2"}:
+            continue
+        notices = approved.get(sha256(source))
+        if not notices:
+            raise ValueError(f"Unrecognized font in release: {relative}")
+        for notice in notices:
+            if Path("licenses", notice) not in files:
+                raise ValueError(f"Missing {notice} for {relative}")
+
+
 def package_release(options, projects, package, scratch):
     verify_video_sources(options.ffmpeg_source, package / "modules")
     add_notices(package, options, projects)
     files = {path.relative_to(package): path for path in package.rglob("*")
              if path.is_file() and release_file(path.relative_to(package))}
+    verify_fonts(files)
     forbidden = WINLIBS_DLLS | {"arial.ttf", "consolas.ttf"}
     if any(path.name.lower() in forbidden or path.suffix.lower() == ".a" for path in files):
         raise ValueError("The release install contains a retired font or MinGW output")
@@ -387,8 +420,10 @@ def package_release(options, projects, package, scratch):
 
 RELEASE_README = """# MasterX for Windows x64
 
-Extract the entire MasterX folder and run MasterX.exe. The MSVC MXVM tools
-are in bin. The examples folder contains ls-C programs and their assets.
+Extract the entire MasterX folder and run MasterX.exe. The MXVM tools,
+MXCMD shell (mxcmd-cli.exe) and its SDL3 module are in bin.
+The scripts folder contains MXCMD examples, including SDL apps under scripts/sdl.
+The examples folder contains ls-C programs and their assets.
 
 The licenses folder contains the third-party software and font notices.
 Portions of this software are copyright The FreeType Project

@@ -1,11 +1,10 @@
-#include "SDL.h"
-#include "SDL_ttf.h"
+#include <SDL3/SDL.h>
+#include <SDL3_ttf/SDL_ttf.h>
 #include "ast.hpp"
-#include <map>
+#include <algorithm>
 #include <unordered_map>
 #include <memory>
 #include <cmath>
-#include <chrono>
 #include <functional>
 #include <vector>
 
@@ -14,35 +13,69 @@ static SDL_Renderer* g_renderer = nullptr;
 static bool g_running = true;
 static int g_window_width = 800;
 static int g_window_height = 600;
-static bool g_keys[SDL_NUM_SCANCODES] = {false};
+static bool g_keys[SDL_SCANCODE_COUNT] = {false};
 static int g_mouse_x = 0;
 static int g_mouse_y = 0;
 static bool g_mouse_buttons[5] = {false};
-static Uint32 g_last_frame_time = 0;
+static Uint64 g_last_frame_time = 0;
 static float g_delta_time = 0.0f;
 static std::unordered_map<int, std::function<void(SDL_Event&)>> g_event_handlers;
 
 std::unordered_map<std::string, SDL_Surface*> surfaces;
 std::unordered_map<std::string, SDL_Texture*> textures;
 
-class Raii {
-public:
-    ~Raii() {
-        for(auto &s : surfaces) {
-            SDL_FreeSurface(s.second);
-        }
-        surfaces.clear();
-        
-        for(auto &t : textures) {
-            SDL_DestroyTexture(t.second);
-        }
-        textures.clear();
-    }
-};
-static Raii raii;
+static std::unordered_map<std::string, TTF_Font*> font_cache;
+static bool ttf_initialized = false;
+static SDL_InitFlags initialized = 0;
 
-float degToRad(float degrees) {
-    return degrees * (M_PI / 180.0f);
+static int sdlError(std::ostream &output, const char *operation) {
+    output << operation << " failed: " << SDL_GetError() << '\n';
+    return 1;
+}
+
+static void destroyResources() {
+    for (auto &entry : font_cache)
+        TTF_CloseFont(entry.second);
+    font_cache.clear();
+    if (ttf_initialized) {
+        TTF_Quit();
+        ttf_initialized = false;
+    }
+    for (auto &entry : textures)
+        SDL_DestroyTexture(entry.second);
+    textures.clear();
+    for (auto &entry : surfaces)
+        SDL_DestroySurface(entry.second);
+    surfaces.clear();
+    if (g_renderer)
+        SDL_DestroyRenderer(g_renderer);
+    g_renderer = nullptr;
+    if (g_window)
+        SDL_DestroyWindow(g_window);
+    g_window = nullptr;
+}
+
+static void shutdownModule() {
+    destroyResources();
+    if (initialized)
+        SDL_QuitSubSystem(initialized);
+    initialized = 0;
+}
+
+static struct ModuleCleanup {
+    ~ModuleCleanup() { shutdownModule(); }
+} cleanup;
+
+static bool setFullscreen(SDL_Window *window, bool enabled, bool desktop) {
+    SDL_DisplayMode mode{};
+    if (enabled && !desktop) {
+        int w, h;
+        if (!SDL_GetWindowSize(window, &w, &h) ||
+            !SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(window), w, h, 0, false, &mode))
+            return false;
+    }
+    return SDL_SetWindowFullscreenMode(window, enabled && !desktop ? &mode : nullptr) &&
+           SDL_SetWindowFullscreen(window, enabled);
 }
 
 std::string createResourceId(const std::string& prefix) {
@@ -52,28 +85,34 @@ std::string createResourceId(const std::string& prefix) {
 }
 
 void updateTiming() {
-    Uint32 current_time = SDL_GetTicks();
+    Uint64 current_time = SDL_GetTicks();
     g_delta_time = (current_time - g_last_frame_time) / 1000.0f;
     g_last_frame_time = current_time;
 }
 
-extern "C" {
+namespace app {
     
     int sdl_init(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
-        Uint32 flags = SDL_INIT_VIDEO | SDL_INIT_TIMER;
+        SDL_InitFlags flags = SDL_INIT_VIDEO;
         
         if (args.size() > 0) {
             std::string flag_str = cmd::getVar(args[0]);
             if (flag_str.find("audio") != std::string::npos) flags |= SDL_INIT_AUDIO;
             if (flag_str.find("joystick") != std::string::npos) flags |= SDL_INIT_JOYSTICK;
-            if (flag_str.find("gamepad") != std::string::npos) flags |= SDL_INIT_GAMECONTROLLER;
+            if (flag_str.find("gamepad") != std::string::npos) flags |= SDL_INIT_GAMEPAD;
             if (flag_str.find("haptic") != std::string::npos) flags |= SDL_INIT_HAPTIC;
         }
         
-        if(SDL_Init(flags) < 0) {
+        flags &= ~initialized;
+        if (flags && !SDL_InitSubSystem(flags)) {
             output << "SDL_Init Error: " << SDL_GetError() << std::endl;
             return 1;
         }
+        initialized |= flags;
+        std::fill(std::begin(g_keys), std::end(g_keys), false);
+        std::fill(std::begin(g_mouse_buttons), std::end(g_mouse_buttons), false);
+        g_running = true;
+        g_delta_time = 0;
         g_last_frame_time = SDL_GetTicks();
         return 0;
     }
@@ -84,7 +123,8 @@ extern "C" {
         int height = 600;
         int x = SDL_WINDOWPOS_CENTERED;
         int y = SDL_WINDOWPOS_CENTERED;
-        Uint32 flags = SDL_WINDOW_SHOWN;
+        SDL_WindowFlags flags = 0;
+        bool fullscreen = false, desktop = false;
         
         if (args.size() > 0) title = cmd::getVar(args[0]);
         if (args.size() > 1) width = std::stoi(cmd::getVar(args[1]));
@@ -93,59 +133,64 @@ extern "C" {
         if (args.size() > 4) y = std::stoi(cmd::getVar(args[4]));
         if (args.size() > 5) {
             std::string flag_str = cmd::getVar(args[5]);
-            if (flag_str.find("fullscreen") != std::string::npos) flags |= SDL_WINDOW_FULLSCREEN;
-            if (flag_str.find("desktop") != std::string::npos) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+            fullscreen = flag_str.find("fullscreen") != std::string::npos;
+            desktop = flag_str.find("desktop") != std::string::npos;
             if (flag_str.find("resizable") != std::string::npos) flags |= SDL_WINDOW_RESIZABLE;
             if (flag_str.find("borderless") != std::string::npos) flags |= SDL_WINDOW_BORDERLESS;
             if (flag_str.find("opengl") != std::string::npos) flags |= SDL_WINDOW_OPENGL;
         }
         
-        g_window = SDL_CreateWindow(
-            title.c_str(),
-            x, y,
-            width, height,
-            flags
-        );
-        
-        g_window_width = width;
-        g_window_height = height;
-        
-        if (g_window == nullptr) {
-            output << "SDL_CreateWindow Error: " << SDL_GetError() << std::endl;
+        if (g_window || width <= 0 || height <= 0) {
+            output << "Expected positive window dimensions and no active window\n";
             return 1;
         }
+        auto *window = SDL_CreateWindow(title.c_str(), width, height, flags);
+        if (!window)
+            return sdlError(output, "SDL_CreateWindow");
+        if ((args.size() > 3 && !SDL_SetWindowPosition(window, x, y)) ||
+            ((fullscreen || desktop) && !setFullscreen(window, true, desktop)) ||
+            !SDL_GetWindowSize(window, &g_window_width, &g_window_height)) {
+            sdlError(output, "Window setup");
+            SDL_DestroyWindow(window);
+            return 1;
+        }
+        g_window = window;
         return 0;
     }
-    
+
     int sdl_create_renderer(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
         if (g_window == nullptr) {
             output << "Window must be created first" << std::endl;
             return 1;
         }
         
-        int index = -1;  
-        Uint32 flags = SDL_RENDERER_ACCELERATED;
-        
-        if (args.size() > 0) index = std::stoi(cmd::getVar(args[0]));
-        if (args.size() > 1) {
-            std::string flag_str = cmd::getVar(args[1]);
-            if (flag_str.find("software") != std::string::npos) flags = SDL_RENDERER_SOFTWARE;
-            if (flag_str.find("vsync") != std::string::npos) flags |= SDL_RENDERER_PRESENTVSYNC;
-            if (flag_str.find("target") != std::string::npos) flags |= SDL_RENDERER_TARGETTEXTURE;
-        }
-        
-        g_renderer = SDL_CreateRenderer(g_window, index, flags);
-        
-        if (g_renderer == nullptr) {
-            output << "SDL_CreateRenderer Error: " << SDL_GetError() << std::endl;
+        if (g_renderer) {
+            output << "Renderer already created\n";
             return 1;
         }
-        
-        SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
+        const int index = args.empty() ? -1 : std::stoi(cmd::getVar(args[0]));
+        const auto flags = args.size() > 1 ? cmd::getVar(args[1]) : "";
+        const char *driver = nullptr;
+        if (flags.find("software") != std::string::npos)
+            driver = SDL_SOFTWARE_RENDERER;
+        else if (index >= 0) {
+            driver = SDL_GetRenderDriver(index);
+            if (!driver)
+                return sdlError(output, "SDL_GetRenderDriver");
+        }
+        auto *renderer = SDL_CreateRenderer(g_window, driver);
+        if (!renderer)
+            return sdlError(output, "SDL_CreateRenderer");
+        if (!SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) ||
+            (flags.find("vsync") != std::string::npos && !SDL_SetRenderVSync(renderer, 1))) {
+            sdlError(output, "Renderer setup");
+            SDL_DestroyRenderer(renderer);
+            return 1;
+        }
+        g_renderer = renderer;
         return 0;
     }
-    
-    
+
     int sdl_loadsurface(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
         if (g_window == nullptr) {
             output << "Window must be created first" << std::endl;
@@ -168,8 +213,11 @@ extern "C" {
             int r = std::stoi(cmd::getVar(args[1]));
             int g = std::stoi(cmd::getVar(args[2]));
             int b = std::stoi(cmd::getVar(args[3]));    
-            Uint32 colorkey = SDL_MapRGB(surface->format, r, g, b);
-            SDL_SetColorKey(surface, SDL_TRUE, colorkey);
+            Uint32 colorkey = SDL_MapSurfaceRGB(surface, r, g, b);
+            if (!SDL_SetSurfaceColorKey(surface, true, colorkey)) {
+                SDL_DestroySurface(surface);
+                return sdlError(output, "SDL_SetSurfaceColorKey");
+            }
         }
         
         std::string id = createResourceId("surface");
@@ -213,7 +261,10 @@ extern "C" {
             else if (blend_mode == "add") mode = SDL_BLENDMODE_ADD;
             else if (blend_mode == "mod") mode = SDL_BLENDMODE_MOD;
             
-            SDL_SetTextureBlendMode(texture, mode);
+            if (!SDL_SetTextureBlendMode(texture, mode)) {
+                SDL_DestroyTexture(texture);
+                return sdlError(output, "SDL_SetTextureBlendMode");
+            }
         }
         
         std::string id = createResourceId("texture");
@@ -236,7 +287,7 @@ extern "C" {
             return 0; 
         }
         
-        SDL_FreeSurface(it->second);
+        SDL_DestroySurface(it->second);
         surfaces.erase(it);
         return 0;
     }
@@ -274,7 +325,7 @@ extern "C" {
         if (args.size() > 2) b = static_cast<Uint8>(std::stoi(cmd::getVar(args[2])));
         if (args.size() > 3) a = static_cast<Uint8>(std::stoi(cmd::getVar(args[3])));
         
-        if (SDL_SetRenderDrawColor(g_renderer, r, g, b, a) < 0) {
+        if (!SDL_SetRenderDrawColor(g_renderer, r, g, b, a)) {
             output << "SDL_SetRenderDrawColor Error: " << SDL_GetError() << std::endl;
             return 1;
         }
@@ -287,7 +338,7 @@ extern "C" {
             return 1;
         }
         
-        if (SDL_RenderClear(g_renderer) < 0) {
+        if (!SDL_RenderClear(g_renderer)) {
             output << "SDL_RenderClear Error: " << SDL_GetError() << std::endl;
             return 1;
         }
@@ -300,7 +351,7 @@ extern "C" {
             return 1;
         }
         
-        SDL_Rect rect = {0, 0, 100, 100};
+        SDL_FRect rect = {0, 0, 100, 100};
         bool filled = true;
         
         if (args.size() > 0) rect.x = std::stoi(cmd::getVar(args[0]));
@@ -309,14 +360,14 @@ extern "C" {
         if (args.size() > 3) rect.h = std::stoi(cmd::getVar(args[3]));
         if (args.size() > 4) filled = cmd::getVar(args[4]) != "0";
         
-        int result;
+        bool result;
         if (filled) {
             result = SDL_RenderFillRect(g_renderer, &rect);
         } else {
-            result = SDL_RenderDrawRect(g_renderer, &rect);
+            result = SDL_RenderRect(g_renderer, &rect);
         }
         
-        if (result < 0) {
+        if (!result) {
             output << "SDL_RenderRect Error: " << SDL_GetError() << std::endl;
             return 1;
         }
@@ -336,8 +387,8 @@ extern "C" {
         if (args.size() > 2) x2 = std::stoi(cmd::getVar(args[2]));
         if (args.size() > 3) y2 = std::stoi(cmd::getVar(args[3]));
         
-        if (SDL_RenderDrawLine(g_renderer, x1, y1, x2, y2) < 0) {
-            output << "SDL_RenderDrawLine Error: " << SDL_GetError() << std::endl;
+        if (!SDL_RenderLine(g_renderer, x1, y1, x2, y2)) {
+            output << "SDL_RenderLine Error: " << SDL_GetError() << std::endl;
             return 1;
         }
         return 0;
@@ -359,10 +410,15 @@ extern "C" {
         if (args.size() > 2) radius = std::stoi(cmd::getVar(args[2]));
         if (args.size() > 3) filled = cmd::getVar(args[3]) != "0";
         
+        if (radius < 0 || radius > 65535) {
+            output << "Invalid circle radius\n";
+            return 1;
+        }
         if (filled) {
             for (int dy = -radius; dy <= radius; dy++) {
-                int dx = sqrt(radius * radius - dy * dy);
-                SDL_RenderDrawLine(g_renderer, x - dx, y + dy, x + dx, y + dy);
+                const float dx = std::floor(std::sqrt(double(radius) * radius - double(dy) * dy));
+                if (!SDL_RenderLine(g_renderer, x - dx, float(y) + dy, x + dx, float(y) + dy))
+                    return sdlError(output, "SDL_RenderLine");
             }
         } else {
             int offsetx = 0;
@@ -370,15 +426,16 @@ extern "C" {
             int d = radius - 1;
             
             while (offsety >= offsetx) {
-                SDL_RenderDrawPoint(g_renderer, x + offsetx, y + offsety);
-                SDL_RenderDrawPoint(g_renderer, x + offsety, y + offsetx);
-                SDL_RenderDrawPoint(g_renderer, x - offsetx, y + offsety);
-                SDL_RenderDrawPoint(g_renderer, x - offsety, y + offsetx);
-                SDL_RenderDrawPoint(g_renderer, x + offsetx, y - offsety);
-                SDL_RenderDrawPoint(g_renderer, x + offsety, y - offsetx);
-                SDL_RenderDrawPoint(g_renderer, x - offsetx, y - offsety);
-                SDL_RenderDrawPoint(g_renderer, x - offsety, y - offsetx);
-                
+                const float cx = float(x), cy = float(y);
+                const SDL_FPoint points[] = {
+                    {cx + offsetx, cy + offsety}, {cx + offsety, cy + offsetx},
+                    {cx - offsetx, cy + offsety}, {cx - offsety, cy + offsetx},
+                    {cx + offsetx, cy - offsety}, {cx + offsety, cy - offsetx},
+                    {cx - offsetx, cy - offsety}, {cx - offsety, cy - offsetx}
+                };
+                if (!SDL_RenderPoints(g_renderer, points, 8))
+                    return sdlError(output, "SDL_RenderPoints");
+
                 if (d >= 2 * offsetx) {
                     d -= 2 * offsetx + 1;
                     offsetx += 1;
@@ -432,38 +489,23 @@ extern "C" {
             output << "Invalid color values. Must be between 0 and 255." << std::endl;
             return 1;
         }
-        SDL_SetRenderDrawColor(g_renderer, r, g, b, a);
+        if (!SDL_SetRenderDrawColor(g_renderer, r, g, b, a))
+            return sdlError(output, "SDL_SetRenderDrawColor");
         return 0;
     }
     
     int sdl_draw_text(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {       
-        static std::unordered_map<std::string, TTF_Font*> font_cache;
-        class FontCacheRaii {
-        public:
-            ~FontCacheRaii() {
-                for (auto& pair : font_cache) {
-                    TTF_CloseFont(pair.second);
-                }
-                font_cache.clear();
-                if (TTF_WasInit()) {
-                    TTF_Quit();
-                }
-            }
-        };
-        static FontCacheRaii font_cache_raii;
-        
         if (g_renderer == nullptr) {
             output << "Renderer must be created first" << std::endl;
             return 1;
         }
         
-        if (!TTF_WasInit()) {
-            if (TTF_Init() < 0) {
-                output << "TTF_Init Error: " << TTF_GetError() << std::endl;
-                return 1;
-            }
+        if (!ttf_initialized) {
+            if (!TTF_Init())
+                return sdlError(output, "TTF_Init");
+            ttf_initialized = true;
         }
-        
+
         if (args.size() < 4) {
             output << "Usage: sdl_draw_text <text> <x> <y> <font_path> [size=24] [r=255] [g=255] [b=255] [a=255]" << std::endl;
             return 1;
@@ -491,7 +533,7 @@ extern "C" {
         if (it == font_cache.end()) {
             font = TTF_OpenFont(font_path.c_str(), font_size);
             if (font == nullptr) {
-                output << "TTF_OpenFont Error: " << TTF_GetError() << " (Path: " << font_path << ")" << std::endl;
+                output << "TTF_OpenFont Error: " << SDL_GetError() << " (Path: " << font_path << ")" << std::endl;
                 return 1;
             }
             font_cache[font_key] = font;
@@ -499,24 +541,23 @@ extern "C" {
             font = it->second;
         }
         
-            SDL_Surface* surface = TTF_RenderText_Blended(font, text.c_str(), color);
+        SDL_Surface* surface = TTF_RenderText_Blended(font, text.c_str(), text.size(), color);
         if (surface == nullptr) {
-            output << "TTF_RenderText Error: " << TTF_GetError() << std::endl;
+            output << "TTF_RenderText Error: " << SDL_GetError() << std::endl;
             return 1;
         }
         SDL_Texture* texture = SDL_CreateTextureFromSurface(g_renderer, surface);
         if (texture == nullptr) {
-            SDL_FreeSurface(surface);
+            SDL_DestroySurface(surface);
             output << "SDL_CreateTextureFromSurface Error: " << SDL_GetError() << std::endl;
             return 1;
         }
-        SDL_Rect dst_rect = {x, y, surface->w, surface->h};
-        SDL_RenderCopy(g_renderer, texture, nullptr, &dst_rect);
-        SDL_FreeSurface(surface);
+        SDL_FRect dst_rect{float(x), float(y), float(surface->w), float(surface->h)};
+        const bool ok = SDL_RenderTexture(g_renderer, texture, nullptr, &dst_rect);
+        SDL_DestroySurface(surface);
         SDL_DestroyTexture(texture);
-        return 0;
+        return ok ? 0 : sdlError(output, "SDL_RenderTexture");
     }
-    
 
     int sdl_draw_triangle(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
         if (g_renderer == nullptr) {
@@ -540,50 +581,28 @@ extern "C" {
         if (args.size() > 5) y3 = std::stoi(cmd::getVar(args[5]));
         if (args.size() > 6) filled = cmd::getVar(args[6]) != "0";
         
-        SDL_RenderDrawLine(g_renderer, x1, y1, x2, y2);
-        SDL_RenderDrawLine(g_renderer, x2, y2, x3, y3);
-        SDL_RenderDrawLine(g_renderer, x3, y3, x1, y1);
-        
+        SDL_FPoint points[] = {{float(x1), float(y1)}, {float(x2), float(y2)},
+                               {float(x3), float(y3)}, {float(x1), float(y1)}};
         if (filled) {
-            int minY = std::min(std::min(y1, y2), y3);
-            int maxY = std::max(std::max(y1, y2), y3);
-            
-            for (int y = minY; y <= maxY; y++) {
-                std::vector<int> intersections;
-                
-                if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
-                    intersections.push_back(x1 + (y - y1) * (x2 - x1) / (y2 - y1));
-                }
-                if ((y2 <= y && y3 > y) || (y3 <= y && y2 > y)) {
-                    intersections.push_back(x2 + (y - y2) * (x3 - x2) / (y3 - y2));
-                }
-                if ((y3 <= y && y1 > y) || (y1 <= y && y3 > y)) {
-                    intersections.push_back(x3 + (y - y3) * (x1 - x3) / (y1 - y3));
-                }
-                
-                if (intersections.size() >= 2) {
-                    if (intersections[0] > intersections[1]) {
-                        std::swap(intersections[0], intersections[1]);
-                    }
-                    
-                    SDL_RenderDrawLine(g_renderer, intersections[0], y, intersections[1], y);
-                }
-            }
+            SDL_FColor color;
+            if (!SDL_GetRenderDrawColorFloat(g_renderer, &color.r, &color.g, &color.b, &color.a))
+                return sdlError(output, "SDL_GetRenderDrawColorFloat");
+            const SDL_Vertex vertices[] = {{points[0], color, {}}, {points[1], color, {}}, {points[2], color, {}}};
+            if (!SDL_RenderGeometry(g_renderer, nullptr, vertices, 3, nullptr, 0))
+                return sdlError(output, "SDL_RenderGeometry");
         }
-        
+        if (!SDL_RenderLines(g_renderer, points, 4))
+            return sdlError(output, "SDL_RenderLines");
         return 0;
     }
 
-    
     int sdl_copysurface(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
         if (g_renderer == nullptr) {
             output << "Renderer must be created first" << std::endl;
-            throw cmd::AstFailure("Renderer must be created first");
             return 1;
         }
         if (args.size() < 3) {
             output << "Usage: copysurface <surface_id> <x> <y>" << std::endl;
-            throw cmd::AstFailure("Not enough arguments for copysurface");
             return 1;
         }
         std::string surface_id = cmd::getVar(args[0]);
@@ -592,7 +611,6 @@ extern "C" {
         auto it = surfaces.find(surface_id);
         if (it == surfaces.end()) {
             output << "Surface not found: " << surface_id << std::endl;
-            throw cmd::AstFailure("Surface not found");
             return 1;
         }
         SDL_Surface* surface = it->second;
@@ -606,13 +624,12 @@ extern "C" {
         SDL_Texture* texture = SDL_CreateTextureFromSurface(g_renderer, surface);
         if (texture == nullptr) {
             output << "Failed to create texture: " << SDL_GetError() << std::endl;
-            throw cmd::AstFailure("Failed to create texture");
             return 1;
         }
-        SDL_Rect dst_rect = {x, y, w, h};
-        SDL_RenderCopy(g_renderer, texture, nullptr, &dst_rect);
+        SDL_FRect dst_rect{float(x), float(y), float(w), float(h)};
+        const bool ok = SDL_RenderTexture(g_renderer, texture, nullptr, &dst_rect);
         SDL_DestroyTexture(texture);
-        return 0;
+        return ok ? 0 : sdlError(output, "SDL_RenderTexture");
     }
     
     int sdl_render_texture(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
@@ -638,8 +655,7 @@ extern "C" {
         
         SDL_Texture* texture = it->second;
         
-        int w, h;
-        SDL_QueryTexture(texture, nullptr, nullptr, &w, &h);
+        int w = texture->w, h = texture->h;
         
         
         if (args.size() > 4) {
@@ -648,10 +664,10 @@ extern "C" {
         }
         
         
-        SDL_Rect dst_rect = {x, y, w, h};
+        SDL_FRect dst_rect{float(x), float(y), float(w), float(h)};
         
         double angle = 0.0;
-        SDL_RendererFlip flip = SDL_FLIP_NONE;
+        SDL_FlipMode flip = SDL_FLIP_NONE;
         
         if (args.size() > 5) {
             angle = std::stod(cmd::getVar(args[5]));
@@ -661,18 +677,18 @@ extern "C" {
             std::string flip_str = cmd::getVar(args[6]);
             if (flip_str == "h") flip = SDL_FLIP_HORIZONTAL;
             else if (flip_str == "v") flip = SDL_FLIP_VERTICAL;
-            else if (flip_str == "hv") flip = (SDL_RendererFlip)(SDL_FLIP_HORIZONTAL | SDL_FLIP_VERTICAL);
+            else if (flip_str == "hv") angle += 180.0;
         }
         
         if (angle != 0.0 || flip != SDL_FLIP_NONE) {
-            SDL_Point center = {w/2, h/2};
-            if (SDL_RenderCopyEx(g_renderer, texture, nullptr, &dst_rect, angle, &center, flip) < 0) {
-                output << "SDL_RenderCopyEx Error: " << SDL_GetError() << std::endl;
+            SDL_FPoint center{w / 2.0f, h / 2.0f};
+            if (!SDL_RenderTextureRotated(g_renderer, texture, nullptr, &dst_rect, angle, &center, flip)) {
+                output << "SDL_RenderTextureRotated Error: " << SDL_GetError() << std::endl;
                 return 1;
             }
         } else {
-            if (SDL_RenderCopy(g_renderer, texture, nullptr, &dst_rect) < 0) {
-                output << "SDL_RenderCopy Error: " << SDL_GetError() << std::endl;
+            if (!SDL_RenderTexture(g_renderer, texture, nullptr, &dst_rect)) {
+                output << "SDL_RenderTexture Error: " << SDL_GetError() << std::endl;
                 return 1;
             }
         }
@@ -686,7 +702,8 @@ extern "C" {
             return 1;
         }
         
-        SDL_RenderPresent(g_renderer);
+        if (!SDL_RenderPresent(g_renderer))
+            return sdlError(output, "SDL_RenderPresent");
         updateTiming();  
         return 0;
     }
@@ -697,68 +714,68 @@ extern "C" {
         bool verbose = args.size() > 0 && cmd::getVar(args[0]) == "verbose";
         
         
-        int mouse_buttons;
-        Uint32 mouse_state = SDL_GetMouseState(&g_mouse_x, &g_mouse_y);
-        g_mouse_buttons[0] = (mouse_state & SDL_BUTTON(1)) != 0;  
-        g_mouse_buttons[1] = (mouse_state & SDL_BUTTON(2)) != 0;  
-        g_mouse_buttons[2] = (mouse_state & SDL_BUTTON(3)) != 0;  
-        
-#ifdef _APPLE__
-        if (SDL_PollEvent(&event)) {
-#else
-	while(SDL_PollEvent(&event)) {
-#endif
+        while (SDL_PollEvent(&event)) {
             auto it = g_event_handlers.find(event.type);
             if (it != g_event_handlers.end()) {
                 it->second(event);
             }
             
             switch (event.type) {
-                case SDL_QUIT:
+                case SDL_EVENT_QUIT:
                     g_running = false;
                     if (verbose) output << "Event: SDL_QUIT" << std::endl;
                     output << "0";
                     return 0;
                     
-                case SDL_KEYDOWN:
-                    g_keys[event.key.keysym.scancode] = true;
-                    if (event.key.keysym.sym == SDLK_ESCAPE && event.key.repeat == 0) {
+                case SDL_EVENT_KEY_DOWN:
+                    if (event.key.scancode < SDL_SCANCODE_COUNT)
+                        g_keys[event.key.scancode] = true;
+                    if (event.key.key == SDLK_ESCAPE && event.key.repeat == 0) {
                         if (verbose) output << "Event: ESC pressed, quitting" << std::endl;
                         g_running = false;
                         output << "0";
                         return 0;
                     }
-                    if (verbose) output << "Event: Key pressed: " << SDL_GetKeyName(event.key.keysym.sym) << std::endl;
+                    if (verbose) output << "Event: Key pressed: " << SDL_GetKeyName(event.key.key) << std::endl;
                     break;
                     
-                case SDL_KEYUP:
-                    g_keys[event.key.keysym.scancode] = false;
-                    if (verbose) output << "Event: Key released: " << SDL_GetKeyName(event.key.keysym.sym) << std::endl;
+                case SDL_EVENT_KEY_UP:
+                    if (event.key.scancode < SDL_SCANCODE_COUNT)
+                        g_keys[event.key.scancode] = false;
+                    if (verbose) output << "Event: Key released: " << SDL_GetKeyName(event.key.key) << std::endl;
                     break;
                     
-                case SDL_MOUSEMOTION:
+                case SDL_EVENT_MOUSE_MOTION:
                     if (verbose) output << "Event: Mouse moved to: (" << event.motion.x << ", " << event.motion.y << ")" << std::endl;
                     break;
                     
-                case SDL_MOUSEBUTTONDOWN:
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (verbose) output << "Event: Mouse button " << (int)event.button.button << " pressed at: ("
                                         << event.button.x << ", " << event.button.y << ")" << std::endl;
                     break;
                     
-                case SDL_MOUSEBUTTONUP:
+                case SDL_EVENT_MOUSE_BUTTON_UP:
                     if (verbose) output << "Event: Mouse button " << (int)event.button.button << " released at: ("
                                         << event.button.x << ", " << event.button.y << ")" << std::endl;
                     break;
                     
-                case SDL_WINDOWEVENT:
-                    if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-                        g_window_width = event.window.data1;
-                        g_window_height = event.window.data2;
-                        if (verbose) output << "Event: Window resized to: " << g_window_width << "x" << g_window_height << std::endl;
-                    }
+                case SDL_EVENT_WINDOW_RESIZED:
+                    g_window_width = event.window.data1;
+                    g_window_height = event.window.data2;
+                    if (verbose) output << "Event: Window resized to: " << g_window_width << "x" << g_window_height << std::endl;
+                    break;
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
+                    std::fill(std::begin(g_keys), std::end(g_keys), false);
                     break;
             }
         }
+        float x, y;
+        const auto buttons = SDL_GetMouseState(&x, &y);
+        g_mouse_x = static_cast<int>(x);
+        g_mouse_y = static_cast<int>(y);
+        g_mouse_buttons[0] = (buttons & SDL_BUTTON_LMASK) != 0;
+        g_mouse_buttons[1] = (buttons & SDL_BUTTON_MMASK) != 0;
+        g_mouse_buttons[2] = (buttons & SDL_BUTTON_RMASK) != 0;
         output << "1";
         return 0;
     }
@@ -820,7 +837,8 @@ extern "C" {
         }
         
         std::string title = cmd::getVar(args[0]);
-        SDL_SetWindowTitle(g_window, title.c_str());
+        if (!SDL_SetWindowTitle(g_window, title.c_str()))
+            return sdlError(output, "SDL_SetWindowTitle");
         return 0;
     }
     
@@ -836,12 +854,7 @@ extern "C" {
         if (args.size() > 0) fullscreen = cmd::getVar(args[0]) != "0";
         if (args.size() > 1) desktop = cmd::getVar(args[1]) != "0";
         
-        Uint32 flags = 0;
-        if (fullscreen) {
-            flags = desktop ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_FULLSCREEN;
-        }
-        
-        if (SDL_SetWindowFullscreen(g_window, flags) < 0) {
+        if (!setFullscreen(g_window, fullscreen, desktop)) {
             output << "SDL_SetWindowFullscreen Error: " << SDL_GetError() << std::endl;
             return 1;
         }
@@ -895,29 +908,53 @@ extern "C" {
     }
     
     int sdl_destroy(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
-        for (auto& pair : textures) {
-            SDL_DestroyTexture(pair.second);
-        }
-        textures.clear();       
-        for (auto& pair : surfaces) {
-            SDL_FreeSurface(pair.second);
-        }
-        surfaces.clear();
-        if (g_renderer) {
-            SDL_DestroyRenderer(g_renderer);
-            g_renderer = nullptr;
-        }
-        if (g_window) {
-            SDL_DestroyWindow(g_window);
-            g_window = nullptr;
-        }
+        destroyResources();
         return 0;
     }
-    
-    int sdl_quit(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream& output) {
-        sdl_destroy(args, input, output);
-    	SDL_PumpEvents();
-        SDL_Quit();
+
+    int sdl_quit(const std::vector<cmd::Argument>&, std::istream&, std::ostream&) {
+        shutdownModule();
         return 0;
     }
 }
+
+// Report bad script arguments without unwinding through the module entry point.
+#define MXCMD_SDL_COMMAND(name) \
+    extern "C" int name(const std::vector<cmd::Argument>& args, std::istream& in, std::ostream& out) { \
+        try { return app::name(args, in, out); } \
+        catch (const std::exception &error) { out << #name ": " << error.what() << '\n'; } \
+        catch (...) { out << #name ": invalid arguments\n"; } \
+        return 1; \
+    }
+
+MXCMD_SDL_COMMAND(sdl_init)
+MXCMD_SDL_COMMAND(sdl_create_window)
+MXCMD_SDL_COMMAND(sdl_create_renderer)
+MXCMD_SDL_COMMAND(sdl_loadsurface)
+MXCMD_SDL_COMMAND(sdl_create_texture)
+MXCMD_SDL_COMMAND(sdl_freesurface)
+MXCMD_SDL_COMMAND(sdl_freetexture)
+MXCMD_SDL_COMMAND(sdl_set_color)
+MXCMD_SDL_COMMAND(sdl_clear)
+MXCMD_SDL_COMMAND(sdl_draw_rect)
+MXCMD_SDL_COMMAND(sdl_draw_line)
+MXCMD_SDL_COMMAND(sdl_draw_circle)
+MXCMD_SDL_COMMAND(sdl_color_string)
+MXCMD_SDL_COMMAND(sdl_draw_text)
+MXCMD_SDL_COMMAND(sdl_draw_triangle)
+MXCMD_SDL_COMMAND(sdl_copysurface)
+MXCMD_SDL_COMMAND(sdl_render_texture)
+MXCMD_SDL_COMMAND(sdl_present)
+MXCMD_SDL_COMMAND(sdl_process_events)
+MXCMD_SDL_COMMAND(sdl_is_key_pressed)
+MXCMD_SDL_COMMAND(sdl_get_mouse_pos)
+MXCMD_SDL_COMMAND(sdl_is_mouse_button_pressed)
+MXCMD_SDL_COMMAND(sdl_set_window_title)
+MXCMD_SDL_COMMAND(sdl_set_fullscreen)
+MXCMD_SDL_COMMAND(sdl_get_window_size)
+MXCMD_SDL_COMMAND(sdl_delay)
+MXCMD_SDL_COMMAND(sdl_get_delta_time)
+MXCMD_SDL_COMMAND(sdl_get_fps)
+MXCMD_SDL_COMMAND(sdl_get_ticks)
+MXCMD_SDL_COMMAND(sdl_destroy)
+MXCMD_SDL_COMMAND(sdl_quit)

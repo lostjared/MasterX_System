@@ -13,10 +13,17 @@
 
 namespace cmd {
 
-    extern std::vector<std::string> argv;
-    extern std::string app_name;
-    extern std::string cmd_type;
+#ifdef MXCMD_IMPORT_DATA
+#define MXCMD_DATA __declspec(dllimport)
+#else
+#define MXCMD_DATA
+#endif
+    MXCMD_DATA extern std::vector<std::string> argv;
+    MXCMD_DATA extern std::string app_name;
+    MXCMD_DATA extern std::string cmd_type;
+#undef MXCMD_DATA
 
+    void registerStandardCommands(CommandRegistry &registry);
     int exitCommand(const std::vector<std::string>& args, std::istream& input, std::ostream& output);
     int echoCommand(const std::vector<Argument>& args, std::istream& input, std::ostream& output); 
     int catCommand(const std::vector<Argument>& args, std::istream& input, std::ostream& output);

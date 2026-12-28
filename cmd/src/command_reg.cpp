@@ -43,13 +43,29 @@ namespace cmd {
     }
 
     int CommandRegistry::executeCommand(const std::string& name,
-                                        const std::vector<Argument>& args,
+                                        const std::vector<Argument>& original,
                                         std::istream& input,
                                         std::ostream& output) {
+        std::vector<Argument> expanded;
+        if (std::any_of(original.begin(), original.end(), [](const Argument &a) { return a.type == ARG_EXPANDED; })) {
+            expanded = original;
+            for (auto &arg : expanded) {
+                if (arg.type == ARG_EXPANDED) {
+                    arg.value = expandShellWord(arg.value);
+                    arg.type = ARG_STRING_LITERAL;
+                }
+            }
+        }
+        const auto &args = expanded.empty() ? original : expanded;
         validateArguments(args, output);
         auto it_typed = typedCommands.find(name);
         if (it_typed != typedCommands.end()) {
-            return it_typed->second(args, input, output);
+            try {
+                return it_typed->second(args, input, output);
+            } catch (const std::regex_error &e) {
+                output << name << ": invalid regex: " << e.what() << '\n';
+                return 1;
+            }
         }
 
         auto it_str = commands.find(name);
@@ -73,8 +89,8 @@ namespace cmd {
             return executeExternCommand(name, args, input, output);
         }
         
-        throw std::runtime_error("Command not found: " + name);
-        return 1;
+        output << "Command not found: " << name << "\n";
+        return 127;
     }
 
     void CommandRegistry::registerExternCommand(const std::string& name, const ExternCommandInfo& info) {
@@ -108,81 +124,30 @@ namespace cmd {
         std::istream& input,
         std::ostream& output) {
         
-        state::GameState* gameState = state::getGameState();
-        std::unordered_map<std::string, std::optional<std::string>> origValues;
+        auto &executor = AstExecutor::getExecutor();
+        auto &state = *state::getGameState();
+        // Evaluate all arguments in the caller before shadowing any names.
+        std::vector<std::string> values;
+        for (size_t i = 0; i < info.parameters.size(); ++i)
+            values.push_back(i < args.size() ? getVar(args[i]) : "");
 
-        for (size_t i = 0; i < std::min(args.size(), info.parameters.size()); ++i) {
-            const auto& paramName = info.parameters[i];
-        
-            try {
-                origValues[paramName] = gameState->getVariable(paramName);
+        state.enterFunction();
+        struct Scope {
+            state::GameState &variables;
+            AstExecutor &executor;
+            bool returning;
+            ~Scope() {
+                variables.leaveFunction();
+                executor.setReturnSignal(returning);
             }
-            catch (const state::StateException&) {
-                origValues[paramName] = std::nullopt;
-            }
-
-            try {
-                if (args[i].type == ARG_VARIABLE) {
-                    std::string val;
-                    try {
-                        val = gameState->getVariable(args[i].value);
-                    }
-                    catch (...) {
-                        val.clear();
-                    }
-                    gameState->setVariable(paramName, val);
-                }
-                else if (args[i].type == ARG_COMMAND_SUBST && args[i].cmdNode) {
-                    AstExecutor &executor = AstExecutor::getExecutor();
-                    std::stringstream cmdInput, cmdOutput;
-                    executor.executeDirectly(args[i].cmdNode, cmdInput, cmdOutput);
-                    std::string result = cmdOutput.str();
-                    while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) {
-                        result.pop_back();
-                    }
-                    gameState->setVariable(paramName, result);
-                }
-                else {
-                    gameState->setVariable(paramName, args[i].value);
-                }
-            }
-            catch (const std::exception& e) {
-                for (auto const & kv : origValues) {
-                    if (kv.second.has_value())
-                        gameState->setVariable(kv.first, *kv.second);
-                    else
-                        gameState->clearVariable(kv.first);
-                }
-                output << name << ": error setting parameter '"
-                    << paramName << "': " << e.what() << "\n";
-                return 1;
-            }
+        } scope{state, executor, executor.getReturnSignal()};
+        for (size_t i = 0; i < values.size(); ++i) {
+            state.declareLocal(info.parameters[i]);
+            state.setVariable(info.parameters[i], values[i]);
         }
-
-        int result = 0;
-        try {
-            AstExecutor &executor = AstExecutor::getExecutor();
-            for (auto const & kv : userDefinedCommands) {
-                executor.getRegistry()
-                        .registerUserDefinedCommand(kv.first, kv.second);
-            }
-            bool previousReturnSignal = executor.getReturnSignal();
-            executor.setReturnSignal(false);
-            executor.execute(input, output, info.body);
-            result = executor.getLastExitStatus();
-            executor.setReturnSignal(previousReturnSignal);
-        }
-        catch (const std::exception& e) {
-            output << name << ": execution failed: " << e.what() << "\n";
-            result = 1;
-        }
-        for (auto const & kv : origValues) {
-            if (kv.second.has_value())
-                gameState->setVariable(kv.first, *kv.second);
-            else
-                gameState->clearVariable(kv.first);
-        }
-        return result;
+        executor.setReturnSignal(false);
+        executor.executeDirectly(info.body, input, output);
+        return executor.getLastExitStatus();
     }
 
     std::shared_ptr<Library> &CommandRegistry::getLibrary(const std::string& name){

@@ -2,12 +2,32 @@ cmake_minimum_required(VERSION 3.21...4.3)
 project(MasterX LANGUAGES CXX VERSION 1.8.0)
 
 include(GNUInstallDirs)
+option(WITH_MXCMD "Build and install the MXCMD shell and SDL3 app module" OFF)
+if(WITH_MXCMD)
+  include(CTest)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../cmd" mxcmd)
+  install(FILES assets/scripts/validate_ip.mxcmd DESTINATION scripts COMPONENT MXCMDScripts)
+endif()
+
 set(MASTERX_LSC_EXECUTABLE "" CACHE FILEPATH "Standalone ls-C interpreter from the MXParser SDK")
 
 # Ship compiler examples alongside the desktop installation.  The example
 # projects include companion assets such as fonts and bitmaps, so copy each
 # complete tree while preserving its subdirectory layout.
 set(MASTERX_MXVM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../compiler/MXVM")
+install(FILES
+  assets/fonts/Nunito-OFL.txt
+  font-licenses/Fonts.md
+  font-licenses/JetBrainsMono-NerdFont-OFL.txt
+  font-licenses/Nerd-Fonts-LICENSE.txt
+  font-licenses/Nerd-Fonts-license-audit.md
+  font-licenses/KeiFont-Apache-2.0.txt
+  font-licenses/KeiFont-Mplus-License-English.txt
+  font-licenses/KeiFont-Mplus-License-Japanese.txt
+  font-licenses/KeiFont-Original-Readme.txt
+  "${MASTERX_MXVM_SOURCE_DIR}/licenses/DejaVu-Sans.txt"
+  "${MASTERX_MXVM_SOURCE_DIR}/licenses/Hack.txt"
+  DESTINATION licenses COMPONENT MasterXFonts)
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/mxvm_src/"
   DESTINATION examples/mxvm)
 install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
@@ -276,6 +296,15 @@ add_executable(MasterX
   src/asteroid_window.cpp src/tetris_window.cpp src/messagebox.cpp
   src/pac_window.cpp src/pong_window.cpp
 )
+
+if(WITH_MXCMD)
+  # Mirror the installed tools directory for launches from the build tree.
+  set_target_properties(mxcmd mxcmd-cli sdl-mod PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:MasterX>/bin"
+    LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:MasterX>/bin")
+  add_dependencies(MasterX mxcmd-cli sdl-mod)
+  target_compile_definitions(MasterX PRIVATE MASTERX_MXCMD)
+endif()
 
 if(TARGET MasterXMutatrisBytecode)
   add_dependencies(MasterX MasterXMutatrisBytecode)
@@ -583,12 +612,6 @@ if(WIN32)
   install(FILES ${mxparser_modules} DESTINATION modules)
   install(PROGRAMS "${MASTERX_LSC_EXECUTABLE}" DESTINATION modules RENAME ls-c.exe)
   install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/data" DESTINATION modules OPTIONAL)
-  # Keep module declarations synchronized with the example sources.  Newer
-  # examples can use APIs added after an older MXParser install was produced.
-  if(EXISTS "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h")
-    install(FILES "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h" DESTINATION modules)
-  endif()
-
   # MXVK looks for its default shaders and font beside the host executable.
   install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/data" DESTINATION . OPTIONAL)
 
@@ -615,11 +638,15 @@ if(WIN32)
       PATTERN "CMakeLists.txt" EXCLUDE
       PATTERN "module.ls-h" EXCLUDE
     )
-    add_custom_command(TARGET MasterX POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h"
-        "$<TARGET_FILE_DIR:MasterX>/modules/mxvk.ls-h"
-      VERBATIM)
+    # Older SDK example trees can omit the optional MXVK declaration.
+    if(EXISTS "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h")
+      install(FILES "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h" DESTINATION modules)
+      add_custom_command(TARGET MasterX POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${MASTERX_LSC_EXAMPLES_DIR}/mxvk/mxvk.ls-h"
+          "$<TARGET_FILE_DIR:MasterX>/modules/mxvk.ls-h"
+        VERBATIM)
+    endif()
     install(DIRECTORY "${MASTERX_MXPARSER_ROOT}/bin/darkside"
       DESTINATION examples/mxvk OPTIONAL)
   else()

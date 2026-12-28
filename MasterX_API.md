@@ -8,6 +8,9 @@ title bars, window focus, clipping, minimize and maximize controls, and taskbar.
 
 For MXVM Pascal binary I/O and text formatting, see the [MXVM IO module](https://github.com/lostjared/MasterX_System/blob/main/compiler/MXVM/mainpage.md).
 
+For the separate MXCMD shell, see [C standard library commands](cmd/README.md#c-standard-library-commands)
+and [Perl-compatible regular expressions](cmd/README.md#perl-compatible-regular-expressions).
+
 ## Getting started
 
 Run these commands in mXTerm. Use your install directory on Windows. On

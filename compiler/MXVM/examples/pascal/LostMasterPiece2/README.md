@@ -4,9 +4,10 @@ Line up three like blocks vertically, horizontally or diagonally. Each group
 counts as one clear and scores one point. A fourth block adds ten points.
 Every five clears the background switches to another of 25 effects.
 
-The Pascal port uses artwork, the font, converted cube geometry and adapted
+The Pascal port uses artwork, converted cube geometry and adapted
 GLSL effects from the LostMasterPiece2 project. The source shader name is
-listed at the top of each effect file.
+listed at the top of each effect file. The interface uses Hack from
+`data/font.ttf`. The build includes its license in `Hack-LICENSE.txt`.
 
 ## Playing
 

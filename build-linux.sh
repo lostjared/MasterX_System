@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   printf '%s\n' \
     "Usage: ${0##*/} [--install|--no-install] [--with-mxvk|--without-mxvk]" \
-    "Build MasterX with SDL3 and ls-C using sibling MXLex and MXParser checkouts." \
+    "Build MasterX with SDL3, MXCMD and ls-C using sibling MXLex and MXParser checkouts." \
     "Include MXVK when a sibling MXVK checkout is present; --with-mxvk requires it." \
     "Install MasterX, MXVM, and examples under ${MASTERX_INSTALL_PREFIX:-$HOME/.local} by default." \
     "Set MASTERX_BUILD_JOBS to change the default of 4 parallel build jobs."
@@ -120,7 +120,7 @@ cmake --install "$mxvm_build"
 
 cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
-  -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON \
+  -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DWITH_MXCMD=ON \
   -DMASTERX_MXPARSER_ROOT="$sdk_prefix" \
   -DMASTERX_LSC_EXECUTABLE="$sdk_prefix/bin/ls-c" \
   -DMASTERX_MXX_EXECUTABLE="$install_prefix/bin/mxx" \

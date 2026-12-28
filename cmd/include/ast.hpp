@@ -16,6 +16,7 @@
 #include<atomic>
 #include<set>
 #include<cmath>
+#include<limits>
 #include"game_state.hpp"
 
 #if defined(__EMSCRIPTEN__)
@@ -88,10 +89,12 @@ namespace cmd {
   
     class AstFailure : public std::exception {
     public:
-        AstFailure(const std::string& message) : message(message) {}
+        AstFailure(const std::string& message, int code = 1) : message(message), code(code) {}
+        int status() const noexcept { return code; }
         const char* what() const noexcept override { return message.c_str(); }
      private:
         std::string message;
+        int code;
     };
 
     class BreakException {
@@ -211,13 +214,14 @@ namespace cmd {
         std::shared_ptr<Expression> value;
     };
           
-    enum ArgType { ARG_LITERAL, ARG_VARIABLE, ARG_STRING_LITERAL, ARG_COMMAND_SUBST };
+    enum ArgType { ARG_LITERAL, ARG_VARIABLE, ARG_STRING_LITERAL, ARG_COMMAND_SUBST, ARG_EXPANDED };
     struct Argument {
         std::string value;
         ArgType type;
         std::shared_ptr<Node> cmdNode = nullptr;
     };
 
+    std::string expandShellWord(const std::string &text);
     std::string getVar(const Argument &arg);
     std::string parseEscapeSequences(const std::string& input);
     std::string getArgTypeString(const Argument &arg);
@@ -555,8 +559,8 @@ namespace cmd {
     public:
         enum Type { INPUT, OUTPUT, APPEND };
 
-        Redirection(std::shared_ptr<Node> command, Type type, std::string file) 
-            : command(std::move(command)), type(type), file(std::move(file)) {}
+        Redirection(std::shared_ptr<Node> command, Type type, std::string file, bool expand = false)
+            : command(std::move(command)), type(type), file(std::move(file)), interpolate(expand) {}
 
         void print(std::ostream& out, int indent = 0) const override {
             std::string spaces = getIndent(indent);
@@ -598,6 +602,7 @@ namespace cmd {
         std::shared_ptr<Node> command;
         Type type;
         std::string file;
+        bool interpolate;
     };
 
 
@@ -639,7 +644,8 @@ namespace cmd {
 
     class StringLiteral : public Expression {
     public:
-        StringLiteral(std::string value) : value(std::move(value)) {}
+        StringLiteral(std::string value, bool expand = false) : interpolate(expand), value(std::move(value)) {}
+        bool interpolate;
         
         void print(std::ostream& out, int indent = 0) const override {
             std::string spaces = getIndent(indent);
@@ -653,12 +659,12 @@ namespace cmd {
         }
         
         std::string evaluate(const AstExecutor& executor) const override {
-            return value;
+            return interpolate ? expandShellWord(value) : value;
         }
         
         double evaluateNumber(const AstExecutor& executor) const override {
             try {
-                return std::stod(value);
+                return std::stod(evaluate(executor));
             } catch (const std::exception&) {
                 return 0.0;  
             }
@@ -673,6 +679,7 @@ namespace cmd {
     
     class VariableAssignment : public Node {
     public:
+        bool local = false;
         VariableAssignment(std::string name, std::shared_ptr<Node> value)
             : name(std::move(name)), value(std::move(value)) {}
         
@@ -986,10 +993,9 @@ namespace cmd {
             state::GameState *gameState = state::getGameState();
             try {
                 return gameState->getVariable(name);
-            } catch (const state::StateException &e) {
+            } catch (const state::StateException &) {
                 return std::nullopt;
             }
-            return std::nullopt;
         }
 
         std::string expandVariables(const std::string& input, 
@@ -1113,6 +1119,9 @@ namespace cmd {
         void executeReturn(const std::shared_ptr<cmd::Return>& returnStmt, 
                            std::istream& input, std::ostream& output) {
             double result = returnStmt->value->evaluateNumber(*this);
+            if (!std::isfinite(result) || result < std::numeric_limits<int>::min() ||
+                result > std::numeric_limits<int>::max())
+                throw AstFailure("Return status out of range");
             lastExitStatus = static_cast<int>(result);
             returnSignal = true;
         }
@@ -1130,6 +1139,9 @@ namespace cmd {
         }
 
     private:
+#ifdef MXCMD_IMPORT_DATA
+        __declspec(dllimport)
+#endif
         static CommandRegistry registry;
         static AstExecutor instance;
         std::string path;
@@ -1162,9 +1174,8 @@ namespace cmd {
             }
 
             lastExitStatus = registry.executeCommand(cmd->name, cmd->args, input, output);
-            if (lastExitStatus != 0 && cmd->name != "test") {
-                //output << cmd->name << ": command failed with exit status " << lastExitStatus << std::endl;
-                throw AstFailure(cmd->name + ": command failed with exit status " + std::to_string(lastExitStatus));        
+            if (on_fail && lastExitStatus != 0 && cmd->name != "test") {
+                throw AstFailure(cmd->name + ": command failed with exit status " + std::to_string(lastExitStatus), lastExitStatus);
             }
         }
         
@@ -1206,7 +1217,7 @@ namespace cmd {
                 if (lastExitStatus != 0) {
                     output << cmd->name << ": command failed with exit status " << lastExitStatus << std::endl;
                     if(on_fail) {
-                        throw AstFailure(cmd->name + ": command failed");
+                        throw AstFailure(cmd->name + ": command failed", lastExitStatus);
                     }
                 }
                 
@@ -1218,103 +1229,48 @@ namespace cmd {
             if (lastExitStatus != 0) {
                 output << lastCmd->name << ": command failed with exit status " << lastExitStatus << std::endl;
                 if(on_fail) {
-                    throw AstFailure(lastCmd->name + ": command failed.");
+                    throw AstFailure(lastCmd->name + ": command failed.", lastExitStatus);
                 }
             }
         }
         
         void executeRedirection(const std::shared_ptr<cmd::Redirection>& redir, std::istream& input, std::ostream& output) {
-            if (redir->type == cmd::Redirection::INPUT) {
-                std::ifstream fileInput(redir->file);
-                if (!fileInput) {
-                    throw std::runtime_error("Failed to open input file: " + redir->file);
-                }
-                executeNode(redir->command, fileInput, output);
-            }
-            else if (redir->type == cmd::Redirection::OUTPUT) {
-                std::ofstream fileOutput(redir->file);
-                if (!fileOutput) {
-                    throw std::runtime_error("Failed to open output file: " + redir->file);
-                }
-                executeNode(redir->command, input, fileOutput);
-            }
-            else if (redir->type == cmd::Redirection::APPEND) {
-                std::ofstream fileOutput(redir->file, std::ios::app);
-                if (!fileOutput) {
-                    throw std::runtime_error("Failed to open output file for append: " + redir->file);
-                }
-                executeNode(redir->command, input, fileOutput);
+            const auto path = redir->interpolate ? expandShellWord(redir->file) : redir->file;
+            if (redir->type == Redirection::INPUT) {
+                std::ifstream file(path);
+                if (!file)
+                    throw AstFailure("Failed to open input file: " + path);
+                executeNode(redir->command, file, output);
+            } else {
+                std::ofstream file(path, redir->type == Redirection::APPEND ? std::ios::app : std::ios::out);
+                if (!file)
+                    throw AstFailure("Failed to open output file: " + path);
+                executeNode(redir->command, input, file);
+                if (!file.flush())
+                    throw AstFailure("Failed to write output file: " + path);
             }
         }
 
-        void executeVariableAssignment(const std::shared_ptr<cmd::VariableAssignment>& varAssign, std::istream& input, std::ostream& output) {   
-            try {
-                if (auto unaryExpr = std::dynamic_pointer_cast<cmd::UnaryExpression>(varAssign->value)) {
-                    if ((unaryExpr->op == cmd::UnaryExpression::INCREMENT || 
-                         unaryExpr->op == cmd::UnaryExpression::DECREMENT)) {
-                        unaryExpr->evaluateNumber(*this);
-                        if (unaryExpr->position == cmd::UnaryExpression::PREFIX) {
-                            auto varRef = std::dynamic_pointer_cast<cmd::VariableReference>(unaryExpr->operand);
-                            if (varRef && varRef->name == varAssign->name) {
-                                lastExitStatus = 0;
-                                return;
-                            }
-                        } else if (unaryExpr->position == cmd::UnaryExpression::POSTFIX) {
-                            lastExitStatus = 0;
-                            return;
-                        }
-                    }
-                }
+        void executeVariableAssignment(const std::shared_ptr<cmd::VariableAssignment>& varAssign, std::istream& input, std::ostream& output);
 
-                if (auto strLit = std::dynamic_pointer_cast<cmd::StringLiteral>(varAssign->value)) {
-                    std::string value = strLit->value;
-                    if (value.size() >= 2 && 
-                        ((value.front() == '"' && value.back() == '"') || 
-                         (value.front() == '\'' && value.back() == '\''))) {
-                        value = value.substr(1, value.size() - 2);
-                    }
-                    setVariable(varAssign->name, value);
-                } 
-                else if (auto expr = std::dynamic_pointer_cast<cmd::Expression>(varAssign->value)) {
-                    try {
-                        std::string value = expr->evaluate(*this);
-                        setVariable(varAssign->name, value);
-                    } catch(const std::exception &e) {
-                        output << "Assignment Error: " << e.what() << "\n";
-                        lastExitStatus = 1;
-                        if(on_fail) {
-                            throw AstFailure("Assignment Failed: " + std::string(e.what()));
-                        }
-                        return;
-                    }
-                    lastExitStatus = 0;
-                    return;
-                }
-                else {
-                    throw std::runtime_error("Unsupported value type in assignment");
-                }
-                lastExitStatus = 0;
-                return;
+        // A nonzero condition selects a branch instead of terminating the script.
+        void executeCondition(const std::shared_ptr<Node> &node, std::istream &input, std::ostream &output) {
+            try {
+                executeNode(node, input, output);
+            } catch (const AstFailure &failure) {
+                lastExitStatus = failure.status();
             }
-            catch (const std::exception& e) {
-                output << "Assignment error: " << e.what() << std::endl;
-                lastExitStatus = 1; 
-                if(on_fail) {
-                    throw AstFailure("Assignment Failed: "+ std::string(e.what()));
-                }
-            }
-            
         }
 
         void executeLogicalAnd(const std::shared_ptr<cmd::LogicalAnd>& logicalAnd, std::istream& input, std::ostream& output) {
-            executeNode(logicalAnd->left, input, output);
+            executeCondition(logicalAnd->left, input, output);
             if (lastExitStatus == 0) {
                 executeNode(logicalAnd->right, input, output);
             }
         }
 
         void executeLogicalOr(const std::shared_ptr<cmd::LogicalOr>& logicalOr, std::istream& input, std::ostream& output) {
-            executeNode(logicalOr->left, input, output);
+            executeCondition(logicalOr->left, input, output);
             if (lastExitStatus != 0) {
                 executeNode(logicalOr->right, input, output);
             }
@@ -1322,14 +1278,14 @@ namespace cmd {
 
         void executeLogicalNot(const std::shared_ptr<cmd::LogicalNot>& logicalNot, 
                             std::istream& input, std::ostream& output) {
-            executeNode(logicalNot->operand, input, output);
+            executeCondition(logicalNot->operand, input, output);
             lastExitStatus = (lastExitStatus == 0) ? 1 : 0;
         }
 
         void executeIfStatement(const std::shared_ptr<cmd::IfStatement>& ifStmt, 
                                 std::istream& input, std::ostream& output) {
             for (const auto& branch : ifStmt->branches) {
-                executeNode(branch.condition, input, output);
+                executeCondition(branch.condition, input, output);
                 if (lastExitStatus == 0) {
                     executeNode(branch.action, input, output);
                     return;
@@ -1337,14 +1293,33 @@ namespace cmd {
             }
             if (ifStmt->elseAction) {
                 executeNode(ifStmt->elseAction, input, output);
+            } else {
+                lastExitStatus = 0;
             }
+        }
+
+        void executeLoopBody(const std::shared_ptr<Node> &body, std::istream &input, std::ostream &output) {
+#if defined(__EMSCRIPTEN__)
+            if (wasm_render_callback) {
+                std::ostringstream buffer;
+                try {
+                    executeNode(body, input, buffer);
+                } catch (...) {
+                    if (!buffer.str().empty()) wasm_render_callback(buffer.str());
+                    throw;
+                }
+                if (!buffer.str().empty()) wasm_render_callback(buffer.str());
+                return;
+            }
+#endif
+            executeNode(body, input, output);
         }
 
         void executeWhileStatement(const std::shared_ptr<cmd::WhileStatement>& whileStmt,std::istream& input, std::ostream& outputStream) {
             try {
 
                     
-                while (true) {
+                while (!returnSignal) {
 #if defined(__EMSCRIPTEN__)
                     // Always yield once per iteration so the canvas/cursor stays responsive.
                     wasmYieldAndRender("");
@@ -1365,14 +1340,12 @@ namespace cmd {
                     }
 #endif
 
-                    std::ostringstream output;
-
-                    executeNode(whileStmt->condition, input, output);
+                    executeCondition(whileStmt->condition, input, outputStream);
                     if (lastExitStatus != 0) {
                         break;
                     }
                     try {
-                        executeNode(whileStmt->body, input, output);
+                        executeLoopBody(whileStmt->body, input, outputStream);
                     } catch(const ContinueException&) {
 #if defined(__EMSCRIPTEN__)
                        wasmYieldAndRender("");
@@ -1380,23 +1353,11 @@ namespace cmd {
                        continue;
                     }
 
-                    std::string result = output.str();
-                    if (!result.empty()) {
-#if defined(__EMSCRIPTEN__)
-                        if (wasm_render_callback) {
-                            wasm_render_callback(result);
-                        } else {
-                            outputStream << result;
-                        }
-#else
-                        outputStream << result;
-#endif
-                    }
                 }
             }
-            catch (const BreakException&) {
-                
-            }
+            catch (const BreakException&) {}
+            if (!returnSignal)
+                lastExitStatus = 0;
         }
 
         void executeForStatement(const std::shared_ptr<cmd::ForStatement>& forStmt,
@@ -1416,20 +1377,9 @@ namespace cmd {
                     throw BreakException();
                 }
 #endif
-                std::ostringstream iterOutput;
-                executeNode(forStmt->body, input, iterOutput);
-                std::string result = iterOutput.str();
-                if (!result.empty()) {
-#if defined(__EMSCRIPTEN__)
-                    if (wasm_render_callback) {
-                        wasm_render_callback(result);
-                    } else {
-                        outputStream << result;
-                    }
-#else
-                    outputStream << result;
-#endif
-                }
+                executeLoopBody(forStmt->body, input, outputStream);
+                if (returnSignal)
+                    throw BreakException();
             };
             
             try {
@@ -1450,8 +1400,8 @@ namespace cmd {
                     
                         if (hadOriginalValue) {
                             setVariable(forStmt->variable, originalValue.value());
-                        } else {
-                            gameState->setVariable(forStmt->variable, "");
+                        } else if (getVariable(forStmt->variable)) {
+                            gameState->clearVariable(forStmt->variable);
                         }
                         return;
                     }
@@ -1493,10 +1443,8 @@ namespace cmd {
                         }
                     }
                     else if (value.type == ARG_VARIABLE) {
-                        std::optional<std::string> varValue = getVariable(value.value);
-                        
-                        if (varValue.has_value()) {
-                            std::string valueStr = varValue.value();
+                        {
+                            std::string valueStr = getVariable(value.value).value_or(value.value);
                             
                             if (valueStr.find('\n') != std::string::npos) {
                                 std::istringstream lineStream(valueStr);
@@ -1533,7 +1481,7 @@ namespace cmd {
                         }
                     } 
                     else {
-                        std::string literalValue = value.value;
+                        std::string literalValue = value.type == ARG_EXPANDED ? expandShellWord(value.value) : value.value;
                         if (literalValue.size() >= 2 && 
                             ((literalValue.front() == '"' && literalValue.back() == '"') ||
                             (literalValue.front() == '\'' && literalValue.back() == '\''))) {
@@ -1568,13 +1516,8 @@ namespace cmd {
 
             if (hadOriginalValue) {
                 setVariable(forStmt->variable, originalValue.value());
-            } else {
-                try {
-                    state::GameState* gameState = state::getGameState();
-                    gameState->setVariable(forStmt->variable, "");
-                } catch (...) {
-                    setVariable(forStmt->variable, "");
-                }
+            } else if (getVariable(forStmt->variable)) {
+                state::getGameState()->clearVariable(forStmt->variable);
             }
             
         }
@@ -1672,48 +1615,7 @@ namespace cmd {
             std::stringstream input;  
             std::stringstream output;
             
-            if (auto cmd = std::dynamic_pointer_cast<cmd::Command>(command)) {
-                std::vector<Argument> expandedArgs;
-                for (const auto& arg : cmd->args) {
-                    Argument expandedArg;
-                    if (arg.type == ARG_VARIABLE) {
-                        expandedArg.value = executor.expandVariables(arg.value);
-                        expandedArg.type = ARG_LITERAL;
-                    } else if (arg.type == ARG_STRING_LITERAL) {
-                        expandedArg.value = arg.value;
-                        expandedArg.type = ARG_STRING_LITERAL;
-                    } else if (arg.type == ARG_COMMAND_SUBST && arg.cmdNode) {
-                        std::stringstream nestedOutput;
-                        const_cast<AstExecutor&>(executor).executeDirectly(arg.cmdNode, input, nestedOutput);
-                        expandedArg.value = nestedOutput.str();
-                        while (!expandedArg.value.empty() && 
-                               (expandedArg.value.back() == '\n' || expandedArg.value.back() == '\r')) {
-                            expandedArg.value.pop_back();
-                        }
-                        expandedArg.type = ARG_LITERAL;
-                    } else {
-                        expandedArg.value = arg.value;
-                        expandedArg.type = arg.type;
-                    }                    
-                    expandedArgs.push_back(expandedArg);
-                }
-                
-                
-                int exitStatus = const_cast<AstExecutor&>(executor).getRegistry().executeCommand(
-                    cmd->name, expandedArgs, input, output);
-                
-                
-                if (exitStatus != 0) {
-                    
-                }
-            }
-            else if (auto seq = std::dynamic_pointer_cast<cmd::Sequence>(command)) {
-                
-            }
-            else {
-                const_cast<AstExecutor&>(executor).executeDirectly(command, input, output);
-            }
-            
+            const_cast<AstExecutor&>(executor).executeDirectly(command, input, output);
             std::string result = output.str();
             while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) {
                 result.pop_back();

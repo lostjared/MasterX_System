@@ -59,7 +59,7 @@ requires C++23, libffi, and PCRE2. On Arch, install the desktop dependencies
 listed above along with `ninja`, `libffi`, and `pcre2`.
 
 With MXLex and MXParser checked out beside MasterX_System, run
-`./build-linux.sh` to build the SDL3 desktop, its ls-C SDK, and MXVM.
+`./build-linux.sh` to build the SDL3 desktop, its ls-C SDK, MXVM, and MXCMD.
 The script installs MasterX under `~/.local` by default. Set
 `MASTERX_INSTALL_PREFIX` to select a different install directory.
 
@@ -96,6 +96,22 @@ cmake -S system -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/linux &&
 ./build/linux/MasterX --terminal
 ```
+
+### MXCMD and bundled fonts
+
+The Linux, macOS and Windows build helpers enable the [MXCMD shell](cmd/README.md)
+and its SDL3 app module. Direct CMake builds of `system` default to
+`WITH_MXCMD=OFF`. Add `-DWITH_MXCMD=ON` to include them. This requires SDL3 and
+SDL3_ttf 3.2 or later. The optional 8-bit PCRE2 development package enables
+Perl-compatible regular expressions.
+
+MasterX makes `mxcmd-cli` available on its process `PATH`. In the mXTerm
+ls-C prompt, run `sh mxcmd-cli --version`. From a shell, run
+`mxcmd-cli scripts/def.mxcmd` in the installation directory. The CLI
+installs in `bin/` beside the MXVM tools. Find shell examples in `scripts/`,
+SDL apps and assets in `scripts/sdl/`, and the [font notices](system/font-licenses/Fonts.md)
+under `licenses/`. Run `ctest --test-dir build/linux --output-on-failure`
+to check the shell and module after a Linux build.
 
 For a manual build, build MXParser with `-DWITH_MXVK_DEMO=ON` and a sibling
 MXVK checkout to include the MXVK module. The MasterX build picks up
@@ -136,41 +152,24 @@ directory:
 
 ```bash
 xcode-select --install
-brew install cmake ninja gcc@16 sdl3 sdl3_ttf libpng
+brew install cmake ninja gcc@16 sdl3 sdl3_ttf libpng pkgconf libffi pcre2 shaderc molten-vk
 export CC="$(brew --prefix gcc@16)/bin/gcc-16"
 export CXX="$(brew --prefix gcc@16)/bin/g++-16"
 bash build-macos.sh
-./build/macos/MasterX --terminal
+open macos/build/macos-full/MasterX.app
 ```
 
-The script configures a Release build with Ninja in `build/macos`. To install
-the result, run `bash build-macos.sh --install`; this installs to
-`build/macos-install` by default. Set `MASTERX_BUILD_DIR` or
-`MASTERX_INSTALL_PREFIX` before running the script to change those locations.
-The default build sets `MASTERX_LSC=OFF`, so it uses the POSIX shell terminal
-and does not require the sibling MXLex or MXParser repositories.
+The root helper calls `macos/build-macos.sh`. It requires sibling MXLex,
+MXParser and MXVK checkouts. Use `MASTERX_SOURCE_ROOT` to select their
+parent directory. The default build directory is `macos/build/macos-full`.
+Set `MASTERX_BUILD_ROOT` to change it. Run `bash build-macos.sh --install`
+to also install under `macos/build/macos-install` or `MASTERX_INSTALL_PREFIX`.
 
-To enable ls-C scripting, install its additional dependencies and build an
-MXParser SDK with native modules enabled. Then point the MasterX build at that
-SDK:
-
-```bash
-brew install pkgconf libffi pcre2
-MASTERX_LSC=ON \
-MASTERX_MXPARSER_ROOT=/path/to/mxparser-install \
-bash build-macos.sh
-```
-
-The SDK must contain an MXLex installation and be built with MXParser's
-`WITH_NATIVE_MODULES=ON`. Enable `WITH_SDL3_DEMO=ON` when building MXParser if
-the ls-C SDL graphics module is needed.
-
-The full macOS bundle build in `macos/build-macos.sh` places system shaders at
-`MasterX.app/Contents/Resources/assets/system_shaders` and adds the bundled
-`Resources/modules` and `Resources/mxvm/bin` directories to the app's runtime
-`PATH`. mXTerm inherits that path, so `ls-c`, `mxvmc`, `mxx`, and `mxvm-html`
-are available inside the app without adding them to a system or user path.
-`--install` installs MasterX itself.
+In `MasterX.app/Contents/Resources`, the launcher adds `modules` and
+`mxvm/bin` to the process `PATH`. mXTerm can run `ls-c`, `mxcmd-cli`,
+`mxvmc`, `mxx` and `mxvm-html` without changing your shell profile.
+The bundle stores examples in `Resources/scripts`, font notices in
+`Resources/licenses` and system shaders in `Resources/assets/system_shaders`.
 
 ## Build on Windows
 
@@ -226,7 +225,7 @@ MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
 In mXTerm, run `sh where mxvmc` to check which executable it finds.
 
 To build and install the full project, including MXLex, MXParser, the MasterX
-desktop, MXVM, and the Pascal Asteroids and Mutatris examples, use the helper
+desktop, MXVM, MXCMD, and the Pascal Asteroids and Mutatris examples, use the helper
 from an x64 Visual Studio Developer PowerShell:
 
 ```powershell
@@ -267,7 +266,7 @@ py -3 .\build-windows-release.py --vcpkg "$vcpkgRoot" --licenses "$licenseRoot"
 The script rebuilds the current checkouts and installs into a clean staging
 directory. It includes source snapshots, the verified FFmpeg/x264 source
 bundle, and license notices. It checks the archive and runs the extracted
-desktop help and MXVM tools before replacing the output. Upload
+desktop help, an MXCMD example, the SDL3 module and the MXVM tools before replacing the output. Upload
 `build/release/MasterX-Windows-x64-MSVC.zip` and its `.sha256` file.
 Add new top-level source files or directories to Git before packaging so the
 source snapshot can distinguish them from local build outputs.

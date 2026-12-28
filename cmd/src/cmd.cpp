@@ -16,8 +16,10 @@
 #include<unordered_map>
 #include<sstream>
 #include <iomanip>
+#ifdef MXCMD_READLINE
 #include<readline/readline.h>
 #include<readline/history.h>
+#endif
 #include"version_info.hpp"
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <signal.h>
@@ -29,12 +31,27 @@
 #include<cstdlib>
 #include"cmd_argz.hpp"
 
+static std::optional<std::string> readCommandLine(const std::string &prompt) {
+#ifdef MXCMD_READLINE
+    std::unique_ptr<char, decltype(&std::free)> line(readline(prompt.c_str()), &std::free);
+    if (line)
+        return std::string(line.get());
+#else
+    std::cout << prompt << std::flush;
+    std::string line;
+    if (std::getline(std::cin, line))
+        return line;
+#endif
+    return std::nullopt;
+}
+
 struct Args {
     bool debug_output = false;
     bool debug_syntax_highlight = false;
     bool command_proc = false;
     bool stdin_input = false;
     bool debug_tokens = false;
+    bool check = false;
     std::string command_text;
     std::string filename;
     std::vector<std::string> arguments;
@@ -42,11 +59,24 @@ struct Args {
 
 Args proc_custom_args(int &argc, char **argv) {
 	Args args;
-	Argz<std::string> parser(argc, argv);
+    // After the script or -c text, switches belong to the script.
+    int optionEnd = 1;
+    for (; optionEnd < argc; ++optionEnd) {
+        const std::string_view word(argv[optionEnd]);
+        if (word == "-c" || word == "--command") {
+            optionEnd = std::min(argc, optionEnd + 2);
+            break;
+        }
+        if (!word.starts_with('-') || word == "--")
+            break;
+    }
+    Argz<std::string> parser(optionEnd, argv);
     parser.addOptionSingle('h', "Display help message")
         .addOptionDouble('H', "help", "Display help message")
         .addOptionSingle('v', "Display version")
         .addOptionDouble('V', "version", "Display version")     
+        .addOptionSingle('n', "Check syntax without executing")
+        .addOptionDouble('N', "check", "Check syntax without executing")
         .addOptionSingle('i', "stdin input")
         .addOptionDouble('I', "stdin", "stdin input")
         .addOptionSingle('d', "debug output")
@@ -67,13 +97,17 @@ Args proc_custom_args(int &argc, char **argv) {
                 case 'H':
                 case 'v':
                 case 'V':
-                    std::cout << "MXCMD " << version_string << "\n(C) 1999-2025 LostSideDead Software\n\n";
+                    std::cout << "MXCMD " << version_string << "\n(C) 1999-2026 LostSideDead Software\n\n";
                     parser.help(std::cout);
                     exit(EXIT_SUCCESS);
                     break;
+                case 'n':
+                case 'N':
+                    args.check = true;
+                    break;
                 case 'i':
                 case 'I':
-                    args.stdin_input = true;;
+                    args.stdin_input = true;
                     break;
                 case 'd':
                 case 'D':
@@ -103,8 +137,12 @@ Args proc_custom_args(int &argc, char **argv) {
         std::cerr << "mxcmd: Argument Exception" << e.text() << std::endl;
 		return args;
     }
+    if (optionEnd < argc && std::string_view(argv[optionEnd]) == "--")
+        ++optionEnd;
+    for (int i = optionEnd; i < argc; ++i)
+        args.arguments.emplace_back(argv[i]);
     cmd::argv.clear();
-    for(size_t i = 1; i < args.arguments.size(); ++i) {
+    for(size_t i = args.command_proc || args.stdin_input ? 0 : 1; i < args.arguments.size(); ++i) {
         cmd::argv.push_back(args.arguments.at(i));
     }
     return args;
@@ -147,7 +185,7 @@ static void execute_cli(cmd::AstExecutor &executor, const std::shared_ptr<cmd::N
     executor.executeDirectly(ast, std::cin, std::cout);
 }
 
-void execute_command(const std::string &text) {
+void execute_command(const std::string &text, bool check) {
     fflush(stdout);
     try {
         cmd::AstExecutor &executor = cmd::AstExecutor::getExecutor();
@@ -155,12 +193,16 @@ void execute_command(const std::string &text) {
         scan::Scanner scanner(string_buffer);
         cmd::Parser parser(scanner);
         auto ast = parser.parse();
+        if (check) return;
         execute_cli(executor, ast);
         fflush(stdout);
-        exit(0);
+        exit(executor.getLastExitStatus());
     } catch (const scan::ScanExcept &e) {
         std::cerr << "Scan error: " << e.why() << std::endl;
         exit(EXIT_FAILURE);
+    } catch (const cmd::AstFailure &e) {
+        std::cerr << e.what() << std::endl;
+        exit(e.status());
     } catch (const std::exception &e) {
         std::cerr << "Exception: " << e.what() << std::endl;
         exit(EXIT_FAILURE);
@@ -185,18 +227,8 @@ int main(int argc, char **argv) {
     sa.sa_flags = 0;
     sigaction(SIGINT, &sa, nullptr);
 #endif
-    Args args = proc_custom_args(argc, argv);
-    if(args.command_proc) {
-        if(args.command_text.empty()) {
-            std::cerr << "mx: No command provided.\n";
-            exit(EXIT_FAILURE);
-        }
-        execute_command(args.command_text);
-        exit(EXIT_SUCCESS);
-    }
-    std::cout << "MXCMD " << version_string << "\n(C) 1999-2025 LostSideDead Software\n\n";
     cmd::app_name = argv[0];
-
+    Args args = proc_custom_args(argc, argv);
 #ifdef _WIN32
 cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec", 
     [](const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output) {
@@ -303,12 +335,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             }
             
             if (!bashPath.empty() && std::filesystem::exists(bashPath)) {
-                // Use stdbuf with environment variables for maximum unbuffering
-                if (bashPath.find("msys64") != std::string::npos) {
-                    cmdLine = "\"" + bashPath + "\" -c \"stdbuf -oL -eL " + command_str + "\"";
-                } else {
-                    cmdLine = "\"" + bashPath + "\" -c \"" + command_str + "\"";
-                }
+                cmdLine = "\"" + bashPath + "\" -c \"PATH=/usr/bin:$PATH; " + command_str + "\"";
             } else {
                 CloseHandle(hStdOutRead);
                 CloseHandle(hStdOutWrite);
@@ -319,7 +346,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             }
         }
         
-        if (!CreateProcess(NULL, const_cast<LPSTR>(cmdLine.c_str()), NULL, NULL, TRUE, 
+        if (!CreateProcess(NULL, cmdLine.data(), NULL, NULL, TRUE,
                         CREATE_NO_WINDOW, 
                         const_cast<LPSTR>(envBlock.c_str()), // Use custom environment
                         NULL, &si, &pi)) {
@@ -346,9 +373,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                 while (PeekNamedPipe(hStdOutRead, NULL, 0, NULL, &bytesAvailable, NULL) && bytesAvailable > 0) {
                     DWORD toRead = std::min(bytesAvailable, static_cast<DWORD>(sizeof(buffer) - 1));
                     if (ReadFile(hStdOutRead, buffer, toRead, &bytesRead, NULL) && bytesRead > 0) {
-                        buffer[bytesRead] = '\0';
-                        printf("%s", buffer);
-                        fflush(stdout);
+                        output.write(buffer, bytesRead).flush();
                     }
                 }
                 break;
@@ -357,9 +382,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             if (PeekNamedPipe(hStdOutRead, NULL, 0, NULL, &bytesAvailable, NULL) && bytesAvailable > 0) {
                 DWORD toRead = std::min(bytesAvailable, static_cast<DWORD>(sizeof(buffer) - 1));
                 if (ReadFile(hStdOutRead, buffer, toRead, &bytesRead, NULL) && bytesRead > 0) {
-                    buffer[bytesRead] = '\0';
-                    printf("%s", buffer);
-                    fflush(stdout);
+                    output.write(buffer, bytesRead).flush();
                 }
             } else {
                 Sleep(1); 
@@ -376,13 +399,25 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
         return static_cast<int>(finalExitCode);
     });
 #endif
+    if(args.command_proc) {
+        if(args.command_text.empty()) {
+            std::cerr << "mx: No command provided.\n";
+            exit(EXIT_FAILURE);
+        }
+        execute_command(args.command_text, args.check);
+        exit(EXIT_SUCCESS);
+    }
+    std::cout << "MXCMD " << version_string << "\n(C) 1999-2026 LostSideDead Software\n\n";
+
     if(argc == 1) {
         bool active = true;
         bool debug_cmd = false;
         try {
             cmd::AstExecutor &executor = cmd::AstExecutor::getExecutor();
+#ifdef MXCMD_READLINE
             using_history();
             read_history(".cmd_history");
+#endif
             std::ostringstream input_stream;
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
             signal(SIGINT, sigint_handler);
@@ -390,30 +425,31 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             while(active) {
                 try {
                     std::string prompt = executor.getPath() + " $> ";
-                    using ReadlineBuffer = std::unique_ptr<char, decltype(&std::free)>;
-                    ReadlineBuffer line(readline(prompt.c_str()), &std::free);
+                    auto line = readCommandLine(prompt);
                     if (!line) {
                         std::cout << std::endl;
                         break;
                     }
 
-                    if (*line != '\0') {
-                        if (*line == '{') {
+                    if (!line->empty()) {
+                        if (line->front() == '{') {
                             input_stream.str("");
                             while (true) {
-                                ReadlineBuffer next(readline("... "), &std::free);
+                                auto next = readCommandLine("... ");
                                 if (!next) {
                                     std::cerr << "Unexpected end of input, expected '}'\n";
                                     active = false;
                                     break;
                                 }
-                                std::string iline(next.get());
+                                const std::string &iline = *next;
                                 auto pos = iline.find('}');
                                 if (pos != std::string::npos) {
                                     input_stream << iline.substr(0, pos) << "\n";
                                     break;
                                 }
-                                add_history(next.get());
+#ifdef MXCMD_READLINE
+                                add_history(next->c_str());
+#endif
                                 input_stream << iline << "\n";
                             }
                             if (!active)
@@ -428,8 +464,10 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                             }
                             continue;
                         }
-                        add_history(line.get());
-                        std::string command_data(line.get());
+#ifdef MXCMD_READLINE
+                        add_history(line->c_str());
+#endif
+                        const std::string &command_data = *line;
 
                         if(command_data == "wsl_on") {
 
@@ -496,7 +534,9 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                     std::cerr << "Unknown error occurred." << std::endl;
                 }
             }
+#ifdef MXCMD_READLINE
             write_history(".cmd_history");
+#endif
         } catch (const scan::ScanExcept &e) {
             std::cerr << "Scan error: " << e.why() << std::endl;
         } catch (const std::exception &e) {
@@ -526,7 +566,8 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                 std::cerr << "mx: No script file name provided.\n";
                 return EXIT_FAILURE;
             }
-            std::string app_name = args.arguments[0];
+            const std::string &app_name = args.arguments[0];
+            cmd::app_name = app_name;
             file.open(app_name, std::ios::in);
             if(!file.is_open()) {
                 std::cerr << "Error loading file: " << app_name << "\n";;
@@ -545,7 +586,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             if (fileContent.size() >= 2 && fileContent[0] == '#' && fileContent[1] == '!') {
                 size_t newlinePos = fileContent.find('\n');
                 if (newlinePos != std::string::npos) {
-                    fileContent = fileContent.substr(newlinePos + 1);
+                    fileContent.erase(0, newlinePos);
                 }
             }
 
@@ -563,7 +604,8 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                     dumpTokens(scanner, out_file);
                 }
 
-                executor.setPath(std::filesystem::path(app_name).parent_path().string());
+                if (args.check) return EXIT_SUCCESS;
+                executor.setPath(std::filesystem::absolute(app_name).parent_path().string());
                 execute_cli(executor, ast);
 
                 std::cout.flush();
@@ -579,9 +621,13 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                     std::cout << "Debug Syntax Information written to: debug.syntax.html\n\n";
                 }
                 
+                return executor.getLastExitStatus();
             } catch(const scan::ScanExcept &e) {
                 std::cerr << "Scan Error: " << e.why() << std::endl;
                 return EXIT_FAILURE;
+            } catch (const cmd::AstFailure &e) {
+                std::cerr << e.what() << std::endl;
+                return e.status();
             } catch(const std::exception &e) {
                 std::cerr << "Exception: " << e.what() << std::endl;
                 return EXIT_FAILURE;
@@ -596,7 +642,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                 std::cerr << "Fatal Error has occoured.\n";
                 return EXIT_FAILURE;
             }
-        } else if(argc == 2 && args.stdin_input) {
+        } else if(args.stdin_input) {
             try {
             cmd::AstExecutor &executor = cmd::AstExecutor::getExecutor();
             std::ostringstream stream;
@@ -605,10 +651,15 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             scan::Scanner scanner(string_buffer);
             cmd::Parser parser(scanner);
             auto ast = parser.parse();
+            if (args.check) return EXIT_SUCCESS;
             execute_cli(executor, ast);
+            return executor.getLastExitStatus();
         } catch(const scan::ScanExcept &e) {
             std::cerr << "Scan Error: " << e.why() << std::endl;
             return EXIT_FAILURE;
+        } catch (const cmd::AstFailure &e) {
+            std::cerr << e.what() << std::endl;
+            return e.status();
         } catch(const std::exception &e) {
             std::cerr << "Exception: " << e.what() << std::endl;
             return EXIT_FAILURE;

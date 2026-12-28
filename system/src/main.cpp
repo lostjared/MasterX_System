@@ -335,7 +335,7 @@ void quit() {
 }
 
 int main(int argc, char **argv) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(MASTERX_MXCMD)
   mx::addBundledBinToPath(mx::utf8Path(mx::executableDirectory()));
 #endif
 

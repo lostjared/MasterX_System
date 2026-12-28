@@ -156,7 +156,14 @@ namespace cmd {
                 return true;    
             }
             
+            std::shared_ptr<StringLiteral> parseString() {
+                auto token = advance();
+                return std::make_shared<StringLiteral>(token.getTokenValue(), token.interpolate);
+            }
+
             std::shared_ptr<cmd::Expression> parsePrimary() {
+                if (peek().getTokenType() == types::TokenType::TT_STR)
+                    return parseString();
                 if (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "$") {
                     advance();
                     auto cmdNode = parseCommandSubstitution();
@@ -192,7 +199,7 @@ namespace cmd {
                 }
             
                 if (peek().getTokenType() == types::TokenType::TT_STR) {
-                    auto valueNode = std::make_shared<cmd::StringLiteral>(advance().getTokenValue());
+                    auto valueNode = parseString();
                     return std::make_shared<cmd::VariableAssignment>(name, valueNode);
                 } else {
                     auto expr = parseExpression();
@@ -223,73 +230,35 @@ namespace cmd {
             }
 
             std::shared_ptr<cmd::Node> parsePipeline() {
-                if (peek().getTokenType() == types::TokenType::TT_ID && peek().getTokenValue() == "not") {
-                    advance(); 
-                    std::shared_ptr<cmd::Node> operand = parseCommand(); // Parse the command to negate
-                    return std::make_shared<cmd::LogicalNot>(operand);
+                auto left = parsePipeChain();
+                while (!isAtEnd()) {
+                    if (match("&&"))
+                        left = std::make_shared<LogicalAnd>(left, parsePipeChain());
+                    else if (match("||"))
+                        left = std::make_shared<LogicalOr>(left, parsePipeChain());
+                    else
+                        break;
                 }
-                std::shared_ptr<cmd::Node> left = parseCommand();
-                
+                return left;
+            }
+
+            std::shared_ptr<cmd::Node> parsePipeChain() {
+                const bool negate = peek().getTokenType() == types::TokenType::TT_ID &&
+                                    peek().getTokenValue() == "not";
+                if (negate)
+                    advance();
+                auto left = parseCommand();
                 while (!isAtEnd() && peek().getTokenType() == types::TokenType::TT_SYM) {
-                    if (peek().getTokenValue() == ">") {
-                        advance(); 
-                        
-                        std::string filename;
-                        if (peek().getTokenType() == types::TokenType::TT_ID ||
-                            peek().getTokenType() == types::TokenType::TT_STR) {
-                            filename = advance().getTokenValue();
-                            
-                            
-                            if (filename.size() >= 2 && 
-                                ((filename.front() == '"' && filename.back() == '"') || 
-                                 (filename.front() == '\'' && filename.back() == '\''))) {
-                                filename = filename.substr(1, filename.size() - 2);
-                            }
-                        } else {
-                            throw std::runtime_error("Expected filename after '>' operator");
-                        }
-                        
-                        
-                        left = std::make_shared<cmd::Redirection>(left, cmd::Redirection::OUTPUT, filename);
-                    }
-                    else if (peek().getTokenValue() == ">>") {
-                        advance(); 
-                        std::string filename;
-                        if (peek().getTokenType() == types::TokenType::TT_ID ||
-                            peek().getTokenType() == types::TokenType::TT_STR) {
-                            filename = advance().getTokenValue();
-                        
-                            if (filename.size() >= 2 && 
-                                ((filename.front() == '"' && filename.back() == '"') || 
-                                 (filename.front() == '\'' && filename.back() == '\''))) {
-                                filename = filename.substr(1, filename.size() - 2);
-                            }
-                        } else {
-                            throw std::runtime_error("Expected filename after '>>' operator");
-                        }
-                    
-                        left = std::make_shared<cmd::Redirection>(left, cmd::Redirection::APPEND, filename);
-                    }
-                    else if (peek().getTokenValue() == "<") {
-                        advance(); 
-                    
-                        std::string filename;
-                        if (peek().getTokenType() == types::TokenType::TT_ID ||
-                            peek().getTokenType() == types::TokenType::TT_STR) {
-                            filename = advance().getTokenValue();
-                            
-                    
-                            if (filename.size() >= 2 && 
-                                ((filename.front() == '"' && filename.back() == '"') || 
-                                 (filename.front() == '\'' && filename.back() == '\''))) {
-                                filename = filename.substr(1, filename.size() - 2);
-                            }
-                        } else {
-                            throw std::runtime_error("Expected filename after '<' operator");
-                        }
-                        
-                    
-                        left = std::make_shared<cmd::Redirection>(left, cmd::Redirection::INPUT, filename);
+                    const auto op = peek().getTokenValue();
+                    if (op == ">" || op == ">>" || op == "<") {
+                        advance();
+                        if (peek().getTokenType() != types::TokenType::TT_ID &&
+                            peek().getTokenType() != types::TokenType::TT_STR)
+                            throw std::runtime_error("Expected filename after " + op);
+                        auto file = advance();
+                        auto mode = op == "<" ? Redirection::INPUT :
+                                    op == ">>" ? Redirection::APPEND : Redirection::OUTPUT;
+                        left = std::make_shared<Redirection>(left, mode, file.getTokenValue(), file.interpolate);
                     }
                     else if (peek().getTokenValue() == "|") {
                         advance(); 
@@ -315,21 +284,10 @@ namespace cmd {
                             left = std::make_shared<cmd::Pipeline>(std::move(commands));
                         }
                     }
-                    else if (peek().getTokenValue() == "&&") {
-                        advance(); 
-                        auto right = parseCommand();
-                        left = std::make_shared<cmd::LogicalAnd>(left, right);
-                    }
-                    else if (peek().getTokenValue() == "||") {
-                        advance();
-                        auto right = parseCommand();
-                        left = std::make_shared<cmd::LogicalOr>(left, right);
-                    }
-                    else {
-                        break;
-                    }
+                    else break;
                 }
-                
+                if (negate)
+                    return std::make_shared<LogicalNot>(left);
                 return left;
             }
 
@@ -347,64 +305,21 @@ namespace cmd {
                     return parseIfStatement();
                 }
                 
-                uint64_t savedPosition = current;
                 std::string name = advance().getTokenValue();
-                bool isTestCommand = (name == "test" || name == "[");
-                
-                if (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "=") {
-                    advance(); 
-                    
-
-                    while (!isAtEnd() && peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "") {
-                        advance();
-                    }
-                    if (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "$") {
-                        advance(); 
-                        auto cmdNode = parseCommandSubstitution();
-                        auto cmdSubst = std::make_shared<cmd::CommandSubstitution>(cmdNode, true);
-                        return std::make_shared<cmd::VariableAssignment>(name, cmdSubst);
-                    }
-                     
-
-                    if (peek().getTokenType() == types::TokenType::TT_STR) {
-                        auto valueNode = std::make_shared<cmd::StringLiteral>(advance().getTokenValue());
-                        return std::make_shared<cmd::VariableAssignment>(name, valueNode);
-                    } else {
-                        auto expr = parseExpression();
-                        return std::make_shared<cmd::VariableAssignment>(name, expr);
-                    }
-                }             
-                
-                current = savedPosition;
-                
-                if (peek().getTokenType() == types::TokenType::TT_ID) {
-                    name = advance().getTokenValue();
-                    
-                    if (name == "let" && peek().getTokenType() == types::TokenType::TT_ID) {
-                        std::string varName = advance().getTokenValue();
-                        
-                        if (match("=")) {
-                            while (!isAtEnd() && peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "") {
-                                advance();
-                            }
-                            if (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "$") {
-                                advance(); 
-                                auto cmdNode = parseCommandSubstitution();
-                                return std::make_shared<cmd::VariableAssignment>(
-                                    varName, std::make_shared<cmd::CommandSubstitution>(cmdNode, true));
-                            }
-
-                            if (peek().getTokenType() == types::TokenType::TT_STR) {
-                                auto valueNode = std::make_shared<cmd::StringLiteral>(advance().getTokenValue());
-                                return std::make_shared<cmd::VariableAssignment>(varName, valueNode);
-                            }
-                            
-                            auto expr = parseExpression();
-                            return std::make_shared<cmd::VariableAssignment>(varName, expr);
-                        }
-                    }
+                const bool isTestCommand = name == "test" || name == "[";
+                const bool declaration = (name == "let" || name == "local") &&
+                    peek().getTokenType() == types::TokenType::TT_ID;
+                if (declaration || (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "=")) {
+                    const auto variable = declaration ? advance().getTokenValue() : name;
+                    if (!match("="))
+                        throw std::runtime_error("Expected '=' after " + variable);
+                    if (isAtEnd() || peek().getTokenValue() == "\n")
+                        throw std::runtime_error("Expected value after '='");
+                    auto assignment = std::make_shared<VariableAssignment>(variable, parseExpression());
+                    assignment->local = declaration && name == "local";
+                    return assignment;
                 }
-                
+
                 std::vector<Argument> args;
                 while (!isAtEnd() && 
                        
@@ -419,57 +334,27 @@ namespace cmd {
                         peek().getTokenValue() == "continue" || peek().getTokenValue() == "define")) &&
                                             
                        (peek().getTokenType() != types::TokenType::TT_SYM || peek().getTokenValue() == "-" ||
-                        peek().getTokenValue() == "$" ||
+                        peek().getTokenValue() == "$" || (name == "set" && peek().getTokenValue() == "+") ||
                         (isTestCommand && (peek().getTokenValue() == "=" || peek().getTokenValue() == "!=")) 
-                       ) && 
-                       peek().getTokenValue() != ";" && 
-                       peek().getTokenValue() != "|" && 
-                       peek().getTokenValue() != ">" && 
-                       peek().getTokenValue() != ">>" &&
-                       peek().getTokenValue() != "<" &&
-                       peek().getTokenValue() != "&&" &&
-                       peek().getTokenValue() != ")") {
-                    if (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "-") {
-                        std::string value = advance().getTokenValue(); 
-                        if (peek().getTokenType() == types::TokenType::TT_NUM) {
+                       )) {
+                    if (peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() != "$") {
+                        auto value = advance().getTokenValue();
+                        if ((value == "-" || value == "+") &&
+                            (peek().getTokenType() == types::TokenType::TT_NUM ||
+                             peek().getTokenType() == types::TokenType::TT_ID))
                             value += advance().getTokenValue();
-                            args.push_back({value, ARG_LITERAL});
-                        }
-                        else if (isTestCommand && peek().getTokenType() == types::TokenType::TT_ID) {
-                            value += advance().getTokenValue(); 
-                            args.push_back({value, ARG_LITERAL});
-                        }
-                        else {
-                            args.push_back({value, ARG_LITERAL});
-                        }
-                    }
-                    else if ((peek().getTokenType() == types::TokenType::TT_SYM && peek().getTokenValue() == "-") ||
-                             (peek().getTokenType() == types::TokenType::TT_ARG && peek().getTokenValue() == "--")) {
-                        std::string value = advance().getTokenValue(); 
-                        if (peek().getTokenType() == types::TokenType::TT_NUM) {
-                            value += advance().getTokenValue();
-                            args.push_back({value, ARG_LITERAL});
-                        }
-                        else if (isTestCommand && peek().getTokenType() == types::TokenType::TT_ID) {
-                            value += advance().getTokenValue(); 
-                            args.push_back({value, ARG_LITERAL});
-                        }
-                        else {
-                            args.push_back({value, ARG_LITERAL});
-                        }
+                        args.push_back({value, ARG_LITERAL});
                     }
                     else if (peek().getTokenType() == types::TokenType::TT_ID) {
                         std::string value = advance().getTokenValue();
                         args.push_back({value, ARG_VARIABLE});
                     }
                     else if (peek().getTokenType() == types::TokenType::TT_STR) {
-                        std::string value = advance().getTokenValue();
-                        if (value.size() >= 2 && 
-                            ((value.front() == '"' && value.back() == '"') || 
-                             (value.front() == '\'' && value.back() == '\''))) {
-                            value = value.substr(1, value.size() - 2);
-                        }
-                        args.push_back({value, ARG_STRING_LITERAL});
+                        auto token = advance();
+                        // Existing regex_replace scripts use "$1" for capture references.
+                        const bool replacement = name == "regex_replace" && args.size() == 1;
+                        args.push_back({token.getTokenValue(), token.interpolate && !replacement
+                            ? ARG_EXPANDED : ARG_STRING_LITERAL});
                     }
                     else if (peek().getTokenType() == types::TokenType::TT_NUM) {
                         std::string value = advance().getTokenValue();
@@ -564,43 +449,6 @@ namespace cmd {
                     throw std::runtime_error("Invalid syntax: unexpected '(' - parentheses not allowed in command arguments. Use quotes for literals or $() for command substitution.");
                 }
                 
-                if (!isAtEnd()) {
-                    if (peek().getTokenValue() == ">") {
-                        advance(); 
-                        if (isAtEnd() || (peek().getTokenType() != types::TokenType::TT_ID &&
-                                         peek().getTokenType() != types::TokenType::TT_STR)) {
-                            throw std::runtime_error("Expected filename after '>'");
-                        }
-                        std::string filename = advance().getTokenValue();
-                        if (peek().getTokenType() == types::TokenType::TT_STR) {
-                            if (filename.size() >= 2 && 
-                                ((filename.front() == '"' && filename.back() == '"') || 
-                                 (filename.front() == '\'' && filename.back() == '\''))) {
-                                filename = filename.substr(1, filename.size() - 2);
-                            }
-                        }
-                        return std::make_shared<cmd::Redirection>(cmd, cmd::Redirection::OUTPUT, filename);
-                    } 
-                    else if (peek().getTokenValue() == ">>") {
-                        advance(); 
-                        if (isAtEnd() || (peek().getTokenType() != types::TokenType::TT_ID &&
-                                         peek().getTokenType() != types::TokenType::TT_STR)) {
-                            throw std::runtime_error("Expected filename after '>>'");
-                        }
-                        std::string filename = advance().getTokenValue();
-                        return std::make_shared<cmd::Redirection>(cmd, cmd::Redirection::APPEND, filename);
-                    }
-                    else if (peek().getTokenValue() == "<") {
-                        advance(); 
-                        if (isAtEnd() || (peek().getTokenType() != types::TokenType::TT_ID &&
-                                         peek().getTokenType() != types::TokenType::TT_STR)) {
-                            throw std::runtime_error("Expected filename after '<'");
-                        }
-                        std::string filename = advance().getTokenValue();
-                        return std::make_shared<cmd::Redirection>(cmd, cmd::Redirection::INPUT, filename);
-                    }
-                }
-
                 return cmd;
             }
 
@@ -767,16 +615,8 @@ namespace cmd {
                         values.push_back(arg);
                     } 
                     else if (peek().getTokenType() == types::TokenType::TT_STR) {
-                        std::string value = advance().getTokenValue();
-                        if (value.size() >= 2 && 
-                            ((value.front() == '"' && value.back() == '"') || 
-                             (value.front() == '\'' && value.back() == '\''))) {
-                            value = value.substr(1, value.size() - 2);
-                        }
-                        Argument arg;
-                        arg.value = value;
-                        arg.type = ARG_STRING_LITERAL; 
-                        values.push_back(arg);
+                        auto token = advance();
+                        values.push_back({token.getTokenValue(), token.interpolate ? ARG_EXPANDED : ARG_STRING_LITERAL});
                     }
                     else if (peek().getTokenType() == types::TokenType::TT_NUM) {
                         std::string value = advance().getTokenValue();
@@ -1058,7 +898,7 @@ namespace cmd {
                         advance(); 
                         return std::make_shared<cmd::Continue>();
                     }
-                    else if (peek().getTokenValue() == "define") {
+                    else if (peek().getTokenValue() == "define" || peek().getTokenValue() == "function") {
                         return parseCommandDefinition();
                     }
                     else if (peek().getTokenValue() == "return") {

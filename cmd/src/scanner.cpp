@@ -1,5 +1,7 @@
 #include"scanner.hpp"
 #include<set>
+#include<cctype>
+#include<string_view>
 
 namespace scan {
 
@@ -45,10 +47,18 @@ namespace scan {
 
     uint64_t Scanner::scan() {
         tokens.clear();
+        bool assignment = false;
         while(!string_buffer.eof(0)) {
             auto ch = string_buffer.getch();
             if(!ch.has_value()) break;
             
+            if (!tokens.empty() && tokens.back().getTokenType() == types::TokenType::TT_SYM) {
+                const auto &last = tokens.back().getTokenValue();
+                if (last == "=")
+                    assignment = true;
+                else if (last == "\n" || last == ";" || last == "|" || last == "&&" || last == "||" || last == "$")
+                    assignment = false;
+            }
             if (*ch == '\n') {
                 TToken token;
                 auto pos = string_buffer.cur_line();
@@ -63,9 +73,51 @@ namespace scan {
             }
 
 
-            if (*ch == '\r') {
-                auto next = string_buffer.getch();
-                if (next.has_value() && *next == '\n') {
+            if (*ch == '\r')
+                continue;
+
+            // Recognize whole path arguments before punctuation is split into
+            // operators. Keep adjacent arithmetic (x/y) in expressions intact.
+            const auto prev = string_buffer.peekch(-2).value_or(' ');
+            const auto next = string_buffer.peekch(0).value_or(' ');
+            const bool boundary = std::isspace(static_cast<unsigned char>(prev)) ||
+                                  std::string_view("=<>;|(").find(prev) != std::string_view::npos;
+            const bool expansion = *ch == '$' && next != '(';
+            if (expansion || (boundary && (*ch == '.' || *ch == '/' || *ch == '\\' ||
+                                           std::isalpha(static_cast<unsigned char>(*ch)) || *ch == '_'))) {
+                const auto pos = string_buffer.cur_line();
+                std::string word(1, *ch);
+                for (int i = 0; ; ++i) {
+                    const auto c = string_buffer.peekch(i);
+                    if (!c || std::isspace(static_cast<unsigned char>(*c)) ||
+                        std::string_view(";|&<>()=\"'").find(*c) != std::string_view::npos)
+                        break;
+                    if (expansion) {
+                        const auto after = string_buffer.peekch(i + 1).value_or(' ');
+                        const bool arithmetic = assignment && (*c == '-' || *c == '/') &&
+                            (after == '$' || std::isdigit(static_cast<unsigned char>(after)));
+                        if (*c == '+' || *c == '*' || *c == '%' || arithmetic)
+                            break;
+                    }
+                    word += *c;
+                }
+                const bool path = word.find_first_of("/\\") != std::string::npos ||
+                                  (word.find('.') != std::string::npos && !std::isdigit(static_cast<unsigned char>(*ch)));
+                const bool comment = word.starts_with("//") || word.starts_with("/*");
+                const bool division = *ch == '/' && !tokens.empty() &&
+                    (tokens.back().getTokenType() == types::TokenType::TT_NUM ||
+                     tokens.back().getTokenValue() == ")" ||
+                     (assignment && tokens.back().getTokenType() != types::TokenType::TT_SYM));
+                const bool expression = assignment && *ch != '/' && word.find_first_of(".\\") == std::string::npos;
+                if (expansion || (path && !comment && !division && !expression)) {
+                    TToken token;
+                    token.set_pos(pos);
+                    token.set_filename(string_buffer.cur_file());
+                    token.setToken(types::TokenType::TT_STR, word);
+                    token.interpolate = word.find('$') != std::string::npos;
+                    for (size_t i = 1; i < word.size(); ++i)
+                        string_buffer.getch();
+                    tokens.push_back(std::move(token));
                     continue;
                 }
             }
@@ -82,7 +134,7 @@ namespace scan {
                 do {
                     ch = string_buffer.getch();
                 } while(ch.has_value() && *ch != '\n');
-                string_buffer.backward_step(1);
+                if (ch) string_buffer.backward_step(1);
                 continue;
             } else if(ch.has_value() && *ch == '/') {
                 auto ch2 = string_buffer.curch();
@@ -91,6 +143,7 @@ namespace scan {
                     do {
                         ch_ln = string_buffer.getch();    
                     } while(ch_ln.has_value() && *ch_ln != '\n');
+                    if (ch_ln) string_buffer.backward_step(1);
                     continue;
                 } else if(ch2.has_value() && *ch2 == '*') {
                     string_buffer.getch(); 
@@ -327,7 +380,7 @@ namespace scan {
                 } 
                 if (*ch == '\\') {
                     auto next_ch = string_buffer.getch();
-                    if (!next_ch.has_value()) break;
+                    if (!next_ch.has_value()) throw ScanExcept("Unterminated escape at end of string");
                     switch (*next_ch) {
                         case 'n': tok_value += '\n'; break;
                         case 't': tok_value += '\t'; break;
@@ -349,6 +402,7 @@ namespace scan {
             token.set_pos(pos);
             token.set_filename(filename);
             token.setToken(types::TokenType::TT_STR, tok_value);
+            token.interpolate = tok_value.find('$') != std::string::npos;
             return token;
         }
 
@@ -367,7 +421,7 @@ namespace scan {
                 } 
                 if (*ch == '\\') {
                     auto next_ch = string_buffer.getch();
-                    if (!next_ch.has_value()) break;
+                    if (!next_ch.has_value()) throw ScanExcept("Unterminated escape at end of string");
                     switch (*next_ch) {
                         case 'n': tok_value += '\n'; break;
                         case 't': tok_value += '\t'; break;

@@ -1,5 +1,7 @@
 #include"ast.hpp"
 #include"command.hpp"
+#include<charconv>
+#include<cctype>
 
 namespace cmd {
 
@@ -11,6 +13,9 @@ namespace cmd {
     } 
     AstExecutor::AstExecutor() {
         if(registry.empty()) {
+            registerStandardCommands(registry);
+            registry.registerCommand("true", [](const auto &, auto &, auto &) { return 0; });
+            registry.registerCommand("false", [](const auto &, auto &, auto &) { return 1; });
             registry.registerTypedCommand("echo", cmd::echoCommand);
             registry.registerTypedCommand("test",cmd::testCommand);
             registry.registerTypedCommand("cmd", cmd::cmdCommand);
@@ -98,6 +103,39 @@ namespace cmd {
                 output << "Usage: set [-e|+e] (enable or disable early termination)" << std::endl;
                 return 1;
             });
+        }
+    }
+
+    void AstExecutor::executeVariableAssignment(const std::shared_ptr<cmd::VariableAssignment>& varAssign, std::istream& input, std::ostream& output) {
+        try {
+            if (varAssign->local)
+                state::getGameState()->declareLocal(varAssign->name);
+            // Standalone x++ is represented as an assignment to x. Its
+            // side effect already stores the new value. For y=x++ and y=++x
+            // evaluate once and store the expression's result in y.
+            if (auto unary = std::dynamic_pointer_cast<UnaryExpression>(varAssign->value)) {
+                auto operand = std::dynamic_pointer_cast<VariableReference>(unary->operand);
+                if (unary->op != UnaryExpression::NEGATE && operand && operand->name == varAssign->name) {
+                    unary->evaluateNumber(*this);
+                    lastExitStatus = 0;
+                    return;
+                }
+            }
+            auto expr = std::dynamic_pointer_cast<cmd::Expression>(varAssign->value);
+            if (!expr)
+                throw std::runtime_error("Unsupported value type in assignment");
+            setVariable(varAssign->name, expr->evaluate(*this));
+            if (!std::dynamic_pointer_cast<CommandSubstitution>(expr))
+                lastExitStatus = 0;
+        } catch (const AstFailure &e) {
+            lastExitStatus = e.status();
+            if (on_fail) throw;
+            output << "Assignment error: " << e.what() << '\n';
+        } catch (const std::exception &e) {
+            lastExitStatus = 1;
+            if (on_fail)
+                throw AstFailure("Assignment failed: " + std::string(e.what()));
+            output << "Assignment error: " << e.what() << '\n';
         }
     }
 
@@ -251,7 +289,56 @@ namespace cmd {
         return "Unknown";
     }
 
+    std::string expandShellWord(const std::string &text) {
+        const auto &executor = AstExecutor::getExecutor();
+        std::string result;
+        const auto identifier = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+        for (size_t i = 0; i < text.size();) {
+            if (text[i] == '\\' && i + 1 < text.size() && text[i + 1] == '$') {
+                result += '$';
+                i += 2;
+                continue;
+            }
+            if (text[i] != '$' || i + 1 == text.size()) {
+                result += text[i++];
+                continue;
+            }
+            ++i;
+            const bool braced = text[i] == '{';
+            if (braced)
+                ++i;
+            const auto start = i;
+            if (i < text.size() && (text[i] == '?' || text[i] == '#'))
+                ++i;
+            else
+                while (i < text.size() && identifier(text[i]))
+                    ++i;
+            const auto name = text.substr(start, i - start);
+            if (braced && (name.empty() || i == text.size() || text[i++] != '}'))
+                throw AstFailure("Invalid braced variable expansion");
+            if (name.empty())
+                result += '$';
+            else if (name == "?")
+                result += std::to_string(executor.getLastExitStatus());
+            else if (name == "#")
+                result += std::to_string(argv.size());
+            else if (name == "0")
+                result += app_name;
+            else if (std::isdigit(static_cast<unsigned char>(name[0]))) {
+                size_t index = 0;
+                const auto end = name.data() + name.size();
+                auto parsed = std::from_chars(name.data(), end, index);
+                if (parsed.ec == std::errc{} && parsed.ptr == end && index > 0 && index <= argv.size())
+                    result += argv[index - 1];
+            } else if (auto value = executor.getVariable(name))
+                result += *value;
+        }
+        return result;
+    }
+
     std::string getVar(const Argument &arg) {
+        if (arg.type == ARG_EXPANDED)
+            return expandShellWord(arg.value);
         std::string a = arg.value;
         if(arg.type == ArgType::ARG_VARIABLE) {
             try {
@@ -261,7 +348,7 @@ namespace cmd {
                     a = parseEscapeSequences(a);
                 
             } catch(const state::StateException &) {
-                throw std::runtime_error("Variable name: " + arg.value + " not found its type: " +  getArgTypeString(arg));
+                return arg.value;
             }
         } else if (arg.type == ARG_COMMAND_SUBST && arg.cmdNode) {
             AstExecutor &executor  = AstExecutor::getExecutor();

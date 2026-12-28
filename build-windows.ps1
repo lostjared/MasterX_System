@@ -164,7 +164,7 @@ Invoke-Checked cmake -S $DesktopSource -B $DesktopBuild -G Ninja `
     "-DCMAKE_TOOLCHAIN_FILE=$Toolchain" `
     -DVCPKG_TARGET_TRIPLET=x64-windows `
     "-DCMAKE_INSTALL_PREFIX=$InstallPrefix" `
-    -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON `
+    -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DWITH_MXCMD=ON `
     "-DMASTERX_MXPARSER_ROOT=$SdkPrefix" `
     "-DMASTERX_LSC_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $SdkDir 'bin/ls-c.exe'))" `
     "-DMASTERX_MXX_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $InstallDir 'bin/mxx.exe'))" `
@@ -173,4 +173,4 @@ Invoke-Checked cmake -S $DesktopSource -B $DesktopBuild -G Ninja `
 Invoke-Checked cmake --build $DesktopBuild --parallel $Jobs
 Invoke-Checked cmake --install $DesktopBuild --prefix $InstallPrefix
 
-Write-Host "Installed MasterX, MXLex, MXParser, MXVM, Asteroids, and Mutatris to $InstallDir"
+Write-Host "Installed MasterX, MXCMD, MXLex, MXParser, MXVM, Asteroids, and Mutatris to $InstallDir"

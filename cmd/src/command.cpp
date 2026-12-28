@@ -4,6 +4,7 @@
 #include<fstream>
 #include<filesystem>
 #include<regex>
+#include<limits>
 #include<sstream>
 #include<iomanip>
 #include<cstdlib>
@@ -256,13 +257,25 @@ namespace cmd {
     }
 
     int cdCommand(const std::vector<Argument> &args, std::istream& input, std::ostream& output) {
-        if (args.size() != 1) {
-            output << "cd: expected exactly one argument" << std::endl;
+        static std::filesystem::path previous;
+        if (args.size() > 1) {
+            output << "cd: expected at most one argument\n";
             return 1;
         }
-        std::string path = getVar(args[0]);
+        const char *home = std::getenv("HOME");
+#ifdef _WIN32
+        if (!home) home = std::getenv("USERPROFILE");
+#endif
+        std::string path = args.empty() ? (home ? home : "") : getVar(args[0]);
+        if (path == "-") path = previous.string();
+        if (path.empty()) {
+            output << "cd: no directory available\n";
+            return 1;
+        }
         try {
+            auto current = std::filesystem::current_path();
             std::filesystem::current_path(path);
+            previous = std::move(current);
             return 0;
         } catch (const std::filesystem::filesystem_error& e) {
             output << "cd: " << path << ": " << e.what() << std::endl;
@@ -1106,7 +1119,6 @@ namespace cmd {
              (filename.front() == '\'' && filename.back() == '\''))) {
             filename = filename.substr(1, filename.size() - 2);
         }
-        cmd::app_name = filename;
         std::ifstream file(filename);
         if (!file.is_open()) {
             output << "cmd: cannot open file '" << filename << "': No such file or directory" << std::endl;
@@ -1121,15 +1133,19 @@ namespace cmd {
                     script.end()
             );
         }
-        try {
-            cmd::argv.clear();
-            for(size_t i = 1; i < args.size(); ++i) {
-                cmd::argv.push_back(getVar(args[i]));
+        std::vector<std::string> arguments;
+        for (size_t i = 1; i < args.size(); ++i)
+            arguments.push_back(getVar(args[i]));
+        struct ScriptContext {
+            std::vector<std::string> previousArgs;
+            std::string previousName;
+            ~ScriptContext() {
+                cmd::argv = std::move(previousArgs);
+                cmd::app_name = std::move(previousName);
             }
-        } catch(state::StateException &e) {
-            throw AstFailure("Exception: Script: State Exception execution failed.\n");
-            return 1;
-        }
+        } context{std::move(cmd::argv), std::move(cmd::app_name)};
+        cmd::argv = std::move(arguments);
+        cmd::app_name = filename;
 
         try {
             scan::TString string_buffer(script);
@@ -1138,20 +1154,16 @@ namespace cmd {
             auto ast = parser.parse();
             cmd::AstExecutor &scriptExecutor = cmd::AstExecutor::getExecutor();
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-            program_running = 1;
-#endif
-            scriptExecutor.execute(input, output, ast); 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-            program_running = 0;
-#endif
-
-            return 0;
+            scriptExecutor.executeDirectly(ast, input, output);
+            scriptExecutor.setReturnSignal(false);
+            return scriptExecutor.getLastExitStatus();
+        } catch (const Exit_Exception &exit) {
+            return exit.getCode();
         } catch (const scan::ScanExcept &e) {
             output << "cmd: Scan error in " << filename << ": " << e.why() << std::endl;
             return 1;
         } catch(const AstFailure &e) {
-            throw AstFailure("Exception: Script: " + filename + " execution failed: " + std::string(e.what()) + "\n");
+            throw AstFailure("Exception: Script: " + filename + " execution failed: " + std::string(e.what()) + "\n", e.status());
         } catch (const std::exception &e) {
             output << "cmd: Error in " << filename << ": " << e.what() << std::endl;
             return 1;
@@ -2214,7 +2226,7 @@ namespace cmd {
                 } else if (val == "!") {
                     current = {ExprTokenType::NOT, 0};
                 } 
-                else if (val == "=") {
+                else if (val == "=" || val == "==") {
                     current = {ExprTokenType::EQ, 0};
                 } else if (val == "!=") {
                     current = {ExprTokenType::NEQ, 0};
@@ -2227,8 +2239,10 @@ namespace cmd {
                 } else if (val == "<=") {
                     current = {ExprTokenType::LTE, 0};
                 }
-                else {
+                else if (val == "\n") {
                     current = {ExprTokenType::END, 0};
+                } else {
+                    throw std::runtime_error("Unexpected token: " + val);
                 }
             }
 
@@ -2244,10 +2258,23 @@ namespace cmd {
         class ExprParser {
         public:
             ExprParser(ExprLexer& lexer) : lexer(lexer) {}
-            int parse() { return parseLogical(); }
+            int parse() {
+                const int result = parseLogical();
+                if (lexer.peek().type != ExprTokenType::END)
+                    throw std::runtime_error("Unexpected trailing token");
+                return result;
+            }
 
         private:
             ExprLexer& lexer;
+            bool evaluating = true;
+
+            int checked(long long value) const {
+                if (!evaluating) return 0;
+                if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
+                    throw std::runtime_error("Integer overflow");
+                return static_cast<int>(value);
+            }
 
             int parseAdd() {
                 int val = parseTerm();
@@ -2255,10 +2282,10 @@ namespace cmd {
                     lexer.peek().type == ExprTokenType::MINUS) {
                     if (lexer.peek().type == ExprTokenType::PLUS) {
                         lexer.consume();
-                        val += parseTerm();
+                        val = checked(static_cast<long long>(val) + parseTerm());
                     } else {
                         lexer.consume();
-                        val -= parseTerm();
+                        val = checked(static_cast<long long>(val) - parseTerm());
                     }
                 }
                 return val;
@@ -2318,13 +2345,14 @@ namespace cmd {
                 int val = parseComparison();
                 while (lexer.peek().type == ExprTokenType::LOGICAL_OR ||
                        lexer.peek().type == ExprTokenType::LOGICAL_AND) {
-                    if (lexer.peek().type == ExprTokenType::LOGICAL_OR) {
-                        lexer.consume();
-                        val = val || parseComparison();
-                    } else {
-                        lexer.consume();
-                        val = val && parseComparison();
-                    }
+                    const bool isOr = lexer.peek().type == ExprTokenType::LOGICAL_OR;
+                    lexer.consume();
+                    // Always consume the right operand, even when short-circuiting.
+                    const bool previous = evaluating;
+                    evaluating = previous && (isOr ? !val : val != 0);
+                    const int right = parseComparison();
+                    evaluating = previous;
+                    val = isOr ? (val || right) : (val && right);
                 }
                 return val;
             }
@@ -2336,17 +2364,19 @@ namespace cmd {
                     lexer.peek().type == ExprTokenType::MOD) {
                     if (lexer.peek().type == ExprTokenType::MUL) {
                         lexer.consume();
-                        val *= parseFactor();
+                        val = checked(static_cast<long long>(val) * parseFactor());
                     } else if (lexer.peek().type == ExprTokenType::DIV) {
                         lexer.consume();
                         int d = parseFactor();
+                        if (!evaluating) continue;
                         if (d == 0) throw std::runtime_error("Division by zero");
-                        val /= d;
+                        val = checked(static_cast<long long>(val) / d);
                     } else {
                         lexer.consume();
                         int d = parseFactor();
+                        if (!evaluating) continue;
                         if (d == 0) throw std::runtime_error("Modulo by zero");
-                        val %= d;
+                        val = checked(static_cast<long long>(val) % d);
                     }
                 }
                 return val;
@@ -2358,7 +2388,7 @@ namespace cmd {
                     return !parseFactor();
                 } else if (lexer.peek().type == ExprTokenType::MINUS) {
                     lexer.consume();
-                    return -parseFactor();
+                    return checked(-static_cast<long long>(parseFactor()));
                 } else if (lexer.peek().type == ExprTokenType::NUMBER) {
                     int v = lexer.peek().value;
                     lexer.consume();

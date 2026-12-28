@@ -111,6 +111,12 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     # Preserve the layout used by MXVM for module libraries and declarations.
     vm_install = build / "mxvm-install"
     vm_bundle = resources / "mxvm"
+    add(build / "masterx/bin/mxcmd-cli", vm_bundle / "bin/mxcmd-cli")
+    # The shell loads the SDL module dynamically, so otool cannot discover it.
+    add(build / "masterx/bin/libsdl-mod.dylib", frameworks / "libsdl-mod.dylib")
+    for component in ("MXCMDScripts", "MasterXFonts"):
+        subprocess.run(["cmake", "--install", build / "masterx", "--prefix", resources,
+                        "--component", component], check=True)
     add(vm_install / "lib/libmxvm.dylib", vm_bundle / "lib/libmxvm.dylib")
     for tool in ("mxvmc", "mxx", "mxvm-html"):
         add(vm_install / "bin" / tool, vm_bundle / "bin" / tool)

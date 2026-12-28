@@ -1,0 +1,33 @@
+cmd "sdl-script.mxcmd"
+sdl_init
+w = 128
+sdl_window "MXCMD test" w 96
+sdl_renderer -1 "software"
+sdl_title "SDL3"
+sdl_set_color 24 24 48 255
+sdl_clear
+sdl_color_string "255 0 0 255"
+sdl_rect 1 2 30 40 0
+sdl_line 1 2 30 40
+sdl_circle 10 10 6 1
+sdl_circle 18 10 6 0
+sdl_triangle 20 20 40 40 60 20 1
+surface = $(sdl_loadsurface "res/ship.bmp" 0 0 0)
+texture = $(sdl_create_texture surface "blend")
+sdl_copysurface surface 0 0 32 32
+sdl_texture texture 20 20 32 32 45 "h"
+sdl_draw_text "Hello" 2 20 "res/font.ttf" 16
+sdl_present
+echo $(sdl_window_size)
+echo $(sdl_events)
+sdl_freetexture texture
+sdl_freesurface surface
+sdl_destroy
+sdl_quit
+sdl_init
+sdl_window "Reopen" 96 96
+sdl_renderer -1 "software"
+sdl_draw_text "Again" 0 0 "res/font.ttf"
+sdl_present
+sdl_quit
+echo "SDL3 ok"
