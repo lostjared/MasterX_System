@@ -214,7 +214,7 @@ namespace cmd {
         std::shared_ptr<Expression> value;
     };
           
-    enum ArgType { ARG_LITERAL, ARG_VARIABLE, ARG_STRING_LITERAL, ARG_COMMAND_SUBST, ARG_EXPANDED };
+    enum ArgType { ARG_LITERAL, ARG_VARIABLE, ARG_STRING_LITERAL, ARG_COMMAND_SUBST, ARG_EXPANDED, ARG_SHELL_WORD };
     struct Argument {
         std::string value;
         ArgType type;
@@ -222,6 +222,9 @@ namespace cmd {
     };
 
     std::string expandShellWord(const std::string &text);
+    std::vector<std::string> matchPaths(const std::string &pattern);
+    const std::vector<Argument> &expandArguments(const std::vector<Argument> &args,
+        std::vector<Argument> &storage, bool glob = true);
     std::string getVar(const Argument &arg);
     std::string parseEscapeSequences(const std::string& input);
     std::string getArgTypeString(const Argument &arg);
@@ -559,8 +562,8 @@ namespace cmd {
     public:
         enum Type { INPUT, OUTPUT, APPEND };
 
-        Redirection(std::shared_ptr<Node> command, Type type, std::string file, bool expand = false)
-            : command(std::move(command)), type(type), file(std::move(file)), interpolate(expand) {}
+        Redirection(std::shared_ptr<Node> command, Type type, std::string file, bool expand = false, bool glob = false)
+            : command(std::move(command)), type(type), file(std::move(file)), interpolate(expand), pathnameExpansion(glob) {}
 
         void print(std::ostream& out, int indent = 0) const override {
             std::string spaces = getIndent(indent);
@@ -603,6 +606,7 @@ namespace cmd {
         Type type;
         std::string file;
         bool interpolate;
+        bool pathnameExpansion;
     };
 
 
@@ -1235,7 +1239,14 @@ namespace cmd {
         }
         
         void executeRedirection(const std::shared_ptr<cmd::Redirection>& redir, std::istream& input, std::ostream& output) {
-            const auto path = redir->interpolate ? expandShellWord(redir->file) : redir->file;
+            auto path = redir->interpolate ? expandShellWord(redir->file) : redir->file;
+            if (redir->pathnameExpansion && path.find('*') != std::string::npos) {
+                auto matches = matchPaths(path);
+                if (matches.size() > 1)
+                    throw AstFailure("Ambiguous redirect: " + path);
+                if (!matches.empty())
+                    path = std::move(matches.front());
+            }
             if (redir->type == Redirection::INPUT) {
                 std::ifstream file(path);
                 if (!file)
@@ -1408,7 +1419,8 @@ namespace cmd {
                 }
                 
                 
-                for (const auto& value : forStmt->values) {
+                std::vector<Argument> expanded;
+                for (const auto& value : expandArguments(forStmt->values, expanded)) {
                     if (value.type == ARG_COMMAND_SUBST && value.cmdNode) {
                         std::stringstream cmdInput, cmdOutput;
                         executeDirectly(value.cmdNode, cmdInput, cmdOutput);
@@ -1481,7 +1493,7 @@ namespace cmd {
                         }
                     } 
                     else {
-                        std::string literalValue = value.type == ARG_EXPANDED ? expandShellWord(value.value) : value.value;
+                        std::string literalValue = value.value;
                         if (literalValue.size() >= 2 && 
                             ((literalValue.front() == '"' && literalValue.back() == '"') ||
                             (literalValue.front() == '\'' && literalValue.back() == '\''))) {

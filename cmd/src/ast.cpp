@@ -1,5 +1,8 @@
 #include"ast.hpp"
 #include"command.hpp"
+#include<algorithm>
+#include<filesystem>
+#include<string_view>
 #include<charconv>
 #include<cctype>
 
@@ -284,6 +287,8 @@ namespace cmd {
             case ArgType::ARG_STRING_LITERAL: return "String";
             case ArgType::ARG_LITERAL: return "Literal";      
             case ArgType::ARG_COMMAND_SUBST: return "Command Substitution";
+            case ArgType::ARG_EXPANDED: return "Expanded String";
+            case ArgType::ARG_SHELL_WORD: return "Shell Word";
             default: return "Unknown";
         }
         return "Unknown";
@@ -336,8 +341,94 @@ namespace cmd {
         return result;
     }
 
+    // Match one path component. Only '*' is special, and it cannot match
+    // a leading dot. Retry the suffix after the most recent star as needed.
+    static bool matchComponent(std::string_view pattern, std::string_view name) {
+        if (name.starts_with('.') && !pattern.starts_with('.'))
+            return false;
+        size_t p = 0, n = 0, star = std::string_view::npos, retry = 0;
+        while (n < name.size()) {
+            if (p < pattern.size() && pattern[p] == '*') {
+                star = p++;
+                retry = n;
+            } else if (p < pattern.size() && pattern[p] == name[n]) {
+                ++p;
+                ++n;
+            } else if (star != std::string_view::npos) {
+                p = star + 1;
+                n = ++retry;
+            } else {
+                return false;
+            }
+        }
+        return pattern.find_first_not_of('*', p) == std::string_view::npos;
+    }
+
+    std::vector<std::string> matchPaths(const std::string &pattern) {
+        namespace fs = std::filesystem;
+        const fs::path path(pattern);
+        std::vector<fs::path> paths{path.root_path()};
+        for (const auto &part : path.relative_path()) {
+            const auto mask = part.string();
+            std::vector<fs::path> next;
+            for (const auto &base : paths) {
+                std::error_code ec;
+                if (mask.find('*') == std::string::npos) {
+                    // An empty final component represents a trailing slash.
+                    auto candidate = base / part;
+                    if (part.empty() ? fs::is_directory(base, ec) : fs::exists(fs::symlink_status(candidate, ec)))
+                        next.push_back(std::move(candidate));
+                    continue;
+                }
+                fs::directory_iterator it(base.empty() ? fs::path(".") : base, ec), end;
+                for (; !ec && it != end; it.increment(ec)) {
+                    const auto filename = it->path().filename();
+                    if (matchComponent(mask, filename.string()))
+                        next.push_back(base / filename);
+                }
+            }
+            paths = std::move(next);
+            if (paths.empty())
+                break;
+        }
+
+        std::vector<std::string> matches;
+        for (const auto &entry : paths)
+            matches.push_back(entry.generic_string());
+        std::sort(matches.begin(), matches.end());
+        return matches;
+    }
+
+    const std::vector<Argument> &expandArguments(const std::vector<Argument> &args,
+        std::vector<Argument> &storage, bool glob) {
+        const auto first = std::find_if(args.begin(), args.end(), [](const auto &arg) {
+            return arg.type == ARG_EXPANDED || arg.type == ARG_SHELL_WORD;
+        });
+        if (first == args.end())
+            return args;
+
+        storage.assign(args.begin(), first);
+        for (auto it = first; it != args.end(); ++it) {
+            if (it->type != ARG_EXPANDED && it->type != ARG_SHELL_WORD) {
+                storage.push_back(*it);
+                continue;
+            }
+            auto word = expandShellWord(it->value);
+            if (glob && it->type == ARG_SHELL_WORD && word.find('*') != std::string::npos) {
+                auto matches = matchPaths(word);
+                if (!matches.empty()) {
+                    for (auto &path : matches)
+                        storage.push_back({std::move(path), ARG_STRING_LITERAL});
+                    continue;
+                }
+            }
+            storage.push_back({std::move(word), ARG_STRING_LITERAL});
+        }
+        return storage;
+    }
+
     std::string getVar(const Argument &arg) {
-        if (arg.type == ARG_EXPANDED)
+        if (arg.type == ARG_EXPANDED || arg.type == ARG_SHELL_WORD)
             return expandShellWord(arg.value);
         std::string a = arg.value;
         if(arg.type == ArgType::ARG_VARIABLE) {

@@ -205,6 +205,36 @@ work. Expanded arguments stay together even if they contain spaces.
 | `$#` | Number of script arguments |
 | `$?` | Last command's exit status |
 
+### Filename patterns
+
+In command arguments and `for` lists, an unquoted `*` matches zero or
+more characters within one filename. MXCMD expands each pattern after
+variable expansion, using the current directory when the command runs.
+Each match becomes one argument, even if the filename contains spaces.
+
+```bash
+ls *.txt
+cat reports/*/summary*.txt
+for file in *.mxcmd; do
+    echo "$file"
+done
+pattern='*.log'
+echo $pattern
+echo "$pattern"
+```
+
+Matches are sorted by path. The first `echo` lists matching logs and the
+second prints the literal `*.log`. If nothing matches, the pattern stays
+unchanged. Quote a pattern or write `\*` to print a literal star. Quote
+regular expressions containing stars too.
+
+- `*` skips names beginning with a dot. Use `.*` to include those names.
+- `*/` matches directories. Use a star at each level to match nested paths.
+  Repeated stars do not enable recursive search.
+- A redirection such as `cat < report*.txt` fails if several paths match.
+- Only `*` is a wildcard. The `exec` command leaves expansion to the host shell.
+- In arithmetic expressions such as `total = price * count`, `*` still multiplies.
+
 ### Operators
 - Arithmetic: `+`, `-`, `*`, `/`, `%`
 - Unary: prefix `-`, `++`, `--`; postfix `++`, `--`
@@ -364,11 +394,11 @@ cd [DIR]
 ---
 
 ### list (ls)
-List the contents of a directory.
+List each file or the contents of each directory. With no arguments, list the current directory.
 
 #### Usage
 ```bash
-ls [DIR]
+ls [PATH]...
 ```
 
 ---
@@ -417,7 +447,7 @@ mkdir [--p] DIR...
 ---
 
 ### cp
-Copy files or directories.
+Copy files or directories. With multiple sources, the destination must be an existing directory.
 
 #### Usage
 ```bash
@@ -427,7 +457,7 @@ cp [--r] SOURCE... DEST
 ---
 
 ### mv
-Rename or move files and directories.
+Rename or move files and directories. With multiple sources, the destination must be an existing directory.
 
 #### Usage
 ```bash

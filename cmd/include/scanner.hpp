@@ -18,7 +18,7 @@ namespace scan {
     class Scanner {
     public:
         Scanner(const TString &b);
-        uint64_t scan();
+        uint64_t scan(bool shellWords = true);
         std::optional<TToken> grabId();
         std::optional<TToken> grabDigits();
         std::optional<TToken> grabSymbols();

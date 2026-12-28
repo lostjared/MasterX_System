@@ -247,6 +247,9 @@ if(CMD)
             COMMAND ${CMAKE_COMMAND} "-DCLI=$<TARGET_FILE:mxcmd-cli>"
                     "-DHAS_PCRE2=${mxcmd_has_pcre2}"
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
+        add_test(NAME mxcmd_glob
+            COMMAND ${CMAKE_COMMAND} "-DCLI=$<TARGET_FILE:mxcmd-cli>"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/glob.cmake")
         add_test(NAME mxcmd_scripts
             COMMAND ${CMAKE_COMMAND} "-DCLI=$<TARGET_FILE:mxcmd-cli>"
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts.cmake")

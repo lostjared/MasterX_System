@@ -298,16 +298,31 @@ namespace cmd {
     }
 
     int listCommand(const std::vector<Argument> &args, std::istream& input, std::ostream& output) {
-        std::string path = args.empty() ? "." : getVar(args[0]);
-        try {
-            for (const auto& entry : std::filesystem::directory_iterator(path)) {
-                output << entry.path().filename().string() << std::endl;
+        namespace fs = std::filesystem;
+        int status = 0;
+        const auto listPath = [&](const std::string &path) {
+            try {
+                if (fs::is_directory(path)) {
+                    if (args.size() > 1)
+                        output << path << ":\n";
+                    for (const auto &entry : fs::directory_iterator(path))
+                        output << entry.path().filename().string() << '\n';
+                } else if (fs::exists(fs::symlink_status(path))) {
+                    output << path << '\n';
+                } else {
+                    output << "ls: no such file or directory: " << path << '\n';
+                    status = 1;
+                }
+            } catch (const fs::filesystem_error &e) {
+                output << "ls: " << e.what() << '\n';
+                status = 1;
             }
-            return 0;
-        } catch (const std::filesystem::filesystem_error& e) {
-            output << "ls: " << e.what() << std::endl;
-            return 1;
-        }
+        };
+        if (args.empty())
+            listPath(".");
+        for (const auto &arg : args)
+            listPath(getVar(arg));
+        return status;
     }
 
     int sortCommand(const std::vector<Argument> &args, std::istream& input, std::ostream& output) {
@@ -425,7 +440,12 @@ namespace cmd {
         
         std::string dest = files.back();
         files.pop_back();
-        
+        std::error_code ec;
+        if (files.size() > 1 && !std::filesystem::is_directory(dest, ec)) {
+            output << "cp: target '" << dest << "' is not a directory\n";
+            return 1;
+        }
+
         bool success = true;
         for (const auto& src : files) {
             try {
@@ -449,14 +469,19 @@ namespace cmd {
             return 1;
         }
         
-        std::string dest = getVar(args.back());
-        
-        bool success = true;
+        const std::filesystem::path dest = getVar(args.back());
+        std::error_code ec;
+        const bool directory = std::filesystem::is_directory(dest, ec);
+        if (args.size() > 2 && !directory) {
+            output << "mv: target '" << dest.string() << "' is not a directory\n";
+            return 1;
+        }
 
+        bool success = true;
         for (size_t i = 0; i < args.size() - 1; ++i) {
-            try {  
-                std::string a = getVar(args[i]);
-                std::filesystem::rename(a, dest);
+            try {
+                const std::filesystem::path source = getVar(args[i]);
+                std::filesystem::rename(source, directory ? dest / source.filename() : dest);
             } catch (const std::filesystem::filesystem_error& e) {
                 output << "mv: cannot move '" << args[i].value << "' to '" << dest << "': " << e.what() << std::endl;
                 success = false;
@@ -2193,7 +2218,7 @@ namespace cmd {
         class ExprLexer {
         public:
             ExprLexer(const std::string& input) : scanner(input), pos(0) {
-                scanner.scan();
+                scanner.scan(false);
                 next();
             }
 

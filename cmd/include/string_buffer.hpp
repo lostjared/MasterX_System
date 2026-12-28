@@ -191,16 +191,16 @@ namespace scan {
         TokenMap<Ch, MAX_CHARS>::TokenMap() {
             std::size_t i = 0;
             for(i = 0;  i < MAX_CHARS; ++i) {
-                token_map[i] = CharType::TT_NULL;
+                token_map[static_cast<Ch>(i)] = CharType::TT_NULL;
             }
             for(i = 'a'; i <= 'z'; ++i) {
-                token_map[i] = CharType::TT_CHAR;
+                token_map[static_cast<Ch>(i)] = CharType::TT_CHAR;
             }
             for(i = 'A'; i <= 'Z'; ++i) {
-                token_map[i] = CharType::TT_CHAR;
+                token_map[static_cast<Ch>(i)] = CharType::TT_CHAR;
             }
             for(i = '0'; i <= '9'; ++i) {
-                token_map[i] = CharType::TT_DIGIT;
+                token_map[static_cast<Ch>(i)] = CharType::TT_DIGIT;
             }
             token_map[' '] = CharType::TT_SPACE;
             token_map['+'] = CharType::TT_SYMBOL;
@@ -254,6 +254,7 @@ namespace scan {
             Token() = default;
             Token(const types::TokenType &t) : type{t} {}
             bool interpolate = false;
+            bool pathnameExpansion = false;
             Token<Ch,String> &operator=(const types::TokenType &type);
             void setToken(const types::TokenType &type, const String &value);
             string_type getTokenValue() const { return value; }

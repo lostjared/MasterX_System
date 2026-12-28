@@ -45,21 +45,16 @@ namespace scan {
         return fileName.empty() ? "unknown" : fileName; 
     }
 
-    uint64_t Scanner::scan() {
+    uint64_t Scanner::scan(bool shellWords) {
         tokens.clear();
-        bool assignment = false;
+        bool inExpression = false;
+        std::vector<bool> expressionStack;
         while(!string_buffer.eof(0)) {
             auto ch = string_buffer.getch();
             if(!ch.has_value()) break;
             
-            if (!tokens.empty() && tokens.back().getTokenType() == types::TokenType::TT_SYM) {
-                const auto &last = tokens.back().getTokenValue();
-                if (last == "=")
-                    assignment = true;
-                else if (last == "\n" || last == ";" || last == "|" || last == "&&" || last == "||" || last == "$")
-                    assignment = false;
-            }
             if (*ch == '\n') {
+                inExpression = false;
                 TToken token;
                 auto pos = string_buffer.cur_line();
                 auto filename = string_buffer.cur_file();
@@ -83,8 +78,14 @@ namespace scan {
             const bool boundary = std::isspace(static_cast<unsigned char>(prev)) ||
                                   std::string_view("=<>;|(").find(prev) != std::string_view::npos;
             const bool expansion = *ch == '$' && next != '(';
-            if (expansion || (boundary && (*ch == '.' || *ch == '/' || *ch == '\\' ||
-                                           std::isalpha(static_cast<unsigned char>(*ch)) || *ch == '_'))) {
+            const bool quotedPrefix = shellWords && !inExpression && (prev == '"' || prev == '\'') &&
+                !tokens.empty() && tokens.back().getTokenType() == types::TokenType::TT_STR &&
+                (*ch == '/' || *ch == '\\' || *ch == '*');
+            const bool pathStart = *ch == '.' || *ch == '/' || *ch == '\\' || *ch == '_' ||
+                                   std::isalpha(static_cast<unsigned char>(*ch));
+            const bool patternStart = shellWords && (*ch == '*' || *ch == '-' ||
+                                      std::isdigit(static_cast<unsigned char>(*ch)));
+            if (expansion || quotedPrefix || (boundary && (pathStart || patternStart))) {
                 const auto pos = string_buffer.cur_line();
                 std::string word(1, *ch);
                 for (int i = 0; ; ++i) {
@@ -94,29 +95,62 @@ namespace scan {
                         break;
                     if (expansion) {
                         const auto after = string_buffer.peekch(i + 1).value_or(' ');
-                        const bool arithmetic = assignment && (*c == '-' || *c == '/') &&
+                        const bool arithmetic = inExpression && (*c == '-' || *c == '/') &&
                             (after == '$' || std::isdigit(static_cast<unsigned char>(after)));
-                        if (*c == '+' || *c == '*' || *c == '%' || arithmetic)
+                        const bool multiply = *c == '*' && (!shellWords ||
+                            (inExpression && word.find_first_of("/\\") == std::string::npos));
+                        if (*c == '+' || multiply || *c == '%' || arithmetic)
                             break;
                     }
                     word += *c;
                 }
-                const bool path = word.find_first_of("/\\") != std::string::npos ||
-                                  (word.find('.') != std::string::npos && !std::isdigit(static_cast<unsigned char>(*ch)));
+                const bool hasDirectory = word.find_first_of("/\\") != std::string::npos;
+                const bool path = pathStart && (hasDirectory || word.find('.') != std::string::npos);
                 const bool comment = word.starts_with("//") || word.starts_with("/*");
                 const bool division = *ch == '/' && !tokens.empty() &&
                     (tokens.back().getTokenType() == types::TokenType::TT_NUM ||
                      tokens.back().getTokenValue() == ")" ||
-                     (assignment && tokens.back().getTokenType() != types::TokenType::TT_SYM));
-                const bool expression = assignment && *ch != '/' && word.find_first_of(".\\") == std::string::npos;
-                if (expansion || (path && !comment && !division && !expression)) {
+                     (inExpression && tokens.back().getTokenType() != types::TokenType::TT_SYM));
+                // Assignments may store *.txt or dir/*, but stars between
+                // operands (including decimal numbers) are multiplication.
+                const auto star = word.find('*');
+                const bool storedPattern = word.find("/*") != std::string::npos ||
+                    (star == 0 && !tokens.empty() && tokens.back().getTokenValue() == "=");
+                const bool pattern = shellWords && star != std::string::npos && (!inExpression || storedPattern);
+                const bool expression = inExpression && *ch != '/' &&
+                    (word.find_first_of(".\\") == std::string::npos ||
+                     (star != std::string::npos && star + 1 < word.size() &&
+                      std::isdigit(static_cast<unsigned char>(word[star + 1]))));
+                const bool plainPath = path && !expression && !quotedPrefix;
+                if (expansion || (quotedPrefix && pattern) || (!comment && !division && (pattern || plainPath))) {
                     TToken token;
                     token.set_pos(pos);
                     token.set_filename(string_buffer.cur_file());
-                    token.setToken(types::TokenType::TT_STR, word);
-                    token.interpolate = word.find('$') != std::string::npos;
                     for (size_t i = 1; i < word.size(); ++i)
                         string_buffer.getch();
+                    if (quotedPrefix) {
+                        auto prefix = tokens.back().getTokenValue();
+                        tokens.pop_back();
+                        if (prev == '\'') {
+                            for (size_t i = 0; i < prefix.size(); ++i)
+                                if (prefix[i] == '$')
+                                    prefix.insert(i++, 1, '\\');
+                        }
+                        word = prefix + word;
+                    }
+                    token.interpolate = word.find('$') != std::string::npos;
+                    token.pathnameExpansion = shellWords && (pattern || token.interpolate);
+                    // A backslash inside a Windows path is a directory separator.
+#ifdef _WIN32
+                    const bool escaped = word.starts_with("\\*");
+#else
+                    const bool escaped = word.find("\\*") != std::string::npos;
+#endif
+                    if (escaped) {
+                        word.erase(word.find("\\*"), 1);
+                        token.pathnameExpansion = false;
+                    }
+                    token.setToken(types::TokenType::TT_STR, word);
                     tokens.push_back(std::move(token));
                     continue;
                 }
@@ -168,6 +202,8 @@ namespace scan {
                         case types::CharType::TT_CHAR: {
                             auto tok = grabId();
                             if(tok.has_value()) {
+                                if (tok->getTokenValue() == "return")
+                                    inExpression = true;
                                 tokens.push_back(*tok);
                             }
                         }
@@ -182,6 +218,19 @@ namespace scan {
                         case types::CharType::TT_SYMBOL: {
                             auto tok = grabSymbols();
                             if(tok.has_value()) {
+                                const auto &op = tok->getTokenValue();
+                                if (op == "(") {
+                                    expressionStack.push_back(inExpression);
+                                    if (!tokens.empty() && tokens.back().getTokenValue() == "$")
+                                        inExpression = false;
+                                } else if (op == ")" && !expressionStack.empty()) {
+                                    inExpression = expressionStack.back();
+                                    expressionStack.pop_back();
+                                } else if (op == "=") {
+                                    inExpression = true;
+                                } else if (op == ";" || op == "|" || op == "&&" || op == "||") {
+                                    inExpression = false;
+                                }
                                 tokens.push_back(*tok);
                             }
                         }

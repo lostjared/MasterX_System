@@ -53,6 +53,12 @@ namespace cmd {
                 return scanner[current - 1];
             }
 
+            static ArgType wordType(const scan::TToken &token) {
+                if (token.pathnameExpansion)
+                    return ARG_SHELL_WORD;
+                return token.interpolate ? ARG_EXPANDED : ARG_STRING_LITERAL;
+            }
+
             bool match(const std::string& symbol) {
                 if (isAtEnd()) return false;
                 if (peek().getTokenType() != types::TokenType::TT_SYM) return false;
@@ -258,7 +264,7 @@ namespace cmd {
                         auto file = advance();
                         auto mode = op == "<" ? Redirection::INPUT :
                                     op == ">>" ? Redirection::APPEND : Redirection::OUTPUT;
-                        left = std::make_shared<Redirection>(left, mode, file.getTokenValue(), file.interpolate);
+                        left = std::make_shared<Redirection>(left, mode, file.getTokenValue(), file.interpolate, file.pathnameExpansion);
                     }
                     else if (peek().getTokenValue() == "|") {
                         advance(); 
@@ -353,8 +359,7 @@ namespace cmd {
                         auto token = advance();
                         // Existing regex_replace scripts use "$1" for capture references.
                         const bool replacement = name == "regex_replace" && args.size() == 1;
-                        args.push_back({token.getTokenValue(), token.interpolate && !replacement
-                            ? ARG_EXPANDED : ARG_STRING_LITERAL});
+                        args.push_back({token.getTokenValue(), replacement ? ARG_STRING_LITERAL : wordType(token)});
                     }
                     else if (peek().getTokenType() == types::TokenType::TT_NUM) {
                         std::string value = advance().getTokenValue();
@@ -616,7 +621,7 @@ namespace cmd {
                     } 
                     else if (peek().getTokenType() == types::TokenType::TT_STR) {
                         auto token = advance();
-                        values.push_back({token.getTokenValue(), token.interpolate ? ARG_EXPANDED : ARG_STRING_LITERAL});
+                        values.push_back({token.getTokenValue(), wordType(token)});
                     }
                     else if (peek().getTokenType() == types::TokenType::TT_NUM) {
                         std::string value = advance().getTokenValue();

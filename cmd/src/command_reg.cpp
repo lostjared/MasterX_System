@@ -47,16 +47,9 @@ namespace cmd {
                                         std::istream& input,
                                         std::ostream& output) {
         std::vector<Argument> expanded;
-        if (std::any_of(original.begin(), original.end(), [](const Argument &a) { return a.type == ARG_EXPANDED; })) {
-            expanded = original;
-            for (auto &arg : expanded) {
-                if (arg.type == ARG_EXPANDED) {
-                    arg.value = expandShellWord(arg.value);
-                    arg.type = ARG_STRING_LITERAL;
-                }
-            }
-        }
-        const auto &args = expanded.empty() ? original : expanded;
+        // exec passes shell source to the host. Let that shell expand its own
+        // patterns so matched filenames never become executable shell text.
+        const auto &args = expandArguments(original, expanded, name != "exec");
         validateArguments(args, output);
         auto it_typed = typedCommands.find(name);
         if (it_typed != typedCommands.end()) {
