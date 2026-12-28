@@ -246,6 +246,14 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected Pong desktop file is missing: {relative}")
 
+    lostmasterpiece2 = Path("examples/pascal/LostMasterPiece2")
+    for relative in (lostmasterpiece2 / "LostMasterPiece2.mx", lostmasterpiece2 / "data/cube.obj",
+                     lostmasterpiece2 / "data/model.vert.spv",
+                     *(lostmasterpiece2 / f"data/effect{i}.frag.spv" for i in range(25)),
+                     Path("assets/images/lostmasterpiece2.png")):
+        if relative not in installed:
+            raise ValueError(f"Expected LostMasterPiece2 desktop file is missing: {relative}")
+
     windows = Path(os.environ["SystemRoot"])
     env = os.environ | {"PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
                         "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}

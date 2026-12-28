@@ -476,6 +476,42 @@ if(MASTERX_BUILD_PONG AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
   endif()
 endif()
 
+option(MASTERX_BUILD_LOSTMASTERPIECE2 "Build and install the MXVK LostMasterPiece2 game" ON)
+if(MASTERX_BUILD_LOSTMASTERPIECE2 AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")
+  if(GLSLC)
+    set(lostmasterpiece2_source "${MASTERX_MXVM_SOURCE_DIR}/examples/pascal/LostMasterPiece2")
+    set(lostmasterpiece2_build "${CMAKE_CURRENT_BINARY_DIR}/lostmasterpiece2-pascal")
+    add_subdirectory("${lostmasterpiece2_source}" "${lostmasterpiece2_build}" EXCLUDE_FROM_ALL)
+    set(lostmasterpiece2_sources LostBoard.pas LostView.pas lostmasterpiece2.pas)
+    set(lostmasterpiece2_dependencies ${lostmasterpiece2_sources})
+    list(TRANSFORM lostmasterpiece2_dependencies PREPEND "${lostmasterpiece2_source}/")
+    set(lostmasterpiece2_bytecode "${lostmasterpiece2_build}/LostMasterPiece2.mx")
+    add_custom_command(OUTPUT "${lostmasterpiece2_bytecode}"
+      COMMAND "${MASTERX_MXX_EXECUTABLE}" -c ${lostmasterpiece2_sources}
+      COMMAND "${MASTERX_MXVMC_EXECUTABLE}" LostMasterPiece2.mxvm
+        --action translate --target bytecode -o LostMasterPiece2.mx
+      DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
+        ${lostmasterpiece2_dependencies}
+      WORKING_DIRECTORY "${lostmasterpiece2_build}"
+      VERBATIM)
+    add_custom_target(MasterXLostMasterPiece2Bytecode DEPENDS "${lostmasterpiece2_bytecode}")
+    add_dependencies(MasterXLostMasterPiece2Bytecode lostmasterpiece2_assets)
+    add_dependencies(MasterX MasterXLostMasterPiece2Bytecode)
+
+    set(lostmasterpiece2_install "examples/pascal/LostMasterPiece2")
+    if(NOT WIN32)
+      set(lostmasterpiece2_install "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${lostmasterpiece2_install}")
+    endif()
+    install(FILES "${lostmasterpiece2_bytecode}" "${lostmasterpiece2_build}/README.md"
+      DESTINATION "${lostmasterpiece2_install}" COMPONENT LostMasterPiece2)
+    install(DIRECTORY "${lostmasterpiece2_build}/data/"
+      DESTINATION "${lostmasterpiece2_install}/data" COMPONENT LostMasterPiece2)
+  else()
+    message(STATUS "LostMasterPiece2 requires glslc. Install the Vulkan SDK or shader compiler to build it.")
+  endif()
+endif()
+
 add_custom_target(MasterXShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/system_shaders" "$<TARGET_FILE_DIR:MasterX>/assets/system_shaders"
