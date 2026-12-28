@@ -106,7 +106,8 @@ SDL3_ttf 3.2 or later. The optional 8-bit PCRE2 development package enables
 Perl-compatible regular expressions.
 
 MasterX makes `mxcmd-cli` available on its process `PATH`. In the mXTerm
-ls-C prompt, run `sh mxcmd-cli --version`. From a shell, run
+ls-C prompt, type `mxcmd` to open the interpreter or `sh mxcmd-cli --version`
+to check its version. From a shell, run
 `mxcmd-cli scripts/def.mxcmd` in the installation directory. The CLI
 installs in `bin/` beside the MXVM tools. Find shell examples in `scripts/`,
 SDL apps and assets in `scripts/sdl/`, and the [font notices](system/font-licenses/Fonts.md)
@@ -572,6 +573,10 @@ loading a profile. In ls-C, use `cstd_shell("--powershell Get-Date")`.
 Type `shell` at the ls-C prompt to open an interactive PowerShell session on
 Windows, or an interactive bash/zsh session on Linux and macOS. Type `exit` in
 that child shell to return to the ls-C prompt.
+
+Type `mxcmd` at the ls-C prompt to launch `mxcmd-cli` directly in the
+same tab and working directory. Type `exit` to return to ls-C. The shortcut
+uses the bundled CLI or an installation on `PATH`.
 
 Use `sh vim` or `sh edit` to open an installed editor inside mXTerm. Pass a
 filename to open or create it in the tab's working directory, for example

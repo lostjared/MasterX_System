@@ -175,16 +175,16 @@ int runCommand(const std::filesystem::path &executable, std::wstring commandLine
   return 130;
 }
 
-std::filesystem::path powerShellExecutable() {
+std::filesystem::path findExecutableOnPath(const wchar_t *name) {
   wchar_t *value = nullptr;
   size_t size = 0;
   if (_wdupenv_s(&value, &size, L"PATH") == 0) {
     const std::unique_ptr<wchar_t, decltype(&std::free)> path(value, std::free);
     if (size > 1) {
-      const DWORD capacity = SearchPathW(path.get(), L"pwsh.exe", nullptr, 0, nullptr, nullptr);
+      const DWORD capacity = SearchPathW(path.get(), name, nullptr, 0, nullptr, nullptr);
       if (capacity) {
         std::wstring executable(capacity, L'\0');
-        const DWORD length = SearchPathW(path.get(), L"pwsh.exe", nullptr, capacity,
+        const DWORD length = SearchPathW(path.get(), name, nullptr, capacity,
                                           executable.data(), nullptr);
         if (length && length < capacity) {
           executable.resize(length);
@@ -193,6 +193,12 @@ std::filesystem::path powerShellExecutable() {
       }
     }
   }
+  return {};
+}
+
+std::filesystem::path powerShellExecutable() {
+  if (auto executable = findExecutableOnPath(L"pwsh.exe"); !executable.empty())
+    return executable;
   return systemExecutable(L"WindowsPowerShell\\v1.0\\powershell.exe");
 }
 
@@ -535,6 +541,16 @@ int runWindowsTerminalEditor(const std::string &command,
   const auto wide = std::filesystem::path(std::u8string(command.begin(), command.end())).native();
   return runConsoleCommand(systemExecutable(L"cmd.exe"), cmdCommandLine(wide), directory, interrupted,
                            terminal, true, output);
+}
+
+int runWindowsMxcmd(const std::filesystem::path &directory,
+                    const std::atomic<bool> &interrupted, ShellTerminal &terminal,
+                    const std::function<void(std::string_view)> &output) {
+  const auto executable = findExecutableOnPath(L"mxcmd-cli.exe");
+  if (executable.empty())
+    return 127;
+  return runConsoleCommand(executable, quoteWindowsArgument(executable.native()), directory,
+                           interrupted, terminal, true, output);
 }
 
 int runWindowsInteractiveShell(const std::filesystem::path &directory,

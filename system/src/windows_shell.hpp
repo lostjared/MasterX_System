@@ -19,6 +19,11 @@ int runWindowsTerminalEditor(const std::string &command,
                              ShellTerminal &terminal,
                              const std::function<void(std::string_view)> &output);
 
+/** @brief Launches mxcmd-cli on the tab's interactive pseudoconsole. */
+int runWindowsMxcmd(const std::filesystem::path &directory,
+                    const std::atomic<bool> &interrupted, ShellTerminal &terminal,
+                    const std::function<void(std::string_view)> &output);
+
 /** @brief Runs windows interactive shell. */
 int runWindowsInteractiveShell(const std::filesystem::path &directory,
                                const std::atomic<bool> &interrupted,

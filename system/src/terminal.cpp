@@ -4595,6 +4595,7 @@ int Terminal::runLsCShell(const std::string &command) {
   const auto option = std::string_view(command).substr(0, command.find_first_of(" \t"));
   const bool powerShell = option == "--powershell" || option == "--ps";
   const bool interactiveShell = command == "shell";
+  const bool interactiveMxcmd = command == "mxcmd";
 #ifdef _WIN32
   if (option == "--wsl") {
     const auto start = command.find_first_not_of(" \t", 5);
@@ -4622,7 +4623,7 @@ int Terminal::runLsCShell(const std::string &command) {
     return runWindowsColorCommand(command.substr(start), directory, evaluationInterrupted, dimensions,
                                   output);
   }
-  const auto editorCommand = interactiveShell || isWindowsTerminalEditor(command);
+  const bool editorCommand = interactiveShell || interactiveMxcmd || isWindowsTerminalEditor(command);
   std::string shellCommand = command;
 #else
   const bool interactive = option == "--interactive";
@@ -4638,7 +4639,7 @@ int Terminal::runLsCShell(const std::string &command) {
     }
     shellCommand = command.substr(start);
   }
-  const bool editorCommand = interactiveShell || interactive ||
+  const bool editorCommand = interactiveShell || interactiveMxcmd || interactive ||
                              (!explicitMode && isLinuxTerminalEditor(shellCommand));
   if (!explicitMode && (option == "edit")) {
     const auto editor = std::getenv("EDITOR");
@@ -4658,10 +4659,10 @@ int Terminal::runLsCShell(const std::string &command) {
     return runLinuxShell(shellCommand, directory, evaluationInterrupted, output);
 #endif
   if (editorCommand) {
-    if (interactiveShell) {
-#ifdef _WIN32
-      shellCommand.clear();
-#else
+#ifndef _WIN32
+    if (interactiveMxcmd) {
+      shellCommand = "exec mxcmd-cli";
+    } else if (interactiveShell) {
       const char *environmentShell = std::getenv("SHELL");
       std::string shell = environmentShell && *environmentShell ? environmentShell : "bash";
       const auto slash = shell.find_last_of("/\\");
@@ -4669,8 +4670,8 @@ int Terminal::runLsCShell(const std::string &command) {
       if (shellName != "bash" && shellName != "zsh")
         shell = "bash";
       shellCommand = "exec " + shell + " -i";
-#endif
     }
+#endif
     auto terminal = std::make_shared<ShellTerminal>();
     {
       std::lock_guard lock(inputMutex);
@@ -4690,11 +4691,13 @@ int Terminal::runLsCShell(const std::string &command) {
     };
     try {
 #ifdef _WIN32
-      status = interactiveShell
-                   ? runWindowsInteractiveShell(directory, evaluationInterrupted, *terminal,
-                                                terminalOutput)
-                   : runWindowsTerminalEditor(shellCommand, directory, evaluationInterrupted,
-                                              *terminal, terminalOutput);
+      if (interactiveMxcmd)
+        status = runWindowsMxcmd(directory, evaluationInterrupted, *terminal, terminalOutput);
+      else if (interactiveShell)
+        status = runWindowsInteractiveShell(directory, evaluationInterrupted, *terminal, terminalOutput);
+      else
+        status = runWindowsTerminalEditor(shellCommand, directory, evaluationInterrupted,
+                                          *terminal, terminalOutput);
 #else
       status = runLinuxShell(shellCommand, directory, evaluationInterrupted, terminalOutput,
                              LinuxShellMode::interactive, terminal.get());
@@ -4704,8 +4707,12 @@ int Terminal::runLsCShell(const std::string &command) {
       throw;
     }
     finish();
-    if (status == 9009 || status == 127)
-      appendLsCOutput("Terminal command not found. Check that it is installed and on PATH.\r\n");
+    if (status == 9009 || status == 127) {
+      if (interactiveMxcmd)
+        appendLsCOutput("mxcmd-cli not found. Build with WITH_MXCMD=ON or add mxcmd-cli to PATH.\r\n");
+      else
+        appendLsCOutput("Terminal command not found. Check that it is installed and on PATH.\r\n");
+    }
     return status;
   }
 #ifdef _WIN32
@@ -5091,6 +5098,7 @@ void Terminal::submitLsCLine(const std::string &line) {
                   "sh --powershell CMD or sh --ps CMD  run pwsh when installed\r\n"
                   "shell            open an interactive bash or zsh session\r\n"
 #endif
+                  "mxcmd            open MXCMD in this tab (exit to return)\r\n"
                   "clear / cls     clear the terminal display\r\n"
                   "using name;     import a module by name\r\n"
                   ":import \"library\" \"declarations\"\r\n"
@@ -5109,12 +5117,11 @@ void Terminal::submitLsCLine(const std::string &line) {
     return;
   }
 
-  if (pendingSource.empty() &&
-      (command == "shell" || command.starts_with("sh ") || command.starts_with("sh\t"))) {
-    if (command == "shell") {
-      startLsCEvaluation("shell", LsCEvaluation::Kind::shell);
-      return;
-    }
+  if (pendingSource.empty() && (command == "shell" || command == "mxcmd")) {
+    startLsCEvaluation(std::string(command), LsCEvaluation::Kind::shell);
+    return;
+  }
+  if (pendingSource.empty() && (command.starts_with("sh ") || command.starts_with("sh\t"))) {
     const auto shellStart = command.find_first_not_of(" \t", 2);
     if (shellStart != std::string_view::npos)
       startLsCEvaluation(line.substr(first + shellStart), LsCEvaluation::Kind::shell);
