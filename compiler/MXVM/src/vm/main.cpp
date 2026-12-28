@@ -187,6 +187,9 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
         }
         command << '"' << archive->string() << "\" ";
     }
+    if (!msvc && modules.contains("lsc")) {
+        command << (args.platform == mxvm::Platform::DARWIN ? "-lc++ " : "-lstdc++ ");
+    }
     if (include_sdl_dependencies && modules.contains("sdl")) {
 #ifdef __APPLE__
         if (!msvc && (args.platform == mxvm::Platform::DARWIN || args.target == vm_target::generic)) {

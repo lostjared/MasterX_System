@@ -112,28 +112,70 @@ the source stem prefixed with `lsc_` so the default generic C output
 (`lsc_example.c`) stays separate from the ls-C input. The usual `mxvmc` targets
 and options apply, including `--vc` for generic compilation with MSVC.
 
-Use `int main(void)` or `void main(void)`. An integer result becomes the MXVM
-exit status. The frontend supports typed functions and recursion, global and
-local declarations, typedefs, enums, arrays, structs, object pointers, scalar
-expressions, loops, switch fall-through and conditional expressions.
+Pass `-` as the input filename to read one translation unit from standard
+input. Output then defaults to standard output. This mode still requires a
+complete program. Use `int main(void)`, `void main(void)` or
+`int main(int argc, char **argv)`. An integer result becomes the MXVM
+exit status. With the two-parameter form, `argv[0]` is the MXVM launcher or
+compiled executable name and `argv[argc]` is null. Pass arguments after `--`.
 
-Current limits
+#### Using the same modules as mxx
 
-- Functions must be defined in the translation unit. Interactive input and
-  native ls-C imports are unsupported.
-- `lsprintf` requires a literal format. It supports integer and floating
-  conversions, `%c`, plain `%s`, and `%%`. Literal field widths and precisions
-  are limited to 2048. Dynamic widths, `%p` and `%n` are rejected.
-- MXVM uses binary64 for floating computation and signed 64-bit integer
-  operations. Float rounding, overflow, and conversions at the unsigned
-  64-bit boundary can differ from ls-C. Runtime unsigned division and
-  remainder with operands above `INT64_MAX` exit with status 1.
-- The generated program uses one 64-bit slot per logical byte of object
-  storage, with a limit of 1,048,576 slots including globals and active
-  frames. Recursive calls can save up to 4096 temporary values in total.
-  Direct array subscripts and storage offsets have bounds checks. Aliased
-  pointers lack the interpreter's per-object lifetime and bounds checks.
-  Uninitialized locals start at zero.
+The [modules example](src/cfrontend/modules.c) uses `std` and `string`.
+These commands print `hello has 5 bytes, sqrt(81) = 9.0`.
+
+```sh
+lsc2mxvm compiler/MXVM/src/cfrontend/modules.c -o modules.mxvm
+mxvmc modules.mxvm -- hello
+```
+
+Start a source file with one or more `using` declarations, such as
+`using std;` and `using string;`. Alternatively, supply `--module std --module string`
+after the input filename or declare individual typed function prototypes.
+Only modules used by generated calls appear in the IR. The frontend uses
+the same native symbols and module files as Pascal.
+
+| Module | Examples and conventions |
+| --- | --- |
+| `std` | `sqrt`, `pow`, `sin`, `rand`, `toupper`, `atoi`, `argc`, `argv` |
+| `string` | `strlen`, `strcmp`, `strfind`, `pos`, `strtoint`, `inttostr`, `realtostr`, `copy`, `insert`, `delete` |
+| `io` | `seed_random`, `rand_number`, `fopen`, `fputs`, `fsize`, `fseek`, `feof`, `fclose`. Store file IDs in `unsigned long long`. An open failure returns zero. |
+| `sdl` | Use the Pascal prefix, for example `sdl_init`, `sdl_create_window`, `sdl_poll_event`, `sdl_quit`. Execution requires `WITH_SDL=ON`. |
+| `mxvk` | Use `mxvk_open_window`, `mxvk_present`, `mxvk_close` and the other compatible MXVM exports. `mxvk_open` selects a window with vsync. Execution requires `WITH_MXVK=ON` and the MXVK runtime. |
+
+`using cstd;` supplies compatible `cstd_` aliases, including `cstd_printf`,
+`cstd_snprintf`, `cstd_malloc`, `cstd_calloc` and `cstd_free`. The option
+`--imports path/to/declarations.ls-h` reads typedefs and `__import__`
+prototypes from an existing MXParser header. Conversion does not load
+arbitrary shared libraries. Calls must resolve to an ls-C definition or
+a compatible [MXVM binding](src/cfrontend/imports.cpp). Other variadic imports,
+native output buffers and raw host pointers are unsupported.
+
+#### Runtime and limits
+
+Enabling the frontend also builds and installs the `lsc` module. Keep it with
+the other MXVM modules when deploying IR or bytecode. Native compilation links
+the static module and the C++ runtime. On Windows use the installed MSVC
+libraries with `--action compile --target generic --vc`. The GNU Windows
+assembly toolchain requires matching MinGW static archives for all used modules.
+
+The frontend supports typed functions and recursion, declarations, typedefs,
+enums, arrays, structs, pointers, scalar expressions, loops, switch fall-through
+and conditional expressions. The runtime checks object bounds, lifetimes,
+uninitialized reads, signed arithmetic and shift counts. Unsigned division and
+remainder support the full 64-bit range. `float` rounds to binary32 and
+`double` and `long double` use binary64.
+
+- `printf` and `lsprintf` accept literal and runtime formats, dynamic width and
+  precision, numeric conversions, `%c`, `%s`, virtual addresses with `%p`,
+  checked count writes with `%n`, and `%%`. A formatting error exits with
+  status 1. Each formatted result is limited to one MiB.
+- The runtime allows one MiB of live logical object storage and 4096 saved
+  recursive temporaries. Storage is typed. Byte-level type punning is unsupported.
+  `using std;` provides `malloc`, `calloc` and `free`. Zero-sized and over-limit
+  heap requests return null. Native string results are copied into the ls-C heap.
+  Free these copies when finished. The runtime releases outstanding storage and
+  closes open streams when the program exits.
 
 ### Loading the MSVC tools on Windows
 
