@@ -212,6 +212,11 @@ cmake --install build/mxvm-msvc --config Release
 ```
 
 MXVM installs `mxvmc.exe`, `mxx.exe`, and `mxvm-html.exe` under `$installRoot\bin`.
+To also install [`lsc2mxvm`](compiler/MXVM/README.md#ls-c-frontend), add
+`-DWITH_LSC=ON "-DCMAKE_PREFIX_PATH=$mxparserRoot"` to the MXVM configure
+command. The full build helpers enable this frontend using their installed SDK.
+Run `lsc2mxvm program.c` and then `mxvmc program.mxvm` to execute ls-C through MXVM.
+
 The VM finds its modules in the adjacent install tree. Import `sdl`
 from MXVM bytecode with `section module { sdl }`.
 

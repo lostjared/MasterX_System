@@ -75,6 +75,7 @@ cmake -S "$project_root/compiler/MXVM/src/frontend/pas/Asteroids" \
   -B "$build/asteroids-assets" "${common[@]}" -DMXVK_SOURCE_DIR="$siblings/MXVK"
 cmake --build "$build/asteroids-assets" --parallel "$jobs"
 cmake -S "$project_root/compiler/MXVM" -B "$build/mxvm" -G Ninja \
+  -DWITH_LSC=ON -DCMAKE_PREFIX_PATH="$sdk" \
   -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}" \
   -DCMAKE_INSTALL_PREFIX="$install_prefix" -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names \

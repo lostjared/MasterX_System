@@ -2,7 +2,7 @@
 
 **MXVM** is a custom virtual machine and compiler suite written in modern C++20.
 It provides a RISC-style bytecode language with an interpreter, a Pascal-subset
-compiler frontend, and native x86-64 code generators targeting Linux (System V ABI),
+compiler frontend, an optional [ls-C frontend](#ls-c-frontend), and native x86-64 code generators targeting Linux (System V ABI),
 macOS (Darwin), and Windows (Win64), plus an experimental Darwin ARM64
 backend selected with `--target macos-arm`.
 
@@ -65,6 +65,63 @@ Release builds use MSVC `/O2` or GCC/Clang `-O3`. Unix GCC/Clang builds
 additionally use link-time optimization through CMake IPO; Windows MinGW
 keeps IPO disabled because it conflicts with MXVM's export-all-symbols DLL
 linking. Debug builds retain normal debug settings.
+
+### ls-C frontend
+
+`lsc2mxvm` parses and validates one ls-C translation unit with the installed
+MXParser SDK and emits textual MXVM IR. The generated program runs independently
+of MXParser. No ls-C interpreter or native module is loaded during conversion.
+
+For a standalone MXVM build, enable `WITH_LSC` (off by default) and point
+`CMAKE_PREFIX_PATH` at the installation containing the MXParser and MXLex CMake
+packages. The SDK exports a C++23 compiler requirement for this target. The
+rest of MXVM keeps its C++20 setting. Use the same toolchain and architecture
+as the installed SDK. Retain the vcpkg toolchain argument on Windows.
+
+From the repository root, with the installed tools on your PATH after installation,
+the following commands build and run the [example](src/cfrontend/example.c).
+
+```sh
+cmake -S compiler/MXVM -B build/mxvm -DWITH_LSC=ON -DCMAKE_PREFIX_PATH=/path/to/sdk
+cmake --build build/mxvm --config Release
+ctest --test-dir build/mxvm -C Release -R mxvm_lsc_frontend --output-on-failure
+cmake --install build/mxvm --config Release --prefix /path/to/install
+
+lsc2mxvm compiler/MXVM/src/cfrontend/example.c -o example.mxvm
+mxvmc example.mxvm
+mxvmc example.mxvm --action translate --target bytecode -o example.mx
+mxvmc --run example.mx
+mxvmc example.mxvm --action compile --target generic
+```
+
+The example prints `total=26, average=13.0`. Omit `-o` to write a sibling
+`.mxvm` file or use `-o -` for standard output. The program identifier uses
+the source stem prefixed with `lsc_` so the default generic C output
+(`lsc_example.c`) stays separate from the ls-C input. The usual `mxvmc` targets
+and options apply, including `--vc` for generic compilation with MSVC.
+
+Use `int main(void)` or `void main(void)`. An integer result becomes the MXVM
+exit status. The frontend supports typed functions and recursion, global and
+local declarations, typedefs, enums, arrays, structs, object pointers, scalar
+expressions, loops, switch fall-through and conditional expressions.
+
+Current limits
+
+- Functions must be defined in the translation unit. Interactive input and
+  native ls-C imports are unsupported.
+- `lsprintf` requires a literal format. It supports integer and floating
+  conversions, `%c`, plain `%s`, and `%%`. Literal field widths and precisions
+  are limited to 2048. Dynamic widths, `%p` and `%n` are rejected.
+- MXVM uses binary64 for floating computation and signed 64-bit integer
+  operations. Float rounding, overflow, and conversions at the unsigned
+  64-bit boundary can differ from ls-C. Runtime unsigned division and
+  remainder with operands above `INT64_MAX` exit with status 1.
+- The generated program uses one 64-bit slot per logical byte of object
+  storage, with a limit of 1,048,576 slots including globals and active
+  frames. Recursive calls can save up to 4096 temporary values in total.
+  Direct array subscripts and storage offsets have bounds checks. Aliased
+  pointers lack the interpreter's per-object lifetime and bounds checks.
+  Uninitialized locals start at zero.
 
 ### Loading the MSVC tools on Windows
 

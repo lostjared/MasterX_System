@@ -8,6 +8,18 @@ add_test(NAME mxvm_icode_opt_tests COMMAND mxvm_icode_opt_tests)
 get_filename_component(MXVM_TEST_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 
 if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
+    if(TARGET lsc2mxvm)
+        add_test(NAME mxvm_lsc_frontend
+            COMMAND ${CMAKE_COMMAND}
+                "-DLSC=$<TARGET_FILE:lsc2mxvm>"
+                "-DMXVMC=$<TARGET_FILE:mxvmc>"
+                "-DRUNTIME_DIR=$<TARGET_FILE_DIR:mxvm>"
+                "-DEXAMPLE=${CMAKE_CURRENT_SOURCE_DIR}/../src/cfrontend/example.c"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/lsc"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/lsc.cmake")
+        set_tests_properties(mxvm_lsc_frontend PROPERTIES TIMEOUT 30)
+    endif()
+
     # Always inspect all three emitters. Link and execute where the native
     # toolchain accepts the target's assembly syntax and calling convention.
     set(register_host "")

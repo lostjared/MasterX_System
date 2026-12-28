@@ -130,6 +130,7 @@ Invoke-Checked cmake --build $MutatrisBuild --parallel $Jobs
 Write-Host "Building and installing MXVM with both Pascal examples..."
 Invoke-Checked cmake -S $MxvmSource -B $MxvmBuild -G Ninja `
     -DCMAKE_BUILD_TYPE=Release `
+    -DWITH_LSC=ON "-DCMAKE_PREFIX_PATH=$SdkPrefix" `
     "-DCMAKE_TOOLCHAIN_FILE=$Toolchain" `
     -DVCPKG_TARGET_TRIPLET=x64-windows `
     "-DCMAKE_INSTALL_PREFIX=$InstallPrefix" `

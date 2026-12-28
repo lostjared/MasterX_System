@@ -109,6 +109,7 @@ if [[ "$with_mxvk" == ON ]]; then
 fi
 
 MXVK_ROOT="$sdk_prefix" cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
+  -DWITH_LSC=ON -DCMAKE_PREFIX_PATH="$sdk_prefix" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DCMAKE_INSTALL_LIBDIR=lib -DWITH_SDL=ON -DBUILD_TESTING=OFF \
   -DWITH_MXVK="$with_mxvk" -DWITH_MUTATRIS="$with_mxvk" \
