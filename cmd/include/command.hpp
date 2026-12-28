@@ -23,6 +23,7 @@ namespace cmd {
     MXCMD_DATA extern std::string cmd_type;
 #undef MXCMD_DATA
 
+    std::string environmentValue(const char *name);
     void registerStandardCommands(CommandRegistry &registry);
     int exitCommand(const std::vector<std::string>& args, std::istream& input, std::ostream& output);
     int echoCommand(const std::vector<Argument>& args, std::istream& input, std::ostream& output); 

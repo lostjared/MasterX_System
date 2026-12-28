@@ -5,6 +5,7 @@
 #include<filesystem>
 #include<regex>
 #include<limits>
+#include<memory>
 #include<sstream>
 #include<iomanip>
 #include<cstdlib>
@@ -44,6 +45,20 @@ namespace state {
 }
 
 namespace cmd {
+    std::string environmentValue(const char *name) {
+#ifdef _MSC_VER
+        char *raw = nullptr;
+        size_t size = 0;
+        if (_dupenv_s(&raw, &size, name) != 0)
+            throw std::runtime_error(std::string("Cannot read environment variable ") + name);
+        std::unique_ptr<char, decltype(&std::free)> value(raw, &std::free);
+        return value ? std::string(value.get(), size - 1) : std::string{};
+#else
+        const char *value = std::getenv(name);
+        return value ? value : "";
+#endif
+    }
+
 
     std::vector<std::string> argv;
     std::string app_name;    
@@ -66,7 +81,7 @@ namespace cmd {
         for (size_t i = 0; i < args.size(); i++) {
             try {
                 output << getVar(args[i]);
-            } catch (const std::runtime_error &e) {
+            } catch (const std::runtime_error &) {
                 output << args[i].value;
             }
             
@@ -238,7 +253,7 @@ namespace cmd {
                             AstExecutor::getExecutor().execUpdateCallback(line);
                         }
                         output_integer = false;
-                    } catch (const std::exception& e) {
+                    } catch (const std::exception&) {
                         output << "print: can't convert '" << arg << "' to integer" << std::endl;
                         success = false;
                     }
@@ -262,11 +277,10 @@ namespace cmd {
             output << "cd: expected at most one argument\n";
             return 1;
         }
-        const char *home = std::getenv("HOME");
+        std::string path = args.empty() ? environmentValue("HOME") : getVar(args[0]);
 #ifdef _WIN32
-        if (!home) home = std::getenv("USERPROFILE");
+        if (args.empty() && path.empty()) path = environmentValue("USERPROFILE");
 #endif
-        std::string path = args.empty() ? (home ? home : "") : getVar(args[0]);
         if (path == "-") path = previous.string();
         if (path.empty()) {
             output << "cd: no directory available\n";
@@ -470,7 +484,10 @@ namespace cmd {
             } catch (const std::filesystem::filesystem_error& e) {
                 output << "touch: cannot touch '" << file.value << "': " << e.what() << std::endl;
                 success = false;
-            } catch(const state::StateException &e) { }
+            } catch (const state::StateException &e) {
+                output << "touch: " << e.what() << std::endl;
+                success = false;
+            }
         }
 
         return success ? 0 : 1;
@@ -484,7 +501,7 @@ namespace cmd {
             if (args[i] == "--n" && i + 1 < args.size()) {
                 try {
                     numLines = std::stoi(args[++i]);
-                } catch (const std::exception& e) {
+                } catch (const std::exception&) {
                     output << "head: invalid number of lines: '" << args[i] << "'" << std::endl;
                     return 1;
                 }
@@ -534,7 +551,7 @@ namespace cmd {
             if (args[i] == "--n" && i + 1 < args.size()) {
                 try {
                     numLines = std::stoi(args[++i]);
-                } catch (const std::exception& e) {
+                } catch (const std::exception&) {
                     output << "tail: invalid number of lines: '" << args[i] << "'" << std::endl;
                     return 1;
                 }
@@ -608,19 +625,19 @@ namespace cmd {
             countLines = countWords = countChars = true;
         }
         
-        int totalLines = 0;
-        int totalWords = 0;
-        int totalChars = 0;
+        size_t totalLines = 0;
+        size_t totalWords = 0;
+        size_t totalChars = 0;
         
         auto processStream = [&](std::istream& in, const std::string& name) {
-            int lineCount = 0;
-            int wordCount = 0;
-            int charCount = 0;
+            size_t lineCount = 0;
+            size_t wordCount = 0;
+            size_t charCount = 0;
             
             std::string line;
             while (std::getline(in, line)) {
                 lineCount++;
-                charCount += line.length() + 1;  
+                charCount += line.size() + (in.eof() ? 0 : 1);
                 
                 std::istringstream iss(line);
                 std::string word;
@@ -918,14 +935,8 @@ namespace cmd {
             return 1;
         }
         std::string variable = args[0].value;
-        std::string value = args[1].value;
-        try {
-            state::GameState *gameState = state::getGameState();
-            if(args[1].type == ArgType::ARG_VARIABLE) {
-                value = gameState->getVariable(args[1].value);
-            }
-            gameState->setVariable(variable, value);
-        } catch(const state::StateException &e) {}
+        const std::string value = getVar(args[1]);
+        state::getGameState()->setVariable(variable, value);
         output << "Set Debug " << variable << " to " << value << std::endl;
         return 0;
     }

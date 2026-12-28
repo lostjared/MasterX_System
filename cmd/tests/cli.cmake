@@ -30,6 +30,15 @@ check_command([=[strfindr 2 "abcabc" "bc"]=] 0 "1")
 check_command([=[strfind 0 "abc"]=] 1 "Usage: strfind <start> <string> <search>\n")
 check_command([=[strfindr "abc"]=] 1 "Usage: strfindr [start] <string> <search>\n")
 check_command([=[strfind "bad" "abc" "a"]=] 1 "strfind: invalid start index\n")
+check_command("list_new items\nlist_get items 0" 1 "" "out of range: 0 len: 0")
+check_command("list_new items\nlist_add items first\nlist_get items -1" 1 "" "out of range: -1 len: 1")
+check_command("list_new items\nlist_add items first\nlist_get items 0" 0 "first")
+check_command("list_new items\nlist_add items first\nfor entry in items; do echo entry; done" 0 "first\n")
+check_command("printf 'abc' | wc --c" 0 "       3 \n")
+check_command("echo abc | wc --c" 0 "       4 \n")
+check_command("debug_set greeting hello\necho greeting" 0 "Set Debug greeting to hello\nhello\n")
+check_command("head --n abc" 1 "head: invalid number of lines: 'abc'\n")
+check_command("tail --n abc" 1 "tail: invalid number of lines: 'abc'\n")
 
 if(CMAKE_HOST_SYSTEM_NAME MATCHES "^(Darwin|Linux)$")
     check_command([=[exec "printf tail"]=] 0 "tail")
@@ -41,6 +50,12 @@ endif()
 # Keep readline history local to the test directory.
 set(work "${CMAKE_CURRENT_BINARY_DIR}/cli-test")
 file(MAKE_DIRECTORY "${work}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "HOME=${work}" "${CLI}" -c "cd && pwd"
+    RESULT_VARIABLE status OUTPUT_VARIABLE home ERROR_VARIABLE err OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT 10)
+file(TO_CMAKE_PATH "${home}" home)
+if(NOT "${status}" STREQUAL "0" OR NOT "${home}" STREQUAL "${work}")
+    message(FATAL_ERROR "cd did not select HOME. Directory [${home}], stderr [${err}]")
+endif()
 file(WRITE "${work}/partial.txt" "{\necho \"unfinished\"\n")
 execute_process(COMMAND "${CLI}" WORKING_DIRECTORY "${work}"
     INPUT_FILE "${work}/partial.txt" RESULT_VARIABLE status

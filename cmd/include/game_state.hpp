@@ -78,14 +78,22 @@ namespace state {
         }
 
         std::string getFromList(const std::string& name, int index) const {
-            auto it = lists.find(name);
-            if (it != lists.end()) {
-                    if(index < 0 || index > static_cast<int>(it->second.size()-1)) {
-                        throw StateException("list_get: Index of: " + name + " out of range: " + std::to_string(index) + " len: " + std::to_string(it->second.size()));
-                    }
-                    return it->second.at(index);
+            if (index < 0) {
+                throw StateException("list_get: Index of: " + name + " out of range: " +
+                                     std::to_string(index) + " len: " + std::to_string(getListSize(name)));
             }
-            throw StateException("List not found: " + name);
+            return getFromList(name, static_cast<size_t>(index));
+        }
+
+        std::string getFromList(const std::string& name, size_t index) const {
+            auto it = lists.find(name);
+            if (it == lists.end())
+                throw StateException("List not found: " + name);
+            if (index >= it->second.size()) {
+                throw StateException("list_get: Index of: " + name + " out of range: " +
+                                     std::to_string(index) + " len: " + std::to_string(it->second.size()));
+            }
+            return it->second[index];
         }
 
         size_t getListSize(const std::string& name) const {

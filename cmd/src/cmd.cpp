@@ -241,6 +241,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             }
         }
         std::string command_str = all_args.str();
+        const auto opt = cmd::environmentValue("MSYS2_BASH_PATH");
         
         SECURITY_ATTRIBUTES sa;
         sa.nLength = sizeof(SECURITY_ATTRIBUTES);
@@ -319,12 +320,12 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
         
         std::string cmdLine;
         std::string bashPath;
-        char *opt = getenv("MSYS2_BASH_PATH");
+
         
         if(cmd::cmd_type.find("wsl.exe") != std::string::npos) {
             cmdLine = "wsl.exe -e bash -c \"" + command_str + "\"";
         } else {
-            if (opt != nullptr && std::filesystem::exists(opt)) {
+            if (!opt.empty() && std::filesystem::exists(opt)) {
                 bashPath = opt;
             } else if (std::filesystem::exists("C:\\msys64\\usr\\bin\\bash.exe")) {
                 bashPath = "C:\\msys64\\usr\\bin\\bash.exe";

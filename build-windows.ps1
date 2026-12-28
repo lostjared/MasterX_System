@@ -3,7 +3,7 @@ param(
     [string] $InstallDir,
 
     [string] $VcpkgRoot = "C:\vcpkg",
-    [string] $MxvkSource = (Join-Path (Split-Path -Parent $PSScriptRoot) "MXVK"),
+    [string] $MxvkSource,
     [int] $Jobs = [Math]::Min([Environment]::ProcessorCount, 4)
 )
 
@@ -38,6 +38,9 @@ if ($Jobs -lt 1) {
 }
 
 $ProjectDir = $PSScriptRoot
+if (-not $MxvkSource) {
+    $MxvkSource = Join-Path (Split-Path -Parent $ProjectDir) "MXVK"
+}
 $MxlexSource = Join-Path (Split-Path -Parent $ProjectDir) "MXLex"
 $MxparserSource = Join-Path (Split-Path -Parent $ProjectDir) "MXParser"
 $MxvmSource = Join-Path $ProjectDir "compiler/MXVM"
