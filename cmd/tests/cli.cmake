@@ -157,3 +157,30 @@ check_command([=[counter=1
 first=counter++
 second=++counter
 echo counter first second]=] 0 "3.000000 1.000000 3.000000\n")
+
+# Help must reflect the current session and optional commands in this build.
+execute_process(COMMAND "${CLI}" -c [=[function greet(name) begin
+    echo name
+end
+help]=] RESULT_VARIABLE status OUTPUT_VARIABLE guide ERROR_VARIABLE err TIMEOUT 10)
+if(NOT status EQUAL 0 OR NOT guide MATCHES "  greet[ \n]" OR NOT guide MATCHES "  help[ \n]"
+   OR NOT guide MATCHES "cmd scripts/def.mxcmd" OR NOT guide MATCHES "mxcmd-cli --check")
+    message(FATAL_ERROR "Incomplete shell help [${guide}] [${err}]")
+endif()
+if((HAS_PCRE2 AND NOT guide MATCHES "regex_capture") OR (NOT HAS_PCRE2 AND guide MATCHES "regex_capture"))
+    message(FATAL_ERROR "Help does not match PCRE2 availability")
+endif()
+execute_process(COMMAND "${CLI}" -c "help commands" RESULT_VARIABLE status
+    OUTPUT_VARIABLE names ERROR_VARIABLE err TIMEOUT 10)
+if(NOT status EQUAL 0 OR NOT names MATCHES "  echo[ \n]" OR names MATCHES "mxcmd-cli")
+    message(FATAL_ERROR "Unexpected command listing [${names}] [${err}]")
+endif()
+execute_process(COMMAND "${CLI}" -c "help scripts" RESULT_VARIABLE status
+    OUTPUT_VARIABLE scripts ERROR_VARIABLE err TIMEOUT 10)
+if(NOT status EQUAL 0 OR NOT scripts MATCHES "cmd hello.mxcmd Ada" OR scripts MATCHES "Available MXCMD commands")
+    message(FATAL_ERROR "Unexpected script help [${scripts}] [${err}]")
+endif()
+check_command("help cmd" 0 "${scripts}")
+check_command("help unknown" 1 "Usage: help [commands|scripts|cmd]\n")
+file(WRITE "${work}/hello.mxcmd" [=[echo "Hello, $1!"]=])
+check_command([=[cmd cli-test/hello.mxcmd Ada]=] 0 "Hello, Ada!\n")

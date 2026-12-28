@@ -59,6 +59,7 @@ namespace cmd {
             registry.registerTypedCommand("strfindr", cmd::strfindrCommand);
             registry.registerTypedCommand("strtok", cmd::strtokCommand);
             registry.registerTypedCommand("exec", cmd::execCommand);
+            registry.registerCommand("help", cmd::helpCommand);
             registry.registerTypedCommand("cmdlist", cmd::commandListCommand);
             registry.registerTypedCommand("debug_cmd", cmd::commandListCommand);
             registry.registerTypedCommand("argv", cmd::argvCommand);

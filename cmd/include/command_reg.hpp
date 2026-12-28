@@ -43,6 +43,7 @@ namespace cmd {
         int executeExternCommand(const std::string& name, const std::vector<Argument>& args, 
                                  std::istream& input, std::ostream& output);
 
+        std::vector<std::string> commandNames() const;
         void printInfo(std::ostream &out);
         bool empty() const;
         bool isUserDefinedCommand(const std::string& name) const;

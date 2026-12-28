@@ -62,6 +62,7 @@ namespace cmd {
     int strfindrCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output);
     int strtokCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output);
     int execCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output);
+    int helpCommand(const std::vector<std::string>& args, std::istream& input, std::ostream& output);
     int commandListCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output);
     int argvCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output);
     int externCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output);

@@ -1,5 +1,6 @@
 #include"command_reg.hpp"
 #include"ast.hpp"
+#include<algorithm>
 #include<vector>
 
 namespace cmd {
@@ -157,6 +158,21 @@ namespace cmd {
         }
         libraries[name] = std::make_shared<cmd::Library>(name);
         return libraries[name];
+    }
+
+    std::vector<std::string> CommandRegistry::commandNames() const {
+        std::vector<std::string> names;
+        const auto collect = [&](const auto &entries) {
+            for (const auto &entry : entries)
+                names.push_back(entry.first);
+        };
+        collect(commands);
+        collect(typedCommands);
+        collect(userDefinedCommands);
+        collect(externCommands);
+        std::sort(names.begin(), names.end());
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        return names;
     }
 
     void CommandRegistry::printInfo(std::ostream &out) {

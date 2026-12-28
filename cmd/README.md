@@ -74,7 +74,8 @@ LD_LIBRARY_PATH="$PWD/build/mxcmd:$LD_LIBRARY_PATH" ./build/mxcmd/mxcmd-cli cmd/
 
 The MasterX build helpers enable MXCMD by default. The installed CLI is
 `bin/mxcmd-cli` (`bin/mxcmd-cli.exe` on Windows). The mXTerm ls-C prompt
-accepts `sh mxcmd-cli --version`. From a regular shell in the installation
+accepts `mxcmd` to start the interpreter. Type `help` for the available
+commands or `help scripts` for a sample script. From a regular shell in the installation
 directory, try `mxcmd-cli scripts/def.mxcmd` or `mxcmd-cli scripts/sdl/bounce.mxcmd`.
 The second example requires the SDL3 app module. Keep the SDL scripts and
 their `res` directory together. A macOS app bundle places the examples
@@ -259,6 +260,7 @@ ls || pwd
 Simple paths such as `./data.txt`, `../src` and `/tmp` can be unquoted. Quote paths with spaces and ambiguous arithmetic such as `"a/b"` in assignments.
 
 ### Jump to:
+- [help](#help)
 - [exec](#exec)
 - [argv](#argv)
 - [exit](#exit)
@@ -294,7 +296,7 @@ Simple paths such as `./data.txt`, `../src` and `/tmp` can be unquoted. Quote pa
 - [List Management Commands](#list-management-commands)
 - [rand](#rand)
 - [expr](#expr)
-- [commands](#commands)
+- [cmdlist](#cmdlist)
 - [Debug Commands](#debug-commands)
 - [getline](#getline)
 - [regex_match](#regex_match)
@@ -302,6 +304,23 @@ Simple paths such as `./data.txt`, `../src` and `/tmp` can be unquoted. Quote pa
 - [regex_search](#regex_search)
 - [regex_split](#regex_split)
 - [tokenize](#tokenize)
+
+---
+
+### help
+Type `help` for the current command list, script instructions, and examples.
+The list includes commands from loaded libraries, functions you define, and
+optional commands available in this build.
+
+```bash
+help
+help commands
+help scripts
+```
+
+`help commands` shows just the command list. `help scripts` (also `help cmd`)
+explains script arguments and working directories. From your system shell,
+run `mxcmd-cli -c help` to see the guide or `mxcmd-cli --help` for CLI options.
 
 ---
 
@@ -541,12 +560,17 @@ test ARG...
 ---
 
 ### cmd
-Execute an external script file within the shell environment.
+Run a script in the current MXCMD session. Paths are relative to the
+current working directory. Quote filenames and arguments that contain spaces.
 
-#### Usage
 ```bash
-cmd SCRIPT_FILE
+cmd scripts/def.mxcmd
+cmd "my script.mxcmd" first "two words"
 ```
+
+Inside the script, `$0` is the script name, `$1` and `$2` are the first two
+arguments, and `$#` is the argument count. The caller's arguments are
+restored when the script finishes.
 
 ---
 
@@ -690,12 +714,12 @@ expr EXPRESSION
 
 ---
 
-### commands
-List all available commands in the shell, including built-in, user-defined, and externally loaded commands.
+### cmdlist
+List registered commands grouped by type and source. `debug_cmd` is an alias.
 
 #### Usage
 ```bash
-commands
+cmdlist
 ```
 
 ---

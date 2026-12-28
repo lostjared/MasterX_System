@@ -411,6 +411,7 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
     std::cout << "MXCMD " << version_string << "\n(C) 1999-2026 LostSideDead Software\n\n";
 
     if(argc == 1) {
+        std::cout << "Type help for commands and script examples. Type exit to leave.\n\n";
         bool active = true;
         bool debug_cmd = false;
         try {

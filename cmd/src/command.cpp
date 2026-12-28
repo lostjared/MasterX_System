@@ -1807,6 +1807,63 @@ namespace cmd {
         return 0;
     }
 
+    int helpCommand(const std::vector<std::string>& args, std::istream&, std::ostream& output) {
+        const bool scripts = args.size() == 1 && (args[0] == "scripts" || args[0] == "cmd");
+        const bool commands = args.size() == 1 && args[0] == "commands";
+        if (!args.empty() && !scripts && !commands) {
+            output << "Usage: help [commands|scripts|cmd]\n";
+            return 1;
+        }
+
+        if (!scripts) {
+            output << "Available MXCMD commands\n";
+            size_t column = 0;
+            for (const auto &name : AstExecutor::getRegistry().commandNames()) {
+                if (column && column + 2 + name.size() > 76) {
+                    output << '\n';
+                    column = 0;
+                }
+                output << "  " << name;
+                column += 2 + name.size();
+            }
+            output << '\n';
+            if (commands)
+                return 0;
+            output << '\n';
+        }
+
+        output << "Run a script inside MXCMD\n"
+               << "  cmd scripts/def.mxcmd             From the installation directory\n"
+               << "  cmd \"my script.mxcmd\" first \"two words\"\n"
+               << "\nFrom your system shell\n"
+               << "  mxcmd-cli script.mxcmd first \"two words\"\n"
+               << "  mxcmd-cli --check script.mxcmd    Check syntax without running\n"
+               << "  mxcmd-cli -c \"echo hello\"         Run one command\n";
+        if (scripts) {
+            output << "\nSave this line as hello.mxcmd\n"
+                   << "  echo \"Hello, $1!\"\n"
+                   << "Then run it inside MXCMD\n"
+                   << "  cmd hello.mxcmd Ada\n"
+                   << "\n$0 is the script name, $1 and $2 are arguments, and $# is their count.\n"
+                   << "Use pwd to check your directory. cmd uses the current directory.\n"
+                   << "mxcmd-cli starts a script in the directory containing the script.\n";
+            return 0;
+        }
+
+        output << "\nTry these inside MXCMD\n"
+               << "  pwd                               Show the current directory\n"
+               << "  cd \"my folder\"                    Change directory\n"
+               << "  ls *.mxcmd                        List scripts here\n"
+               << "  cat notes.txt | grep hello        Find matching lines\n"
+               << "  name=Ada; echo \"Hello, $name!\"    Set and read a variable\n"
+               << "  help scripts                      Show a script and its arguments\n"
+               << "  help commands                     List command names only\n"
+               << "  cmdlist                           Group commands by type and source\n"
+               << "  clear or cls                      Clear the interactive screen\n"
+               << "  exit or quit                      Leave MXCMD\n";
+        return 0;
+    }
+
     int commandListCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output) {
         AstExecutor::printCommandInfo(output);
         return 0;
