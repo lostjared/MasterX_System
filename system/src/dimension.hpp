@@ -106,7 +106,7 @@ public:
   Dimension *dim = nullptr;
   SDL_Rect icon_rect = {0};
   bool underline = false;
-  SystemBar *system_bar;
+  SystemBar *system_bar = nullptr;
   /** @brief Updates the layout after a change in desktop dimensions. */
   void resizeEvent(int w, int h);
 
@@ -217,7 +217,7 @@ private:
 public:
   std::vector<std::unique_ptr<Screen>> objects;
   std::vector<std::unique_ptr<Screen>> dimensions;
-  SystemBar *system_bar;
+  SystemBar *system_bar = nullptr;
 
 private:
 #ifdef MASTERX_LSC

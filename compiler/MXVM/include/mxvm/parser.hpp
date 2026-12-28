@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -65,36 +66,6 @@ namespace mxvm {
          * @param source The MXVM source code to parse
          */
         explicit Parser(const std::string &source);
-        /** @brief Copy constructor */
-        Parser(const Parser &other)
-            : source_file(other.source_file),
-              scanner(other.scanner),
-              validator(other.validator),
-              parser_mode(other.parser_mode),
-              module_path(other.module_path),
-              object_path(other.object_path),
-              include_path(other.include_path),
-              object_mode(other.object_mode),
-              object_name(other.object_name),
-              platform{other.platform} {}
-
-        /** @brief Copy assignment */
-        Parser &operator=(const Parser &other) {
-            if (this != &other) {
-                source_file = other.source_file;
-                scanner = other.scanner;
-                validator = other.validator;
-                parser_mode = other.parser_mode;
-                module_path = other.module_path;
-                object_path = other.object_path;
-                include_path = other.include_path;
-                object_mode = other.object_mode;
-                object_name = other.object_name;
-                platform = other.platform;
-            }
-            return *this;
-        }
-
         /** @brief Tokenize the source and return the token count */
         uint64_t scan();
 
@@ -136,7 +107,7 @@ namespace mxvm {
         std::string include_path = "/usr/local/include/mxvm/modules"; ///< system module include path
         bool object_mode = false;           ///< true when parsing an object definition
         std::string object_name;
-        Platform platform;
+        Platform platform = Platform::LINUX;
         // Names defined by `object Name { ... }` in the current source file.
         // They do not need a separate Name.mxvm file.
         std::unordered_set<std::string> inline_object_names;
@@ -187,33 +158,11 @@ namespace mxvm {
       public:
         /**
          * @brief Construct a module parser
-         * @param m Execution mode
+         * @param mode Execution mode
          * @param mod_name Module name
          * @param source Module source text
          */
-        ModuleParser(const Mode &m, const std::string &mod_name, const std::string &source);
-
-        /** @brief Copy constructor */
-        ModuleParser(const ModuleParser &other)
-            : functions(other.functions),
-              mod_name(other.mod_name),
-              scanner(other.scanner),
-              index(other.index),
-              token(other.token ? new scan::TToken(*other.token) : nullptr) {}
-
-        /** @brief Copy assignment */
-        ModuleParser &operator=(const ModuleParser &other) {
-            if (this != &other) {
-                functions = other.functions;
-                mod_name = other.mod_name;
-                scanner = other.scanner;
-                index = other.index;
-                if (token)
-                    delete token;
-                token = other.token ? new scan::TToken(*other.token) : nullptr;
-            }
-            return *this;
-        }
+        ModuleParser(const Mode &mode, const std::string &mod_name, const std::string &source);
 
         /** @brief Tokenize the module source */
         uint64_t scan();
@@ -248,7 +197,7 @@ namespace mxvm {
         std::string mod_name;                    ///< module name
         scan::Scanner scanner;                   ///< underlying scanner
         uint64_t index = 0;                      ///< current token index
-        scan::TToken *token = nullptr;           ///< current token pointer
+        std::optional<scan::TToken> token;       ///< current token, empty at end of input
         Mode parser_mode;                        ///< interpret or compile
     };
 } // namespace mxvm

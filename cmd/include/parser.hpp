@@ -37,7 +37,7 @@ namespace cmd {
         private:
             scan::Scanner& scanner;
             uint64_t current;
-            uint64_t tokens_count;
+            uint64_t tokens_count = 0;
 
             bool isAtEnd() {
                 return current >= tokens_count;

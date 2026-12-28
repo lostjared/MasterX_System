@@ -12,14 +12,56 @@
 
 namespace mxvm {
 
-    static inline void releaseOwnedPointer(Variable &v) {
-        if (v.type == VarType::VAR_POINTER && v.var_value.ptr_value && v.var_value.owns) {
-            std::free(v.var_value.ptr_value);
-            v.var_value.ptr_value = nullptr;
-            v.var_value.owns = false;
-            v.var_value.ptr_size = 0;
-            v.var_value.ptr_count = 0;
+    void Program::releaseOwnedPointer(Variable &dest) {
+        // Keep an allocation alive when an assignment overwrites its owner.
+        if (dest.type == VarType::VAR_POINTER && dest.var_value.ptr_value && dest.var_value.owns) {
+            void *old_ptr = dest.var_value.ptr_value;
+            Variable *new_owner = nullptr;
+            for (auto &kv : vars) {
+                if (&kv.second != &dest &&
+                    kv.second.type == VarType::VAR_POINTER &&
+                    kv.second.var_value.ptr_value == old_ptr) {
+                    new_owner = &kv.second;
+                    // String copies return a borrowed alias in %rax. Prefer a
+                    // named variable since the next native call can replace %rax.
+                    if (kv.first != "%rax")
+                        break;
+                }
+            }
+            if (new_owner) {
+                new_owner->var_value.owns = true;
+            } else {
+                stored_strings.erase(reinterpret_cast<uintptr_t>(old_ptr));
+                std::free(old_ptr);
+            }
+            dest.var_value.ptr_value = nullptr;
+            dest.var_value.owns = false;
+            dest.var_value.ptr_size = 0;
+            dest.var_value.ptr_count = 0;
         }
+    }
+
+    static size_t accessWidth(VarType type) {
+        switch (type) {
+        case VarType::VAR_BYTE: return 1;
+        case VarType::VAR_FLOAT: return sizeof(double);
+        case VarType::VAR_STRING:
+        case VarType::VAR_POINTER: return sizeof(void *);
+        default: return sizeof(int64_t);
+        }
+    }
+
+    static size_t checkedOffset(const char *operation, size_t index, size_t stride,
+                                size_t width, size_t allocated) {
+        if (!stride || stride > PTRDIFF_MAX || index > PTRDIFF_MAX / stride)
+            throw mx::Exception(std::string(operation) + ": invalid index or stride");
+        const auto offset = index * stride;
+        // Stride controls spacing, not the number of bytes copied.
+        if (allocated && (offset > allocated || width > allocated - offset))
+            throw mx::Exception(std::string(operation) + ": index out of bounds, offset " +
+                                std::to_string(offset) + " + width " + std::to_string(width) +
+                                " exceeds allocated size " + std::to_string(allocated));
+        return offset;
     }
 
     void Program::stop() {
@@ -423,36 +465,11 @@ namespace mxvm {
         }
         Variable &dest = getVariable(instr.op1.op);
 
-        // Keep an allocation alive when a MOV overwrites its owner.
-        if (dest.type == VarType::VAR_POINTER && dest.var_value.ptr_value && dest.var_value.owns) {
-            void *old_ptr = dest.var_value.ptr_value;
-            Variable *new_owner = nullptr;
-            for (auto &kv : vars) {
-                if (&kv.second != &dest &&
-                    kv.second.type == VarType::VAR_POINTER &&
-                    kv.second.var_value.ptr_value == old_ptr) {
-                    new_owner = &kv.second;
-                    // String copies return a borrowed alias in %rax. Prefer a
-                    // named variable since the next native call can replace %rax.
-                    if (kv.first != "%rax")
-                        break;
-                }
-            }
-            if (new_owner) {
-                new_owner->var_value.owns = true;
-            } else {
-                std::free(old_ptr);
-            }
-            dest.var_value.ptr_value = nullptr;
-            dest.var_value.owns = false;
-            dest.var_value.ptr_size = 0;
-            dest.var_value.ptr_count = 0;
-        } else {
-            releaseOwnedPointer(dest);
-        }
-
         if (isVariable(instr.op2.op)) {
             Variable &src = getVariable(instr.op2.op);
+            if (&src == &dest)
+                return;
+            releaseOwnedPointer(dest);
 
             if (dest.type == VarType::VAR_INTEGER && src.type == VarType::VAR_FLOAT) {
                 dest.var_value.int_value = static_cast<int64_t>(src.var_value.float_value);
@@ -472,13 +489,11 @@ namespace mxvm {
         } else {
 
             if (dest.type == VarType::VAR_POINTER) {
-                std::string v = instr.op2.op;
-                if (v == "null" || v == "NULL" || v == "0") {
-                    dest.var_value.ptr_value = nullptr;
-                } else {
-                    uintptr_t addr = std::stoull(v, nullptr, 0);
-                    dest.var_value.ptr_value = reinterpret_cast<void *>(addr);
-                }
+                const auto &v = instr.op2.op;
+                const uintptr_t addr = (v == "null" || v == "NULL") ? 0 : std::stoull(v, nullptr, 0);
+                releaseOwnedPointer(dest);
+                dest.var_value.ptr_value = reinterpret_cast<void *>(addr);
+                dest.var_value.ptr_size = dest.var_value.ptr_count = 0;
                 dest.var_value.type = VarType::VAR_POINTER;
                 dest.var_value.owns = false;
             } else {
@@ -1023,7 +1038,9 @@ namespace mxvm {
                 dest.var_value.float_value = 0.0;
                 break;
             case VarType::VAR_POINTER:
+                releaseOwnedPointer(dest);
                 dest.var_value.ptr_value = nullptr;
+                dest.var_value.ptr_size = dest.var_value.ptr_count = 0;
                 break;
             case VarType::VAR_STRING:
                 dest.var_value.str_value = "";
@@ -1055,18 +1072,8 @@ namespace mxvm {
             }
         }
 
-        if (stride == 0) {
-            throw mx::Exception("LOAD: stride must be non-zero");
-        }
-        if (index > SIZE_MAX / stride) {
-            throw mx::Exception("LOAD: index * stride overflow");
-        }
-        size_t offset = index * stride;
-        if (allocated_size > 0 && (offset + stride > allocated_size)) {
-            throw mx::Exception("LOAD: index out of bounds, offset " + std::to_string(offset) +
-                                " + stride " + std::to_string(stride) +
-                                " exceeds allocated size " + std::to_string(allocated_size));
-        }
+        const auto width = is_string_source && dest.type == VarType::VAR_STRING ? 1 : accessWidth(dest.type);
+        const auto offset = checkedOffset("LOAD", index, stride, width, allocated_size);
 
         try {
             char *base = static_cast<char *>(ptr) + offset;
@@ -1085,19 +1092,26 @@ namespace mxvm {
                 std::memcpy(&dest.var_value.float_value, base, sizeof(double));
                 dest.var_value.type = VarType::VAR_FLOAT;
                 break;
-            case VarType::VAR_POINTER:
-                std::memcpy(&dest.var_value.ptr_value, base, sizeof(void *));
+            case VarType::VAR_POINTER: {
+                void *loaded = nullptr;
+                std::memcpy(&loaded, base, sizeof(loaded));
+                if (loaded != dest.var_value.ptr_value) {
+                    releaseOwnedPointer(dest);
+                    dest.var_value.ptr_value = loaded;
+                    dest.var_value.ptr_size = dest.var_value.ptr_count = 0;
+                    dest.var_value.owns = false;
+                }
                 dest.var_value.type = VarType::VAR_POINTER;
-                dest.var_value.owns = false;
                 break;
+            }
             case VarType::VAR_STRING:
-                if (is_string_source && index < allocated_size) {
+                if (is_string_source) {
 
                     dest.var_value.str_value = std::string(1, *(base));
                 } else {
 
                     const char *str_ptr = nullptr;
-                    std::memcpy(&str_ptr, base, sizeof(const char *));
+                    std::memcpy(&str_ptr, base, sizeof(str_ptr));
                     if (str_ptr != nullptr) {
 
                         dest.var_value.str_value = str_ptr;
@@ -1175,19 +1189,9 @@ namespace mxvm {
             }
         }
 
-        if (stride == 0) {
-            throw mx::Exception("STORE: stride must be non-zero");
-        }
-        if (index > SIZE_MAX / stride) {
-            throw mx::Exception("STORE: index * stride overflow");
-        }
-        size_t offset = index * stride;
-        if (is_owned && allocated_size > 0 && (offset + stride > allocated_size)) {
-            throw mx::Exception("STORE: index out of bounds, offset " + std::to_string(offset) +
-                                " + stride " + std::to_string(stride) +
-                                " exceeds allocated size " + std::to_string(allocated_size));
-        }
-
+        const auto type = instr.op1.type == OperandType::OP_CONSTANT
+            ? VarType::VAR_INTEGER : getVariable(instr.op1.op).type;
+        const auto offset = checkedOffset("STORE", index, stride, accessWidth(type), allocated_size);
         char *base = static_cast<char *>(ptr) + offset;
 
         if (instr.op1.type == OperandType::OP_CONSTANT) {
@@ -1208,30 +1212,17 @@ namespace mxvm {
                 std::memcpy(base, &src.var_value.float_value, sizeof(double));
                 break;
             case VarType::VAR_POINTER:
-                std::memcpy(base, &src.var_value.ptr_value, sizeof(void *));
+                std::memcpy(base, &src.var_value.ptr_value, sizeof(src.var_value.ptr_value));
                 break;
             case VarType::VAR_STRING: {
 
-                if (is_owned && stride >= sizeof(char *)) {
-                    char *old_str = nullptr;
-                    std::memcpy(&old_str, base, sizeof(char *));
-                    size_t str_len = src.var_value.str_value.size() + 1;
-
-                    if (old_str != nullptr) {
-                        std::free(old_str);
-                    }
-
-                    char *new_str = static_cast<char *>(std::malloc(str_len));
-                    if (new_str == nullptr) {
-                        throw mx::Exception("STORE: failed to allocate memory for string copy");
-                    }
-                    std::strncpy(new_str, src.var_value.str_value.c_str(), str_len);
-                    new_str[str_len - 1] = '\0';
-                    std::memcpy(base, &new_str, sizeof(char *));
-                } else {
-                    const char *cstr = src.var_value.str_value.c_str();
-                    std::memcpy(base, &cstr, sizeof(const char *));
+                const char *text = src.var_value.str_value.c_str();
+                if (is_owned || allocated_size) {
+                    auto &copy = stored_strings[reinterpret_cast<uintptr_t>(ptr)][offset];
+                    copy = src.var_value.str_value;
+                    text = copy.c_str();
                 }
+                std::memcpy(base, &text, sizeof(text));
                 break;
             }
             default:
@@ -1316,13 +1307,15 @@ namespace mxvm {
         if (size <= 0 || count <= 0) {
             throw mx::Exception("ALLOC: size and count must be positive");
         }
+        if (static_cast<uint64_t>(count) > SIZE_MAX / static_cast<uint64_t>(size))
+            throw mx::Exception("ALLOC: allocation size overflow");
+        void *data = std::calloc(static_cast<size_t>(count), static_cast<size_t>(size));
+        if (!data)
+            throw mx::Exception("ALLOC failed: calloc returned nullptr");
         releaseOwnedPointer(dest);
         dest.type = VarType::VAR_POINTER;
         dest.var_value.type = VarType::VAR_POINTER;
-        dest.var_value.ptr_value = calloc(static_cast<size_t>(count), static_cast<size_t>(size));
-        if (dest.var_value.ptr_value == nullptr) {
-            throw mx::Exception("ALLOC failed: calloc returned nullptr");
-        }
+        dest.var_value.ptr_value = data;
         dest.var_value.ptr_size = size;
         dest.var_value.ptr_count = count;
         dest.var_value.owns = true;
@@ -1334,7 +1327,12 @@ namespace mxvm {
         Variable &var = getVariable(instr.op1.op);
         if (var.type == VarType::VAR_POINTER && var.var_value.ptr_value != nullptr) {
             void *ptr_to_free = var.var_value.ptr_value;
-            std::free(ptr_to_free);
+            // LEA addresses point into VM variables, never into malloc storage.
+            for (const auto &[key, candidate] : vars) {
+                if (ptr_to_free == &candidate.var_value.int_value)
+                    throw mx::Exception("FREE: cannot free the address of a variable");
+            }
+            stored_strings.erase(reinterpret_cast<uintptr_t>(ptr_to_free));
             // Clear this variable
             var.var_value.ptr_value = nullptr;
             var.var_value.owns = false;
@@ -1351,6 +1349,7 @@ namespace mxvm {
                     kv.second.var_value.ptr_count = 0;
                 }
             }
+            std::free(ptr_to_free);
         }
     }
 
@@ -1363,6 +1362,7 @@ namespace mxvm {
         Variable &dest = getVariable(instr.op1.op);
         Variable &src = getVariable(instr.op2.op);
 
+        releaseOwnedPointer(dest);
         dest.type = VarType::VAR_POINTER;
         dest.var_value.type = VarType::VAR_POINTER;
 
@@ -1998,6 +1998,8 @@ namespace mxvm {
             Variable &v = getVariable(instr.op1.op);
             std::string name = v.var_name;
             Variable &r = getVariable(result.op);
+            if (&v == &r)
+                return;
             releaseOwnedPointer(v);
             v = r;
             v.var_name = name;
@@ -2058,14 +2060,29 @@ namespace mxvm {
             throw mx::Exception("REALLOC: size must be positive, count must be non-negative");
         }
 
-        size_t newBytes = static_cast<size_t>(count) * static_cast<size_t>(size);
-        size_t oldBytes = static_cast<size_t>(dest.var_value.ptr_count) * static_cast<size_t>(dest.var_value.ptr_size);
+        if (static_cast<uint64_t>(size) > SIZE_MAX ||
+            static_cast<uint64_t>(count) > SIZE_MAX / static_cast<uint64_t>(size))
+            throw mx::Exception("REALLOC: allocation size overflow");
+        const auto newBytes = static_cast<size_t>(count) * static_cast<size_t>(size);
+        void *oldPtr = dest.type == VarType::VAR_POINTER ? dest.var_value.ptr_value : nullptr;
+        Variable *owner = nullptr;
+        std::vector<Variable *> aliases;
+        if (oldPtr) {
+            for (auto &[key, var] : vars) {
+                if (var.type != VarType::VAR_POINTER || var.var_value.ptr_value != oldPtr)
+                    continue;
+                if (var.var_value.owns)
+                    owner = &var;
+                if (&var != &dest)
+                    aliases.push_back(&var);
+            }
+            if (!owner)
+                throw mx::Exception("REALLOC: expected a VM allocation or an alias");
+        }
+        const auto oldBytes = owner ? owner->var_value.ptr_count * owner->var_value.ptr_size : 0;
 
         if (count == 0) {
-            // SetLength(arr, 0) — free the memory
-            if (dest.var_value.ptr_value != nullptr && dest.var_value.owns) {
-                std::free(dest.var_value.ptr_value);
-            }
+            exec_free(instr);
             dest.var_value.ptr_value = nullptr;
             dest.var_value.ptr_size = size;
             dest.var_value.ptr_count = 0;
@@ -2075,9 +2092,25 @@ namespace mxvm {
             return;
         }
 
-        void *newPtr = std::realloc(dest.var_value.ptr_value, newBytes);
-        if (newPtr == nullptr) {
+        const auto address = reinterpret_cast<uintptr_t>(oldPtr);
+        void *newPtr = std::realloc(oldPtr, newBytes);
+        if (!newPtr)
             throw mx::Exception("REALLOC failed: realloc returned nullptr");
+
+        for (auto *alias : aliases) {
+            alias->var_value.owns = false;
+            alias->var_value.ptr_value = newPtr;
+            alias->var_value.ptr_size = size;
+            alias->var_value.ptr_count = count;
+        }
+        if (auto strings = stored_strings.extract(address); !strings.empty()) {
+            auto &slots = strings.mapped();
+            auto firstRemoved = slots.lower_bound(newBytes < sizeof(char *) ? 0 : newBytes - sizeof(char *) + 1);
+            if (firstRemoved != slots.end() && firstRemoved->first < newBytes)
+                std::memset(static_cast<char *>(newPtr) + firstRemoved->first, 0, newBytes - firstRemoved->first);
+            slots.erase(firstRemoved, slots.end());
+            strings.key() = reinterpret_cast<uintptr_t>(newPtr);
+            stored_strings.insert(std::move(strings));
         }
 
         // Zero-initialize newly allocated portion

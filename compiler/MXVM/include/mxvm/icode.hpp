@@ -220,6 +220,7 @@ namespace mxvm {
         /** @brief Move constructor — transfers all execution state and child objects */
         Program(Program &&other) noexcept
             : Base(std::move(other)),
+              name(std::move(other.name)),
               filename(std::move(other.filename)),
               objects(std::move(other.objects)),
               object(other.object),
@@ -239,7 +240,8 @@ namespace mxvm {
               stack(std::move(other.stack)),
               result(std::move(other.result)),
               parent(other.parent),
-              platform(other.platform) {
+              platform(other.platform),
+              stored_strings(std::move(other.stored_strings)) {
             other.pc = 0;
             other.running = false;
             other.exitCode = 0;
@@ -251,11 +253,17 @@ namespace mxvm {
         /** @brief Move-assignment operator */
         Program &operator=(Program &&other) noexcept {
             if (this != &other) {
+                releaseAllocations();
                 Base::operator=(std::move(other));
+                exec_variable_cache.clear();
+                exec_label_targets.clear();
+                stored_strings = std::move(other.stored_strings);
+                name = std::move(other.name);
                 filename = std::move(other.filename);
                 objects = std::move(other.objects);
                 object = other.object;
                 generic_target = other.generic_target;
+                arm64_target = other.arm64_target;
                 pc = other.pc;
                 running = other.running;
                 exitCode = other.exitCode;
@@ -417,7 +425,7 @@ namespace mxvm {
         bool carry_flag = false;   ///< comparison carry flag
         int xmm_offset = 0;        ///< current XMM register allocation offset
         std::vector<std::string> args;
-        bool main_function;    ///< true if this program has a main entry point
+        bool main_function = false;    ///< true if this program has a main entry point
         bool object_external = false;
 
         /** @brief Tracks type of last comparison for conditional jumps */
@@ -925,7 +933,7 @@ namespace mxvm {
         Stack stack;
         Operand result;              ///< return value operand from last invoke
         Program *parent = nullptr;   ///< parent program (for object programs)
-        Platform platform;
+        Platform platform = Platform::LINUX;
         /** @brief Reserve stack space for a Win64 call frame including spill area
          * @param out Assembly output stream
          * @param spill_bytes Additional spill bytes needed
@@ -946,6 +954,13 @@ namespace mxvm {
         void x64_direct_stack_adjust(std::ostream &out, int64_t bytes);
         bool last_call_returns_owned = false;
         VarType last_call_ret_type = VarType::VAR_INTEGER;
+
+      private:
+        void releaseAllocations();
+        void releaseOwnedPointer(Variable &dest);
+        // Strings copied into VM buffers belong to the allocation, not to
+        // arbitrary pointer-sized bytes previously written into its slots.
+        std::map<uintptr_t, std::map<size_t, std::string>> stored_strings;
     };
 
     /** @brief Assert a condition, throwing an Exception with the given reason on failure

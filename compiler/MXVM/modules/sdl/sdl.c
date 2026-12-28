@@ -30,12 +30,19 @@ static int64_t g_texture_count = 0;
 static TTF_Font **g_fonts = NULL;
 static int64_t g_font_count = 0;
 
-static SDL_Texture **g_render_targets = NULL;
-static int64_t *g_target_widths = NULL;
-static int64_t *g_target_heights = NULL;
+static int g_text_inits = 0;
+static char *g_clipboard = NULL;
 static int64_t g_render_target_count = 0;
 static SDL_AudioDeviceID g_audio_device = 0;
 static SDL_AudioStream *g_audio_stream = NULL;
+
+// free_wav receives only the buffer, so keep its format alive with it.
+typedef struct LoadedWav {
+    SDL_AudioSpec spec;
+    Uint8 *data;
+    struct LoadedWav *next;
+} LoadedWav;
+static LoadedWav *g_wavs = NULL;
 
 int64_t init(void) {
     // SDL3 returns true on success; keep the MXVM API's historical 0-success
@@ -43,24 +50,26 @@ int64_t init(void) {
     return SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) ? 0 : 1;
 }
 
-void quit(void) {
-    if (g_fonts) {
-        for (int64_t i = 0; i < g_font_count; ++i) {
-            if (g_fonts[i])
-                TTF_CloseFont(g_fonts[i]);
-        }
-        free(g_fonts);
-        g_fonts = NULL;
-        g_font_count = 0;
+static void close_fonts(void) {
+    for (int64_t i = 0; i < g_font_count; ++i) {
+        if (g_fonts[i])
+            TTF_CloseFont(g_fonts[i]);
     }
+    free(g_fonts);
+    g_fonts = NULL;
+    g_font_count = 0;
+}
 
-    if (g_target_widths) {
-        free(g_target_widths);
-        g_target_widths = NULL;
-    }
-    if (g_target_heights) {
-        free(g_target_heights);
-        g_target_heights = NULL;
+void quit(void) {
+    close_audio();
+    while (g_wavs)
+        free_wav((int64_t)(intptr_t)g_wavs->data);
+    SDL_free(g_clipboard);
+    g_clipboard = NULL;
+    close_fonts();
+    while (g_text_inits > 0) {
+        TTF_Quit();
+        --g_text_inits;
     }
     g_render_target_count = 0;
 
@@ -123,12 +132,23 @@ int64_t create_window(const char *title, int64_t x, int64_t y, int64_t w, int64_
 
 void destroy_window(int64_t window_id) {
     if (window_id >= 0 && window_id < g_window_count && g_windows[window_id]) {
+        SDL_Renderer *renderer = SDL_GetRenderer(g_windows[window_id]);
+        if (renderer) {
+            for (int64_t i = 0; i < g_renderer_count; ++i) {
+                if (g_renderers[i] == renderer) {
+                    destroy_renderer(i);
+                    break;
+                }
+            }
+        }
         SDL_DestroyWindow(g_windows[window_id]);
         g_windows[window_id] = NULL;
     }
 }
 
 void set_window_icon(uint64_t window_id, const char *path) {
+    if (window_id >= (uint64_t)g_window_count || !g_windows[window_id] || !path)
+        return;
     SDL_Surface *surf = SDL_LoadBMP(path);
     if (!surf)
         return;
@@ -159,6 +179,11 @@ int64_t create_renderer(int64_t window_id, int64_t index, int64_t flags) {
 
 void destroy_renderer(int64_t renderer_id) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
+        // SDL destroys the renderer's textures too. Retire their handles first.
+        for (int64_t i = 0; i < g_texture_count; ++i) {
+            if (g_textures[i] && SDL_GetRendererFromTexture(g_textures[i]) == g_renderers[renderer_id])
+                destroy_texture(i);
+        }
         SDL_DestroyRenderer(g_renderers[renderer_id]);
         g_renderers[renderer_id] = NULL;
     }
@@ -168,23 +193,10 @@ int64_t create_render_target(int64_t renderer_id, int64_t width, int64_t height)
     if (renderer_id < 0 || renderer_id >= g_renderer_count || !g_renderers[renderer_id])
         return -1;
 
-    SDL_SetRenderLogicalPresentation(g_renderers[renderer_id], (int)width, (int)height,
-                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
-
-    void *tmp2 = realloc(g_target_widths, sizeof(int64_t) * (g_render_target_count + 1));
-    void *tmp3 = realloc(g_target_heights, sizeof(int64_t) * (g_render_target_count + 1));
-    if (!tmp2 || !tmp3) {
-        if (tmp2)
-            g_target_widths = tmp2;
-        if (tmp3)
-            g_target_heights = tmp3;
+    // SDL3 keeps the logical presentation size on the renderer itself.
+    if (!SDL_SetRenderLogicalPresentation(g_renderers[renderer_id], (int)width, (int)height,
+                                          SDL_LOGICAL_PRESENTATION_LETTERBOX))
         return -1;
-    }
-    g_target_widths = tmp2;
-    g_target_heights = tmp3;
-
-    g_target_widths[g_render_target_count] = width;
-    g_target_heights[g_render_target_count] = height;
 
     SDL_SetRenderDrawColor(g_renderers[renderer_id], 0, 0, 0, 255);
     SDL_RenderClear(g_renderers[renderer_id]);
@@ -476,13 +488,19 @@ int64_t update_texture(int64_t texture_id, const void *pixels, int64_t pitch) {
 }
 
 int64_t lock_texture(int64_t texture_id, void **pixels, int64_t *pitch) {
-    if (texture_id >= 0 && texture_id < g_texture_count && g_textures[texture_id]) {
-        int p;
-        int result = SDL_LockTexture(g_textures[texture_id], NULL, pixels, &p);
-        *pitch = p;
-        return result ? 1 : 0;
-    }
-    return 0;
+    if (!pixels || !pitch)
+        return 0;
+    *pixels = NULL;
+    *pitch = 0;
+    if (texture_id < 0 || texture_id >= g_texture_count || !g_textures[texture_id])
+        return 0;
+    void *data = NULL;
+    int row_size = 0;
+    if (!SDL_LockTexture(g_textures[texture_id], NULL, &data, &row_size))
+        return 0;
+    *pixels = data;
+    *pitch = row_size;
+    return 1;
 }
 
 void unlock_texture(int64_t texture_id) {
@@ -509,12 +527,15 @@ int64_t open_audio(int64_t freq, int64_t format, int64_t channels, int64_t sampl
     wanted_spec.freq = (int)freq;
     wanted_spec.format = (SDL_AudioFormat)format;
     wanted_spec.channels = (int)channels;
-    g_audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
-                                               &wanted_spec, NULL, NULL);
-    if (g_audio_stream)
-        g_audio_device = SDL_GetAudioStreamDevice(g_audio_stream);
     (void)samples;
-    return g_audio_stream != NULL ? 1 : 0;
+    SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                                       &wanted_spec, NULL, NULL);
+    if (!stream)
+        return 0;
+    close_audio();
+    g_audio_stream = stream;
+    g_audio_device = SDL_GetAudioStreamDevice(stream);
+    return 1;
 }
 
 void close_audio(void) {
@@ -533,26 +554,37 @@ void pause_audio(int64_t pause_on) {
 }
 
 int64_t load_wav(const char *file_path, int64_t *audio_buf, int64_t *audio_len, int64_t *audio_spec) {
-    SDL_AudioSpec *spec = (SDL_AudioSpec *)malloc(sizeof(SDL_AudioSpec));
-    if (!spec)
+    if (!audio_buf || !audio_len || !audio_spec)
         return 0;
-    Uint8 *buf;
+    *audio_buf = *audio_len = *audio_spec = 0;
+    if (!file_path)
+        return 0;
+    LoadedWav *wav = malloc(sizeof(*wav));
+    if (!wav)
+        return 0;
     Uint32 len;
-
-    if (!SDL_LoadWAV(file_path, spec, &buf, &len)) {
-        free(spec);
+    if (!SDL_LoadWAV(file_path, &wav->spec, &wav->data, &len)) {
+        free(wav);
         return 0;
     }
 
-    *audio_buf = (int64_t)buf;
+    wav->next = g_wavs;
+    g_wavs = wav;
+    *audio_buf = (int64_t)(intptr_t)wav->data;
     *audio_len = len;
-    *audio_spec = (int64_t)spec;
+    *audio_spec = (int64_t)(intptr_t)&wav->spec;
     return 1;
 }
 
 void free_wav(int64_t audio_buf) {
-    if (audio_buf) {
-        SDL_free((Uint8 *)audio_buf);
+    for (LoadedWav **entry = &g_wavs; *entry; entry = &(*entry)->next) {
+        LoadedWav *wav = *entry;
+        if ((int64_t)(intptr_t)wav->data == audio_buf) {
+            *entry = wav->next;
+            SDL_free(wav->data);
+            free(wav);
+            return;
+        }
     }
 }
 
@@ -594,7 +626,8 @@ int64_t get_relative_mouse_buttons(void) {
 int64_t get_keyboard_state(int64_t *numkeys) {
     int nk;
     const bool *state = SDL_GetKeyboardState(&nk);
-    *numkeys = nk;
+    if (numkeys)
+        *numkeys = nk;
     return (int64_t)state;
 }
 
@@ -617,11 +650,9 @@ void set_clipboard_text(const char *text) {
 }
 
 const char *get_clipboard_text(void) {
-    static char *last_clipboard = NULL;
-    if (last_clipboard)
-        SDL_free(last_clipboard);
-    last_clipboard = SDL_GetClipboardText();
-    return last_clipboard;
+    SDL_free(g_clipboard);
+    g_clipboard = SDL_GetClipboardText();
+    return g_clipboard;
 }
 
 void set_window_title(int64_t window_id, const char *title) {
@@ -639,7 +670,8 @@ void set_window_position(int64_t window_id, int64_t x, int64_t y) {
 void get_window_size(int64_t window_id, int64_t *w, int64_t *h) {
     if (window_id >= 0 && window_id < g_window_count && g_windows[window_id]) {
         int ww, hh;
-        SDL_GetWindowSize(g_windows[window_id], &ww, &hh);
+        if (!w || !h || !SDL_GetWindowSize(g_windows[window_id], &ww, &hh))
+            return;
         *w = ww;
         *h = hh;
     }
@@ -654,7 +686,8 @@ void set_window_fullscreen(int64_t window_id, int64_t fullscreen) {
 void get_renderer_output_size(int64_t renderer_id, int64_t *w, int64_t *h) {
     if (renderer_id >= 0 && renderer_id < g_renderer_count && g_renderers[renderer_id]) {
         int ww, hh;
-        SDL_GetCurrentRenderOutputSize(g_renderers[renderer_id], &ww, &hh);
+        if (!w || !h || !SDL_GetCurrentRenderOutputSize(g_renderers[renderer_id], &ww, &hh))
+            return;
         *w = ww;
         *h = hh;
     }
@@ -669,20 +702,18 @@ void show_cursor(int64_t show) {
 
 int64_t init_text(void) {
     // SDL3_ttf also returns true on success.
-    return TTF_Init() ? 1 : 0;
+    if (!TTF_Init())
+        return 0;
+    ++g_text_inits;
+    return 1;
 }
 
 void quit_text(void) {
-    if (g_fonts) {
-        for (int64_t i = 0; i < g_font_count; ++i) {
-            if (g_fonts[i])
-                TTF_CloseFont(g_fonts[i]);
-        }
-        free(g_fonts);
-        g_fonts = NULL;
-        g_font_count = 0;
+    close_fonts();
+    if (g_text_inits > 0) {
+        TTF_Quit();
+        --g_text_inits;
     }
-    TTF_Quit();
 }
 
 int64_t load_font(const char *file, int64_t ptsize) {

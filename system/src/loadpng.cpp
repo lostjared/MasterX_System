@@ -94,7 +94,7 @@ SDL_Surface *LoadPNG(const char *file) {
   Uint8 *pixels = (Uint8 *)surface->pixels;
 
   for (int y = 0; y < height; ++y) {
-    row_pointers[y] = pixels + y * surface->pitch;
+    row_pointers[y] = pixels + static_cast<size_t>(y) * surface->pitch;
   }
 
   png_read_image(png, row_pointers);

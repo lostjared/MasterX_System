@@ -6,11 +6,22 @@ target_link_libraries(mxvm_icode_opt_tests PRIVATE mxvm)
 
 add_test(NAME mxvm_icode_opt_tests COMMAND mxvm_icode_opt_tests)
 get_filename_component(MXVM_TEST_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
-set_tests_properties(mxvm_icode_opt_tests PROPERTIES
-    ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
-)
 
 if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(mxvm_runtime_memory test_runtime_memory.cpp)
+    target_link_libraries(mxvm_runtime_memory PRIVATE mxvm)
+    add_test(NAME mxvm_runtime_memory COMMAND mxvm_runtime_memory)
+    set_tests_properties(mxvm_runtime_memory PROPERTIES TIMEOUT 20)
+
+    if(TARGET mxvm_sdl_static)
+        add_executable(mxvm_sdl_lifetime test_sdl_lifetime.c)
+        target_link_libraries(mxvm_sdl_lifetime PRIVATE mxvm_sdl_static)
+        add_test(NAME mxvm_sdl_lifetime COMMAND mxvm_sdl_lifetime
+            "${CMAKE_CURRENT_SOURCE_DIR}/../mxvm_src/SDL/MasterPiece/icon.bmp")
+        set_tests_properties(mxvm_sdl_lifetime PROPERTIES TIMEOUT 20
+            ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+    endif()
+
     function(mxvm_add_ffi_test fixture expected)
         add_test(NAME mxvm_${fixture}
             COMMAND ${CMAKE_COMMAND}
@@ -49,9 +60,6 @@ add_test(NAME mxx_pascal_examples
         "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/mxx_pascal_examples"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/mxx_pascal_examples.cmake"
 )
-set_tests_properties(mxx_pascal_examples PROPERTIES
-    ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
-)
 
 if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME mxx_pascal_unit_storage
@@ -61,9 +69,6 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
             "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
             "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/pascal_unit_storage"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/pascal_unit_storage.cmake")
-    set_tests_properties(mxx_pascal_unit_storage PROPERTIES
-        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
-    )
     add_test(NAME mxx_pascal_string_ownership
         COMMAND ${CMAKE_COMMAND}
             "-DMXX=$<TARGET_FILE:mxx>"
@@ -71,8 +76,6 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
             "-DMODULE_DIR=${PROJECT_BINARY_DIR}"
             "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/pascal_string_ownership"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/pascal_string_ownership.cmake")
-    set_tests_properties(mxx_pascal_string_ownership PROPERTIES
-        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}")
 endif()
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -188,4 +191,19 @@ if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT CMAKE_CROSSCOMPILING)
     set_tests_properties(mxvm_win64_frames PROPERTIES
         ENVIRONMENT "PATH=$<TARGET_FILE_DIR:mxvm>\;${MXVM_TEST_COMPILER_DIR}"
     )
+endif()
+
+# Windows loads the native modules and their dependent DLLs from separate directories.
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+    set(runtime_tests mxvm_icode_opt_tests mxvm_runtime_memory mxx_pascal_examples
+        mxx_pascal_unit_storage mxx_pascal_string_ownership)
+    set(runtime_dirs "$<TARGET_FILE_DIR:mxvm>" "$<TARGET_FILE_DIR:mxvm_std>" "${MXVM_TEST_COMPILER_DIR}")
+    if(TARGET mxvm_sdl)
+        list(APPEND runtime_dirs "$<TARGET_FILE_DIR:mxvm_sdl>")
+    endif()
+    if(TARGET mxvm_sdl_lifetime)
+        list(APPEND runtime_tests mxvm_sdl_lifetime)
+    endif()
+    string(REPLACE ";" "\\;" runtime_path "${runtime_dirs}")
+    set_property(TEST ${runtime_tests} APPEND PROPERTY ENVIRONMENT "PATH=${runtime_path}")
 endif()

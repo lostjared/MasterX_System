@@ -141,12 +141,11 @@ namespace mxvm {
         }
     }
 
-    Program::~Program() {
+    void Program::releaseAllocations() {
         std::unordered_set<void *> freed_ptrs;
         for (auto &i : vars) {
-            if (i.second.var_value.ptr_value != nullptr && i.second.var_value.owns) {
-                if (freed_ptrs.find(i.second.var_value.ptr_value) == freed_ptrs.end()) {
-                    freed_ptrs.insert(i.second.var_value.ptr_value);
+            if (i.second.var_value.owns && i.second.type == VarType::VAR_POINTER && i.second.var_value.ptr_value) {
+                if (freed_ptrs.insert(i.second.var_value.ptr_value).second) {
                     free(i.second.var_value.ptr_value);
                     if (debug_mode) {
                         std::cerr << Col("MXVM: Warning ", mx::Color::RED) << "Possible Memory Leak, Pointer: " << name << "." << i.first << "\n";
@@ -157,6 +156,11 @@ namespace mxvm {
             }
         }
 
+        stored_strings.clear();
+    }
+
+    Program::~Program() {
+        releaseAllocations();
         for (auto &h : RuntimeFunction::handles) {
             if (h.second) {
                 if (!dynamic_library::close(h.second)) {

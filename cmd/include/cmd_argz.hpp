@@ -51,7 +51,7 @@ struct Argument {
 template <StringType String>
 struct ArgumentData {
 	std::vector<String> args;
-	int argc;
+	int argc = 0;
 	ArgumentData() = default;
 	ArgumentData(const ArgumentData<String> &a) : args{a.args}, argc{a.argc} {}
 	ArgumentData &operator=(const ArgumentData<String> &a) {

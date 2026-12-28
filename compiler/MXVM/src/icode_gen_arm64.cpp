@@ -35,7 +35,9 @@ using native::RealType;
 const native::MxvkSignature *find_native_signature(std::string_view name) {
     if (const auto *signature = native::find_mxvk_signature(name))
         return signature;
-#define MXVM_SIGNATURE(function) {#function, native::mxvk_signature(&::function)}
+// Only the prototype is needed. Taking the address here would make
+    // unoptimized compiler builds depend on the optional runtime symbols.
+#define MXVM_SIGNATURE(function) {#function, native::mxvk_signature(static_cast<decltype(&::function)>(nullptr))}
     static const std::unordered_map<std::string_view, native::MxvkSignature> signatures{
         MXVM_SIGNATURE(argc), MXVM_SIGNATURE(rand), MXVM_SIGNATURE(strcmp),
         MXVM_SIGNATURE(strncmp), MXVM_SIGNATURE(memcmp), MXVM_SIGNATURE(atoi),

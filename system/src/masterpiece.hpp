@@ -159,7 +159,7 @@ private:
 
       Color color;
       Color nextcolor;
-      int x, y;
+      int x = 3, y = 0;
 
       /** @brief Constructs a block used by the game board. */
       GameBlock() {

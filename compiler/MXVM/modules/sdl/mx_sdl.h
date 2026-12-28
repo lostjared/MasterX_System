@@ -277,12 +277,12 @@ void pause_audio(int64_t pause_on);
  * @param file_path Path to the WAV file
  * @param[out] audio_buf Receives the audio buffer pointer
  * @param[out] audio_len Receives the audio length in bytes
- * @param[out] audio_spec Receives the audio spec pointer
+ * @param[out] audio_spec Receives the audio spec pointer, valid until free_wav or quit
  * @return Non-zero on success
  */
 int64_t load_wav(const char *file_path, int64_t *audio_buf, int64_t *audio_len, int64_t *audio_spec);
 
-/** @brief Free a loaded WAV buffer */
+/** @brief Free a loaded WAV buffer and its audio spec */
 void free_wav(int64_t audio_buf);
 
 /** @brief Queue audio data for playback */

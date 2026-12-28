@@ -1875,6 +1875,14 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
             break;
         case CMP: case FCMP: {
             const auto type = (operand_type(*this, instruction.op1) == VarType::VAR_FLOAT || operand_type(*this, instruction.op2) == VarType::VAR_FLOAT) ? VarType::VAR_FLOAT : VarType::VAR_INTEGER;
+            // Compare pointer bits as VM words, including when the other
+            // operand is an integer or the null literal.
+            const auto comparable = [&](const Operand &operand) {
+                const auto kind = operand_type(*this, operand);
+                if (kind == VarType::VAR_POINTER || kind == VarType::VAR_STRING || kind == VarType::VAR_EXTERN)
+                    return "(int64_t)(intptr_t)" + value(operand, type);
+                return value(operand, type);
+            };
             if (direct_comparisons) {
                 if (index + 1 < inc.size()) {
                     const auto &branch = inc[index + 1];
@@ -1882,7 +1890,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                         const auto i = index;
                         const auto &x = instruction.op1.op;
                         const auto &y = instruction.op2.op;
-                        const auto test = value(instruction.op1, type) + " " + op + " " + value(instruction.op2, type);
+                        const auto test = comparable(instruction.op1) + " " + op + " " + comparable(instruction.op2);
                         int64_t a, b;
                         if (type == VarType::VAR_INTEGER && integer(x, a) && integer(y, b)) {
                             const std::string_view relation(op);
@@ -1973,8 +1981,8 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                                     else if (op == ">") op = "<=";
                                     else op = "<";
                                 }
-                                return (negate ? "!(" : "(") + value(inc[k].op1, type) + " " + op + " " +
-                                    value(inc[k].op2, type) + ")";
+                                return (negate ? "!(" : "(") + comparable(inc[k].op1) + " " + op + " " +
+                                    comparable(inc[k].op2) + ")";
                             };
                             out << value(inc[m].op1) << " = " << predicate(i);
                             if (two)
@@ -1989,9 +1997,9 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                 }
                 break;
             }
-            out << "flags->zero = (" << value(instruction.op1, type) << " == " << value(instruction.op2, type) << ");\n"
-                << "flags->less = (" << value(instruction.op1, type) << " < " << value(instruction.op2, type) << ");\n"
-                << "flags->greater = (" << value(instruction.op1, type) << " > " << value(instruction.op2, type) << ");\n";
+            out << "flags->zero = (" << comparable(instruction.op1) << " == " << comparable(instruction.op2) << ");\n"
+                << "flags->less = (" << comparable(instruction.op1) << " < " << comparable(instruction.op2) << ");\n"
+                << "flags->greater = (" << comparable(instruction.op1) << " > " << comparable(instruction.op2) << ");\n";
             break;
         }
         case JMP: if (destination(index) != index + 1 || index + 1 == n) jump(instruction, "1"); break;
@@ -2349,7 +2357,7 @@ static char *mxv_join(const char *const *parts, size_t *lengths, size_t count) {
                     }
                 } else out << "(void)";
             } else if (return_slot && *return_slot == 'p')
-                out << "mxv_rax_i = (int64_t)(uintptr_t)";
+                out << "mxv_rax_i = (int64_t)(intptr_t)";
             else if (return_slot)
                 out << "mxv_rax_" << return_slot << " = ";
             const auto arg_values = arguments.find(static_cast<size_t>(&instruction - inc.data()));

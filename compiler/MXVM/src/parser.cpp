@@ -97,9 +97,12 @@ namespace mxvm {
     bool instruct_mode = false;
     bool html_mode = false;
 
-    ModuleParser::ModuleParser(const Mode &mode, const std::string &m, const std::string &source) : mod_name(m), scanner(source), parser_mode(mode) {}
+    ModuleParser::ModuleParser(const Mode &mode, const std::string &mod_name, const std::string &source) : mod_name(mod_name), scanner(source), parser_mode(mode) {}
 
     uint64_t ModuleParser::scan() {
+        index = 0;
+        token.reset();
+        functions.clear();
         scanner.scan();
         return scanner.size();
     }
@@ -112,18 +115,16 @@ namespace mxvm {
         std::string mod_name = token->getTokenValue();
         next();
         require("{");
-        while (!match("}")) {
-            if (match(types::TokenType::TT_ID) && token->getTokenValue() == "extern") {
+        while (next()) {
+            if (match("}"))
+                return true;
+            if (match(types::TokenType::TT_ID) && match("extern")) {
                 next();
                 require(types::TokenType::TT_ID);
-                std::string func_name = token->getTokenValue();
-                functions.push_back({func_name, mod_name});
-                next();
-                continue;
+                functions.push_back({token->getTokenValue(), mod_name});
             }
-            next();
         }
-        return true;
+        throw mx::Exception("Syntax Error: expected '}' at end of module " + mod_name);
     }
 
     scan::TToken ModuleParser::operator[](size_t pos) {
@@ -135,7 +136,6 @@ namespace mxvm {
             return scanner[pos];
 
         throw scan::ScanExcept("Out of bounds");
-        return scanner[0];
     }
 
     bool ModuleParser::generateProgramCode(const Mode &m, const std::string &mod_id, const std::string &mod_name1, std::unique_ptr<Program> &program) {
@@ -153,26 +153,31 @@ namespace mxvm {
             index++;
         }
         if (index < scanner.size()) {
-            token = &scanner[index++];
+            token = scanner[index++];
             return true;
         }
+        token.reset();
         return false;
     }
 
     bool ModuleParser::match(const std::string &s) {
-        return (token->getTokenValue() == s);
+        return token && token->getTokenValue() == s;
     }
 
     bool ModuleParser::match(const types::TokenType &t) {
-        return (token->getTokenType() == t);
+        return token && token->getTokenType() == t;
     }
 
     void ModuleParser::require(const std::string &s) {
+        if (!token)
+            throw mx::Exception("Syntax Error: expected '" + s + "' at end of module " + mod_name);
         if (!match(s)) {
             throw mx::Exception("Syntax Error: Looking for: " + s + " on line " + std::to_string(token->getLine()));
         }
     }
     void ModuleParser::require(const types::TokenType &t) {
+        if (!token)
+            throw mx::Exception("Syntax Error: unexpected end of module " + mod_name);
         if (!match(t)) {
             throw mx::Exception("Syntax Error: Looking for: " + std::to_string(static_cast<unsigned int>(t)) + " on line " + std::to_string(token->getLine()));
         }
@@ -1630,13 +1635,9 @@ namespace mxvm {
         std::ostringstream data;
         data << file.rdbuf();
         ModuleParser mod_parser(this->parser_mode, src, data.str());
-        if (mod_parser.scan() > 0) {
-            if (mod_parser.parse() && mod_parser.generateProgramCode(this->parser_mode, src, module_path_so, program)) {
-                return;
-            } else {
-                throw mx::Exception("Error parsing module file.\n");
-            }
-        }
+        mod_parser.scan();
+        if (!mod_parser.parse() || !mod_parser.generateProgramCode(this->parser_mode, src, module_path_so, program))
+            throw mx::Exception("Error parsing module file: " + module_src);
     }
 
     void Parser::processCodeSection(SectionNode *sectionNode, std::unique_ptr<Program> &program) {

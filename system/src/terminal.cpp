@@ -1462,13 +1462,14 @@ void Terminal::reflowPrimaryBufferToCols(int cols) {
 
   std::vector<LogicalLine> logical;
   logical.reserve(ansiLines.size());
+  const std::vector<CharStyle> noStyles;
 
   for (int i = 0; i < static_cast<int>(ansiLines.size()); ++i) {
     const std::string &line = ansiLines[i];
     const std::vector<CharStyle> &styles =
         (i < static_cast<int>(ansiLineColors.size()))
             ? ansiLineColors[i]
-            : std::vector<CharStyle>{};
+            : noStyles;
 
     bool isContinuation =
         (i > 0 && i < static_cast<int>(ansiLineSoftWrap.size()) &&

@@ -1288,11 +1288,15 @@ namespace pascal {
                     // Compare pointers at runtime because this function may also return
                     // a literal or a borrowed string on another path.
                     if (getVarType(fn->name) == VarType::STRING && !currentFunctionReturnSlot.empty()) {
-                        const auto keep = newLabel("KEEP_RETURNED_STRING");
+                        const auto release = newLabel("RELEASE_LOCAL_STRING");
                         emit2("cmp", owner, currentFunctionReturnSlot);
-                        emit1("je", keep);
+                        emit1("jne", release);
+                        // Publish the owner, not just the borrowed local alias.
+                        // Native backends transfer the ownership flag on MOV.
+                        emit2("mov", currentFunctionReturnSlot, owner);
+                        emit2("mov", owner, "0");
+                        emitLabel(release);
                         emit1("free", owner);
-                        emitLabel(keep);
                     } else {
                         emit1("free", owner);
                     }

@@ -277,19 +277,19 @@ namespace scan {
             using ch_type = Ch;           ///< character type alias
             using string_type = String;    ///< string type alias
             /** @brief Default constructor — creates a null token at line 1, col 1 */
-            Token() : line{1}, col{1} {}
+            Token() = default;
             /** @brief Construct a token with a given type */
             Token(const types::TokenType &t) : type{t}, line{1}, col{1} {}
             /** @brief Copy constructor */
-            Token(const Token<Ch, String> &t) : type{t.type}, value{t.value}, line{t.line}, col{t.col}, filename{t.filename} {}
+            Token(const Token &) = default;
             /** @brief Move constructor */
-            Token(Token<Ch, String> &&t) : type{t.type}, value{std::move(t.value)}, line{t.line}, col{t.col}, filename{t.filename} {}
+            Token(Token &&) = default;
             /** @brief Assign a new token type, keeping the current value */
             Token<Ch, String> &operator=(const types::TokenType &type);
             /** @brief Copy assignment */
-            Token<Ch, String> &operator=(const Token<Ch, String> &t);
+            Token &operator=(const Token &) = default;
             /** @brief Move assignment */
-            Token<Ch, String> &operator=(Token<Ch, String> &&t);
+            Token &operator=(Token &&) = default;
             /**
              * @brief Set the token's type and value
              * @param type New token type
@@ -316,7 +316,7 @@ namespace scan {
             uint64_t getCol() const { return col; }
 
           private:
-            types::TokenType type;
+            types::TokenType type = types::TokenType::TT_NULL;
             string_type value;
             uint64_t line = 1, col = 1;
             std::string filename;
@@ -331,17 +331,6 @@ namespace scan {
         template <typename Ch, typename String>
         Token<Ch, String> &Token<Ch, String>::operator=(const types::TokenType &type) {
             setToken(type, value);
-            return *this;
-        }
-        template <typename Ch, typename String>
-        Token<Ch, String> &Token<Ch, String>::operator=(const Token<Ch, String> &t) {
-            setToken(t.type, t.value);
-            filename = t.filename;
-            return *this;
-        }
-        template <typename Ch, typename String>
-        Token<Ch, String> &Token<Ch, String>::operator=(Token<Ch, String> &&t) {
-            setToken(t.type, t.value);
             return *this;
         }
 

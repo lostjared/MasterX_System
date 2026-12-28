@@ -71,7 +71,7 @@ template <StringType String> struct Argument {
 /** @brief Represents the argument data component. */
 template <StringType String> struct ArgumentData {
   std::vector<String> args;
-  int argc;
+  int argc = 0;
   /** @brief Constructs the parsed argument collection. */
   ArgumentData() = default;
   /** @brief Constructs the parsed argument collection. */

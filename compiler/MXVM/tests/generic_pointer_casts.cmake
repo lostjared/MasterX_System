@@ -11,7 +11,8 @@ function(run)
 endfunction()
 
 run("${MXX}" -c MutatrisAssets.pas mutatris.pas)
-run("${MXVMC}" -a translate -t generic Mutatris.mxvm)
+# Translation needs the module declarations even in builds without the MXVK runtime.
+run("${MXVMC}" -a translate -t generic --include "${CMAKE_CURRENT_LIST_DIR}/../modules" Mutatris.mxvm)
 set(warnings -Werror=int-conversion -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast)
 if(CC_ID STREQUAL "GNU")
     list(APPEND warnings -Werror=stringop-truncation)
