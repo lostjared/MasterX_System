@@ -372,6 +372,10 @@ if(WITH_MXVK)
         DESTINATION examples/mxvk/data)
 endif()
 
+if(WIN32)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/scripts/init-mx.ps1
+        DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
     include(InstallRequiredSystemLibraries)

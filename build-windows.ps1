@@ -141,6 +141,11 @@ Invoke-Checked cmake -S $MxvmSource -B $MxvmBuild -G Ninja `
 Invoke-Checked cmake --build $MxvmBuild --parallel $Jobs
 Invoke-Checked cmake --install $MxvmBuild --prefix $InstallPrefix
 
+$InitMx = Join-Path $InstallDir "bin/init-mx.ps1"
+if (-not (Test-Path -LiteralPath $InitMx -PathType Leaf)) {
+    throw "Installed PowerShell helper is missing: $InitMx"
+}
+
 $StringModuleDir = Join-Path $InstallDir "lib/modules/string"
 $StringManifest = Join-Path $StringModuleDir "string.mxvm"
 $StringIncludeManifest = Join-Path $InstallDir "include/mxvm/modules/string/string.mxvm"
@@ -178,3 +183,4 @@ Invoke-Checked cmake --build $DesktopBuild --parallel $Jobs
 Invoke-Checked cmake --install $DesktopBuild --prefix $InstallPrefix
 
 Write-Host "Installed MasterX, MXCMD, MXLex, MXParser, MXVM, Asteroids, and Mutatris to $InstallDir"
+Write-Host "For an MSYS2 UCRT64 session, run & '$InitMx' in PowerShell."

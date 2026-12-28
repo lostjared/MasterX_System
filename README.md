@@ -229,6 +229,20 @@ The MXVM Windows install also includes `setup-msvc-x64.bat` and
 `. "$installRoot\bin\setup-msvc-x64.ps1"` so `cl.exe` is available in the
 current session. The batch file cannot modify its parent PowerShell process.
 
+For MSYS2 UCRT64, the Windows build and release ZIP install
+`init-mx.ps1` beside `mxvmc.exe`. Run it directly in PowerShell:
+
+```powershell
+& "$installRoot\bin\init-mx.ps1"
+```
+
+This puts the installed tools and `C:\msys64\ucrt64\bin` (on the system drive)
+first on the current session's `PATH`. Use `-UcrtBin 'D:\msys64\ucrt64\bin'`
+for another MSYS2 installation. Once the install's `bin` is on `PATH`, you can
+call `init-mx.ps1` by name. MSYS2 is a separate installation. For native GNU
+builds using MXVM modules, install matching MinGW static archives under
+`$installRoot\lib\modules`. The MSVC release ZIP excludes these archives.
+
 MasterX adds its adjacent `bin` folder to its process `PATH` at startup.
 In mXTerm, run `sh where mxvmc` to check which executable it finds.
 

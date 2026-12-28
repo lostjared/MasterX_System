@@ -207,6 +207,11 @@ def zip_sources(archive, projects):
 
 
 def smoke_test(package, scratch, installed):
+    helper = Path("bin/init-mx.ps1")
+    source_helper = REPO / "compiler/MXVM/scripts/init-mx.ps1"
+    if helper not in installed or (package / helper).read_bytes() != source_helper.read_bytes():
+        raise ValueError(f"Missing or outdated PowerShell helper in the release ZIP: {helper}")
+
     for name in ("io", "sdl", "std", "string"):
         relative = Path(f"lib/modules/{name}/mxvm_{name}.dll")
         if relative not in installed:
@@ -426,6 +431,11 @@ Extract the entire MasterX folder and run MasterX.exe. The MXVM tools,
 MXCMD shell (mxcmd-cli.exe) and its SDL3 module are in bin.
 The scripts folder contains MXCMD examples, including SDL apps under scripts/sdl.
 The examples folder contains ls-C programs and their assets.
+
+For an optional MSYS2 UCRT64 session, run `./bin/init-mx.ps1` in PowerShell
+from the extracted MasterX folder. Use -UcrtBin to select another UCRT64 bin
+directory. Install MSYS2 separately. GNU native builds that use MXVM modules
+also need matching MinGW static archives, which this MSVC ZIP excludes.
 
 The licenses folder contains the third-party software and font notices.
 Portions of this software are copyright The FreeType Project
