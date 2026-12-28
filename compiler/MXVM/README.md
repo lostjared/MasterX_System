@@ -72,6 +72,15 @@ linking. Debug builds retain normal debug settings.
 MXParser SDK and emits textual MXVM IR. The generated program runs independently
 of MXParser. No ls-C interpreter or native module is loaded during conversion.
 
+The IR follows the `mxx` conventions for `call`, `FUNC_` and `PROC_` routines,
+loop labels and string constants. Initialized scalars with no address taken
+can use named MXVM variables. The frontend reuses scratch slots between
+statements and saves live routine storage for recursion. Simple literal
+prints and bounded integer loops can run entirely as MXVM instructions.
+Arrays, addressable objects, dynamic formats and potentially overflowing
+integer operations use checked helpers with a shared `LSC_CHECK` routine.
+Rebuild the `lsc` runtime with the frontend for the bulk literal helpers.
+
 Native MXVM builds accept three values for `WITH_LSC`.
 
 - `AUTO` (default) builds `lsc2mxvm` when CMake finds MXParser and MXLex and

@@ -29,6 +29,80 @@ function(check_program name expected)
     endforeach()
 endfunction()
 
+file(WRITE "${WORK_DIR}/compact.c" [=[
+using cstd;
+int main(void) {
+    cstd_printf("Hello, World\n");
+    for (int i = 0; i < 3; ++i)
+        cstd_printf("Hello: %d\n", i);
+    return 0;
+}
+]=])
+check_program(compact "Hello, World\nHello: 0\nHello: 1\nHello: 2")
+file(READ "${WORK_DIR}/compact.mxvm" compact)
+if(NOT compact MATCHES "call FUNC_main" OR NOT compact MATCHES "function FUNC_main:"
+   OR NOT compact MATCHES "cmp local_main_i, 3" OR NOT compact MATCHES "print str_"
+   OR compact MATCHES "invoke lsc_|int tmp_|int lit_")
+    message(FATAL_ERROR "Expected direct MXVM output for the counted loop\n${compact}")
+endif()
+
+file(WRITE "${WORK_DIR}/slots.c" [=[
+int global = 7;
+int change(void) { global = 9; return 1; }
+int plus(int a, int b) { return a + b; }
+void show(int n) { lsprintf("value=%d\n", n); }
+int main(void) {
+    int x = 3;
+    int *p = &x;
+    *p += 8;
+    { int x = 15; show(x); }
+    int n = 2;
+    int old = n++;
+    char bytes[4] = "a\0b";
+    const char *s = "A\0Z";
+    lsprintf("%d %d %d %d %d %d %d\n", n, old, x, plus(global, change()), global, bytes[2], s[2]);
+    return 0;
+}
+]=])
+check_program(slots "value=15\n3 2 11 8 9 98 90")
+file(READ "${WORK_DIR}/slots.mxvm" slots)
+string(REGEX MATCHALL "invoke lsc_ok" checks "${slots}")
+list(LENGTH checks check_count)
+if(NOT slots MATCHES "call PROC_show" OR NOT slots MATCHES "function PROC_show:"
+   OR NOT slots MATCHES "call LSC_CHECK" OR NOT check_count EQUAL 1)
+    message(FATAL_ERROR "Expected procedure calls and a shared runtime check")
+endif()
+
+file(WRITE "${WORK_DIR}/reuse.c" [=[
+int main(void) {
+    int n = 1;
+    n += 2;
+    n += 3;
+    n += 4;
+    lsprintf("%d\n", n);
+    return 0;
+}
+]=])
+check_program(reuse "10")
+file(READ "${WORK_DIR}/reuse.mxvm" reuse)
+string(REGEX MATCHALL "int tmp_main_[0-9]+" temps "${reuse}")
+list(LENGTH temps temp_count)
+if(temp_count GREATER 1)
+    message(FATAL_ERROR "Sequential expressions should reuse one integer scratch slot")
+endif()
+
+file(WRITE "${WORK_DIR}/formats.c" [=[
+int main(void) {
+    unsigned int u = 4294967295U;
+    long long z = -7;
+    int a = 123;
+    lsprintf("%u %lld %d %%\n", u, z, a);
+    lsprintf("%%\n");
+    return 0;
+}
+]=])
+check_program(formats "4294967295 -7 123 %\n%")
+
 configure_file("${EXAMPLE}" "${WORK_DIR}/example.c" COPYONLY)
 check_program(example "total=26, average=13.0")
 configure_file("${CMAKE_CURRENT_LIST_DIR}/../src/cfrontend/modules.c" "${WORK_DIR}/modules.c" COPYONLY)
@@ -286,3 +360,5 @@ runtime_error("char buf[4]; return cstd_sscanf(\"abc\", \"%[abc\", buf);" "unter
 runtime_error("char buf[2]; return cstd_sprintf(buf, \"abc\");" "bounds")
 runtime_error("char buf[2]; return cstd_fread(buf, 1048576, 2, stdin);" "transfer size")
 runtime_error("char buf[1]; return cstd_fgets(buf, 3, stdin) != 0;" "bounds")
+runtime_error("int n = n; return n;" "uninitialized")
+runtime_error("for (int i = 0; i < 2; ++i) i = 2147483647; return 0;" "overflow")

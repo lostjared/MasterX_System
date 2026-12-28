@@ -93,21 +93,141 @@ namespace {
         return result;
     }
 
+    // Decide storage by semantic identity, including uses after the declaration
+    // and in other functions. Shadowed declarations can have different storage.
+    struct Uses {
+        const SemanticAnalyzer &sem;
+        std::unordered_set<const SemanticSymbol *> referenced, addressed;
+        std::unordered_map<const SemanticSymbol *, size_t> writes;
+        const SemanticSymbol *initializing = nullptr;
+
+        explicit Uses(const SemanticAnalyzer &sem) : sem(sem) {}
+
+        const SemanticSymbol *variable(const ExprNode &e) const {
+            return dynamic_cast<const VariableNode *>(&e) ? sem.info(e).symbol.get() : nullptr;
+        }
+
+        void inspect(const ASTNode *node) {
+            if (!node)
+                return;
+            if (auto fn = dynamic_cast<const FunctionNode *>(node)) {
+                inspect(fn->body.get());
+            } else if (auto block = dynamic_cast<const BlockNode *>(node)) {
+                for (auto &s : block->statements)
+                    inspect(s.get());
+            } else if (auto group = dynamic_cast<const DeclarationNode *>(node)) {
+                for (auto &d : group->declarators) {
+                    if (!d.initializer)
+                        continue;
+                    initializing = &sem.symbol(d);
+                    inspect(d.initializer.get());
+                    initializing = nullptr;
+                }
+            } else if (auto list = dynamic_cast<const InitializerListNode *>(node)) {
+                for (auto &item : list->elements)
+                    inspect(item.get());
+            } else if (auto var = dynamic_cast<const VariableNode *>(node)) {
+                auto symbol = variable(*var);
+                referenced.insert(symbol);
+                if (symbol == initializing)
+                    addressed.insert(symbol); // Retain uninitialized-read checks.
+            } else if (auto op = dynamic_cast<const UnaryNode *>(node)) {
+                auto token = op->op.get_token();
+                if (token == "&")
+                    addressed.insert(variable(*op->value));
+                if (token == "++" || token == "--")
+                    ++writes[variable(*op->value)];
+                inspect(op->value.get());
+            } else if (auto op = dynamic_cast<const BinaryNode *>(node)) {
+                const auto &token = op->op.get_token();
+                if (assignment(token))
+                    ++writes[variable(*op->left)];
+                inspect(op->left.get());
+                inspect(op->right.get());
+            } else if (auto call = dynamic_cast<const CallNode *>(node)) {
+                for (auto &arg : call->arguments)
+                    inspect(arg.get());
+            } else if (auto sub = dynamic_cast<const SubscriptNode *>(node)) {
+                inspect(sub->base.get());
+                inspect(sub->subscript.get());
+            } else if (auto member = dynamic_cast<const MemberNode *>(node)) {
+                inspect(member->base.get());
+            } else if (auto cast = dynamic_cast<const CastNode *>(node)) {
+                inspect(cast->value.get());
+            } else if (auto cond = dynamic_cast<const ConditionalNode *>(node)) {
+                inspect(cond->condition.get());
+                inspect(cond->then_expr.get());
+                inspect(cond->else_expr.get());
+            } else if (auto ret = dynamic_cast<const ReturnNode *>(node)) {
+                inspect(ret->expression.get());
+            } else if (auto cond = dynamic_cast<const IfNode *>(node)) {
+                inspect(cond->condition.get());
+                inspect(cond->then_statement.get());
+                inspect(cond->else_statement.get());
+            } else if (auto loop = dynamic_cast<const ForNode *>(node)) {
+                inspect(loop->initializer.get());
+                inspect(loop->condition.get());
+                inspect(loop->update.get());
+                inspect(loop->body.get());
+            } else if (auto loop = dynamic_cast<const WhileNode *>(node)) {
+                inspect(loop->condition.get());
+                inspect(loop->body.get());
+            } else if (auto loop = dynamic_cast<const DoWhileNode *>(node)) {
+                inspect(loop->condition.get());
+                inspect(loop->body.get());
+            } else if (auto sw = dynamic_cast<const SwitchNode *>(node)) {
+                inspect(sw->condition.get());
+                inspect(sw->body.get());
+            } else if (auto item = dynamic_cast<const CaseNode *>(node)) {
+                inspect(item->statement.get());
+            } else if (auto item = dynamic_cast<const DefaultNode *>(node)) {
+                inspect(item->statement.get());
+            }
+        }
+
+        static bool assignment(const string &token) {
+            return token.ends_with('=') && token != "==" && token != "!=" && token != "<=" && token != ">=";
+        }
+    };
+
+    // Only quote bytes which survive both the MXVM scanner and native backends.
+    // Embedded zeroes and unusual escapes retain byte-exact initialization.
+    string quotedText(const string &bytes) {
+        string result = "\"";
+        for (unsigned char c : bytes) {
+            if (c == '\n') result += "\\n";
+            else if (c == '\t') result += "\\t";
+            else if (c == '\r') result += "\\r";
+            else if (c < 32 || c >= 127 || c == '"' || c == '\\') return {};
+            else result += char(c);
+        }
+        return result + '"';
+    }
+
     class Generator {
       public:
-        Generator(const SemanticAnalyzer &semantics, const FormatCalls &formats) : sem(semantics), formats(formats) {}
+        Generator(const SemanticAnalyzer &semantics, const FormatCalls &formats) : sem(semantics), formats(formats), uses(semantics) {}
         string run(const ProgramNode &program, const string &name);
 
       private:
         const SemanticAnalyzer &sem;
         const FormatCalls &formats;
+        Uses uses;
         string data, code, literals;
+        std::unordered_set<string> direct, names;
+        size_t allocations = 0, nextLabel = 0;
+        bool checked = false, bounds = false, saved = false;
+        struct Scratch {
+            std::vector<string> integers, reals, pointers;
+            struct Cursor { size_t i = 0, f = 0, p = 0; } used;
+        } scratch;
+        const ExprNode *ignored = nullptr;
         size_t next = 0;
         std::unordered_map<string, string> constants;
         std::unordered_map<string, const FunctionNode *> functions;
         std::vector<string> temporaries;
         TypePtr resultType;
-        string returnLabel, frame, resultAddress;
+        string returnLabel, resultAddress;
         struct Routine {
             string name, body;
             std::vector<string> slots;
@@ -118,7 +238,7 @@ namespace {
         bool recursive(const string &name) const;
 
         std::unordered_map<const SemanticSymbol *, string> objects;
-        std::set<string> modules{"lsc"};
+        std::set<string> modules;
         std::vector<string> breaks, continues;
         struct Switch {
             string value, dispatch, fallback;
@@ -127,7 +247,7 @@ namespace {
         };
         std::vector<Switch> switches;
 
-        string unique(const string &prefix) { return prefix + to_string(next++); }
+        string unique(const string &prefix) { return prefix + "_" + to_string(nextLabel++); }
         void emit(const string &line) { code += "        " + line + "\n"; }
         void label(const string &name) { code += "    " + name + ":\n"; }
         TypePtr type(const ExprNode &e) const { return sem.info(e).type; }
@@ -135,18 +255,66 @@ namespace {
         string constant(const string &kind, const string &value) {
             auto &id = constants[kind + value];
             if (id.empty()) {
-                id = unique("lit");
+                id = (kind == "string" ? "str_" : "lit_") + to_string(constants.size() - 1);
                 data += "        " + kind + " " + id + " = " + value + "\n";
             }
             return id;
         }
 
-        string number(int64_t n) { return constant("int", to_string(n)); }
-        string temp(bool real = false) {
-            auto id = unique("v");
-            data += (real ? "        float " : "        int ") + id + (real ? " = 0.0\n" : " = 0\n");
-            temporaries.push_back(id);
-            return id;
+        // The MXVM scanner cannot represent every ls-C byte escape.
+        // Use one hex string for binary data, including embedded NULs.
+        std::pair<string, string> characterData(const string &bytes) {
+            auto text = quotedText(bytes);
+            bool encoded = text.empty();
+            if (encoded) {
+                constexpr char hex[] = "0123456789abcdef";
+                text += '"';
+                for (unsigned char byte : bytes) {
+                    text += hex[byte >> 4];
+                    text += hex[byte & 15];
+                }
+                text += '"';
+            }
+            return {constant("string", text), number(encoded)};
+        }
+
+        string number(int64_t n) {
+            return n >= INT32_MIN && n <= INT32_MAX ? to_string(n) : constant("int", to_string(n));
+        }
+
+        string slot(string name, const string &kind = "int") {
+            while (!names.insert(name).second)
+                name += "_" + to_string(next++);
+            data += "        " + kind + " " + name + (kind == "float" ? " = 0.0\n" : kind == "ptr" ? " = null\n" : " = 0\n");
+            if (!current.empty() && kind != "ptr")
+                temporaries.push_back(name);
+            return name;
+        }
+
+        // Scratch slots belong to the current routine. Only values that can
+        // outlive a statement (locals, addresses and scope marks) get a fixed slot.
+        string temp(bool real = false, bool ptr = false) {
+            auto &pool = ptr ? scratch.pointers : real ? scratch.reals : scratch.integers;
+            auto &index = ptr ? scratch.used.p : real ? scratch.used.f : scratch.used.i;
+            if (index == pool.size()) {
+                auto prefix = ptr ? "ptr_" : real ? "real_" : "tmp_";
+                pool.push_back(slot(prefix + current + "_" + to_string(index), ptr ? "ptr" : real ? "float" : "int"));
+            }
+            return pool[index++];
+        }
+
+        string capture(string value, const TypePtr &t) {
+            if (!direct.contains(value))
+                return value;
+            auto copy = temp(floating(t));
+            emit("mov " + copy + ", " + value);
+            return copy;
+        }
+
+        void discard(const ExprNode &expr) {
+            auto previous = std::exchange(ignored, &expr);
+            expression(expr);
+            ignored = previous;
         }
 
         string op(const string &name, const string &a, const string &b, bool real = false) {
@@ -168,25 +336,23 @@ namespace {
         }
 
         void checkRuntime() {
-            emit("invoke lsc_ok");
-            emit("return lscStatus");
-            emit("cmp lscStatus, 0");
-            emit("je lscFault");
+            checked = true;
+            emit("call LSC_CHECK");
         }
 
-        string invoke(const string &name, const std::vector<string> &args, const string &kind = "int") {
+        string invoke(const string &name, const std::vector<string> &args, const string &kind = "int", string result = {}) {
+            if (name.starts_with("lsc_"))
+                modules.insert("lsc");
             string line = "invoke " + name;
-            for (const auto &arg : args)
-                line += ", " + arg;
+            for (const auto &arg : args) {
+                // Some legacy module adapters look up every argument by name.
+                bool immediate = !arg.empty() && (arg.front() == '-' || (arg.front() >= '0' && arg.front() <= '9'));
+                line += ", " + (immediate && !name.starts_with("lsc_") ? constant("int", arg) : arg);
+            }
             emit(line);
-            string result;
             if (kind != "void") {
-                if (kind == "ptr") {
-                    result = unique("ptrValue");
-                    data += "        ptr " + result + " = null\n";
-                } else {
-                    result = temp(kind == "float");
-                }
+                if (result.empty())
+                    result = temp(kind == "float", kind == "ptr");
                 emit("return " + result);
             }
             if (name.starts_with("lsc_") && name != "lsc_mark")
@@ -194,20 +360,26 @@ namespace {
             return result;
         }
 
-        string allocate(size_t size, bool zero, const ASTNode &node) {
+        string allocate(size_t size, bool zero, const ASTNode &node, string dest = {}) {
             if (!size || size > 1024 * 1024)
                 fail(node, "Object exceeds the ls-C storage limit");
-            return invoke("lsc_alloc", {number(size), number(zero)});
+            ++allocations;
+            return invoke("lsc_alloc", {number(size), number(zero)}, "int", dest);
         }
 
         string read(const string &index, const TypePtr &t) {
-            if (structure(t) || t->unqualified().kind == K::Array)
+            if (direct.contains(index) || structure(t) || t->unqualified().kind == K::Array)
                 return index;
             bool real = floating(t);
             return invoke(real ? "lsc_read_real" : "lsc_read", {index, number(storage(t))}, real ? "float" : "int");
         }
 
         void store(const string &index, const string &value, const TypePtr &t) {
+            if (direct.contains(index)) {
+                if (index != value)
+                    emit("mov " + index + ", " + value);
+                return;
+            }
             invoke(floating(t) ? "lsc_write_real" : "lsc_write", {index, number(storage(t)), value}, "void");
         }
 
@@ -219,6 +391,9 @@ namespace {
         void declaration(const DeclarationNode &node, bool global);
         string lvalue(const ExprNode &e, bool access = true);
         string compare(const string &jump, const string &a, const string &b, bool real);
+        string operand(const ExprNode &left, const ExprNode &right);
+        bool countedStep(const ForNode &loop);
+        bool simplePrint(const CallNode &node, size_t skip);
         string narrow(string value, const TypePtr &t);
         string convert(string value, const TypePtr &from, const TypePtr &to);
         string arithmetic(const BinaryNode &node, string token, string a, string b);
@@ -241,22 +416,24 @@ namespace {
                 ? list->elements.front().get() : &e);
             if (literal && literal->value.get_type() == TOKEN_TYPE::STRING_VALUE &&
                 base.element->unqualified().kind == K::Scalar) {
-                auto bytes = decode(*literal);
-                for (size_t i = 0; i < bytes.size(); ++i) {
-                    auto byte = static_cast<unsigned char>(bytes[i]);
-                    store(offset(dest, i), number(unsignedType(base.element) ? byte : std::bit_cast<int8_t>(byte)), base.element);
-                }
+                auto [data, encoded] = characterData(decode(*literal));
+                invoke("lsc_init_chars", {dest, data, encoded}, "void");
             } else if (list) {
-                for (size_t i = 0; i < list->elements.size(); ++i)
+                auto cursor = scratch.used;
+                for (size_t i = 0; i < list->elements.size(); ++i) {
                     initialize(offset(dest, i * Model::size_of(base.element)), base.element, *list->elements[i]);
+                    scratch.used = cursor;
+                }
             } else {
                 fail(e, "Expected array initializer");
             }
         } else if (structure(t) && list) {
+            auto cursor = scratch.used;
             const auto &members = sem.members(t);
             for (size_t i = 0; i < list->elements.size(); ++i) {
                 const auto &member = members.at(i);
                 initialize(offset(dest, member.offset), member.type, *list->elements[i]);
+                scratch.used = cursor;
             }
         } else {
             const auto &value = list ? *list->elements.at(0) : e;
@@ -274,12 +451,27 @@ namespace {
             if (!decl.initializer && !node.storage.empty() && node.storage.front() == "extern")
                 continue;
             const bool aggregate = structure(symbol.type) || symbol.type->unqualified().kind == K::Array;
-            if (!objects.contains(&symbol))
-                objects[&symbol] = allocate(Model::size_of(symbol.type), global || (aggregate && decl.initializer), node);
+            const bool observable = symbol.type->top_qualifiers().is_volatile;
+            if (global && !observable && !aggregate && !uses.referenced.contains(&symbol))
+                continue;
+            if (!objects.contains(&symbol)) {
+                const auto &name = decl.name.get_token();
+                // A case can jump past a local's initializer. Such locals, as
+                // well as addressable and uninitialized objects, stay checked.
+                bool plain = !aggregate && !observable && (global || decl.initializer) &&
+                             switches.empty() && !uses.addressed.contains(&symbol);
+                auto dest = slot((global ? "global_" : "local_" + current + "_") + name,
+                                 plain && floating(symbol.type) ? "float" : "int");
+                objects[&symbol] = dest;
+                if (plain)
+                    direct.insert(dest);
+                else
+                    allocate(Model::size_of(symbol.type), global || (aggregate && decl.initializer), node, dest);
+            }
             const auto dest = objects.at(&symbol);
             if (decl.initializer)
                 initialize(dest, symbol.type, *decl.initializer);
-            if (symbol.type->top_qualifiers().is_const)
+            if (!direct.contains(dest) && symbol.type->top_qualifiers().is_const)
                 invoke("lsc_freeze", {dest}, "void");
         }
     }
@@ -293,7 +485,7 @@ namespace {
         }
         string index;
         if (auto sub = dynamic_cast<const SubscriptNode *>(&e)) {
-            auto a = expression(*sub->base);
+            auto a = operand(*sub->base, *sub->subscript);
             auto b = expression(*sub->subscript);
             auto baseType = type(*sub->base);
             if (!pointer(baseType)) {
@@ -302,6 +494,7 @@ namespace {
             }
             const auto &base = baseType->unqualified();
             if (base.kind == K::Array && base.bound) {
+                bounds = true;
                 emit("cmp " + b + ", 0");
                 emit("jl lscBounds");
                 emit("cmp " + b + ", " + to_string(*base.bound));
@@ -316,7 +509,7 @@ namespace {
             index = invoke("lsc_offset", {base, number(sem.info(e).member_offset.value()), number(1)});
             index = invoke("lsc_view", {index, number(Model::size_of(type(e)))});
         } else if (auto deref = dynamic_cast<const UnaryNode *>(&e); deref && deref->op.get_token() == "*") {
-            index = expression(*deref->value);
+            index = capture(expression(*deref->value), type(*deref->value));
         } else {
             fail(e, "Unsupported lvalue");
         }
@@ -367,7 +560,31 @@ namespace {
         return narrow(value, to);
     }
 
+    // A later operand may change the first operand (including via a call).
+    // Snapshot direct slots only when evaluating a nontrivial right side.
+    string Generator::operand(const ExprNode &left, const ExprNode &right) {
+        auto value = expression(left);
+        if (dynamic_cast<const VariableNode *>(&right) || sem.info(right).constant_expression)
+            return value;
+        return capture(value, type(left));
+    }
+
     void Generator::branch(const ExprNode &condition, const string &target, bool whenTrue) {
+        if (auto test = dynamic_cast<const BinaryNode *>(&condition)) {
+            static const std::unordered_map<string, std::pair<string, string>> jumps{
+                {"==", {"je", "jne"}}, {"!=", {"jne", "je"}}, {"<", {"jl", "jge"}},
+                {"<=", {"jle", "jg"}}, {">", {"jg", "jle"}}, {">=", {"jge", "jl"}}};
+            auto jump = jumps.find(test->op.get_token());
+            auto left = type(*test->left), right = type(*test->right);
+            if (jump != jumps.end() && !floating(left) && !floating(right) && !pointer(left) && !pointer(right) &&
+                left->unqualified().equals(right->unqualified()) && !(unsignedType(left) && Model::size_of(left) == 8)) {
+                auto a = operand(*test->left, *test->right);
+                auto b = expression(*test->right);
+                emit("cmp " + a + ", " + b);
+                emit((whenTrue ? jump->second.first : jump->second.second) + " " + target);
+                return;
+            }
+        }
         auto value = expression(condition);
         if (floating(type(condition)))
             emit("fcmp " + value + ", " + constant("float", "0.0"));
@@ -444,7 +661,7 @@ namespace {
             label(end);
             return result;
         }
-        if (token.ends_with('=') && token != "==" && token != "!=" && token != "<=" && token != ">=") {
+        if (Uses::assignment(token)) {
             auto dest = lvalue(*node.left);
             auto rhs = expression(*node.right);
             if (structure(type(node))) {
@@ -456,7 +673,7 @@ namespace {
             store(dest, value, type(node));
             return value;
         }
-        auto left = expression(*node.left);
+        auto left = operand(*node.left, *node.right);
         auto right = expression(*node.right);
         return arithmetic(node, token, left, right);
     }
@@ -471,6 +688,8 @@ namespace {
         if (token == "++" || token == "--") {
             auto dest = lvalue(*node.value);
             auto old = read(dest, t);
+            if (node.postfix && ignored != &node)
+                old = capture(old, t);
             bool inc = token == "++";
             string value;
             if (pointer(t)) {
@@ -479,7 +698,9 @@ namespace {
                 value = convert(op(inc ? "add" : "sub", old, constant("float", "1.0"), true), t, t);
             } else {
                 auto promoted = Model::integer_promotion(t);
-                value = narrow(invoke("lsc_integer", {old, number(1), number(storage(promoted)), number(inc ? '+' : '-')}), t);
+                value = invoke("lsc_integer", {old, number(1), number(storage(promoted)), number(inc ? '+' : '-')});
+                if (storage(promoted) != storage(t))
+                    value = narrow(value, t);
             }
             store(dest, value, t);
             return node.postfix ? old : value;
@@ -516,16 +737,14 @@ namespace {
             }
             if (literal->value.get_type() != TOKEN_TYPE::STRING_VALUE)
                 fail(e, "Unsupported character literal");
-            auto text = decode(*literal);
-            // Literal pointers live for the whole program, even inside recursion.
+            auto [data, encoded] = characterData(decode(*literal));
+            // A distinct address per source literal survives all call frames.
             auto body = std::exchange(code, {});
-            auto saved = std::exchange(temporaries, {});
-            auto start = allocate(text.size() + 1, true, e);
-            for (size_t i = 0; i < text.size(); ++i)
-                store(offset(start, i), number(std::bit_cast<int8_t>(text[i])), Type::scalar_type(S::Char));
-            invoke("lsc_freeze", {start}, "void");
+            auto owner = std::exchange(current, {});
+            auto start = slot("literal_" + to_string(next++));
+            invoke("lsc_literal", {data, encoded}, "int", start);
             literals += std::exchange(code, std::move(body));
-            temporaries = std::move(saved);
+            current = std::move(owner);
             return start;
         }
         if (info.lvalue || dynamic_cast<const MemberNode *>(&e))
@@ -589,6 +808,53 @@ namespace {
                (Model::size_of(t) > 4 ? 8 : 4);
     }
 
+    // MXVM print uses 64-bit integer arguments. Restrict this path to
+    // checked literal formats with no return value, width or pointer semantics.
+    bool Generator::simplePrint(const CallNode &node, size_t skip) {
+        auto literal = dynamic_cast<const LiteralNode *>(node.arguments[skip].get());
+        if (!literal || literal->value.get_type() != TOKEN_TYPE::STRING_VALUE)
+            return false;
+        string format = decode(*literal);
+        const auto count = node.arguments.size() - skip - 1;
+        // Native backends print an argument-free string verbatim, so let
+        // the checked formatter expand literal percent signs in this case.
+        if (!count && format.find('%') != string::npos)
+            return false;
+        if (format.size() + count * 24 > 1024 * 1024)
+            return false;
+        size_t arg = skip + 1;
+        for (size_t at = 0; (at = format.find('%', at)) != string::npos;) {
+            if (format.compare(at, 2, "%%") == 0) {
+                at += 2;
+                continue;
+            }
+            if (arg == node.arguments.size())
+                return false;
+            auto &value = *node.arguments[arg++];
+            if (!dynamic_cast<const VariableNode *>(&value) || sem.info(value).integer_constant)
+                return false;
+            size_t end = at + 1;
+            while (end < format.size() && format[end] == 'l' && end < at + 3)
+                ++end;
+            if (end == format.size() || (format[end] != 'd' && format[end] != 'i' && format[end] != 'u'))
+                return false;
+            bool sign = format[end] != 'u';
+            int bytes = end == at + 1 ? 4 : 8;
+            if (formatType(type(value)) != (sign ? bytes : -bytes))
+                return false;
+            format.replace(at, end - at + 1, sign ? "%lld" : "%llu");
+            at += 4;
+        }
+        auto text = quotedText(format);
+        if (text.empty() || arg != node.arguments.size())
+            return false;
+        string line = "print " + constant("string", text);
+        for (size_t i = skip + 1; i < arg; ++i)
+            line += ", " + expression(*node.arguments[i]);
+        emit(line);
+        return true;
+    }
+
     string Generator::print(const CallNode &node) {
         const auto found = formats.find({node.location.line, node.location.column});
         const size_t skip = found == formats.end() ? 0 : 1;
@@ -610,6 +876,9 @@ namespace {
              !(bounded && sem.info(*node.arguments[skip]).integer_constant == 0)))
             fail(node, "Invalid " + name + " arguments");
 
+        if (ignored == &node && !scan && !format && simplePrint(node, skip))
+            return {};
+
         // Finish nested calls before queuing this call's variadic arguments.
         std::vector<string> args;
         for (size_t i = skip; i < node.arguments.size(); ++i) {
@@ -618,24 +887,26 @@ namespace {
                 fail(arg, "Invalid format argument");
             if (scan && i > format + skip && (!pointer(type(arg)) || formatType(type(arg)) >= 120))
                 fail(arg, "Expected a writable scanf destination");
-            args.push_back(expression(arg));
+            auto value = expression(arg);
+            args.push_back(i + 1 < node.arguments.size() ? capture(value, type(arg)) : value);
         }
         for (size_t i = format + 1; i < args.size(); ++i) {
             const auto t = argType(i);
             invoke(floating(t) ? "lsc_arg_real" : "lsc_arg", {number(formatType(t)), args[i]}, "void");
         }
+        const string result = ignored == &node ? "void" : "int";
         if (scan)
-            return invoke("lsc_scan", {format ? args[0] : number(-1), args[format], number(name == "cstd_sscanf")});
+            return invoke("lsc_scan", {format ? args[0] : number(-1), args[format], number(name == "cstd_sscanf")}, result);
         if (file)
-            return invoke("lsc_fprintf", {args[0], args[1]});
+            return invoke("lsc_fprintf", {args[0], args[1]}, result);
         if (bounded) {
             emit("cmp " + args[1] + ", 0");
             emit("jl lscFault");
-            return invoke("lsc_printf", {args[2], args[0], args[1]});
+            return invoke("lsc_printf", {args[2], args[0], args[1]}, result);
         }
         if (name == "cstd_sprintf")
-            return invoke("lsc_printf", {args[1], args[0], number(-2)});
-        return invoke("lsc_printf", {args[0], number(0), number(-1)});
+            return invoke("lsc_printf", {args[1], args[0], number(-2)}, result);
+        return invoke("lsc_printf", {args[0], number(0), number(-1)}, result);
     }
 
     string Generator::native(const CallNode &node, string name, std::vector<string> args) {
@@ -679,7 +950,7 @@ namespace {
             return invoke("lsc_fopen", args);
 
         if (entry.module == "lsc")
-            return invoke(symbol, args);
+            return invoke(symbol, args, ignored == &node ? "void" : "int");
         modules.insert(entry.module);
         if (name == "cstd_dir_path") {
             auto path = invoke("cstd_dir_path_text", {args[0], args[1]}, "ptr");
@@ -722,7 +993,7 @@ namespace {
         }
         const bool stringResult = entry.result == "char *";
         auto result = invoke(symbol, args, stringResult ? "ptr" :
-                             isVoid(type(node)) ? "void" : floating(type(node)) ? "float" : "int");
+                             ignored == &node || isVoid(type(node)) ? "void" : floating(type(node)) ? "float" : "int");
         if (stringResult) {
             // The string module transfers ownership. SDL, MXVK and argv
             // return borrowed text. Copy either form into the ls-C heap.
@@ -740,7 +1011,7 @@ namespace {
         }
         if (text)
             invoke("lsc_clear_text", {}, "void");
-        if (isVoid(type(node)))
+        if (ignored == &node || isVoid(type(node)))
             return {};
         if (name == "isalpha" || name == "isdigit" || name == "isspace" || name == "feof")
             return compare("jne", result, number(0), false);
@@ -756,7 +1027,9 @@ namespace {
         // Finish nested calls before touching the callee's incoming slots.
         for (size_t i = 0; i < node.arguments.size(); ++i) {
             auto &arg = *node.arguments[i];
-            args.push_back(convert(expression(arg), type(arg), signature->parameters.at(i)));
+            auto parameter = signature->parameters.at(i);
+            auto value = convert(expression(arg), type(arg), parameter);
+            args.push_back(i + 1 < node.arguments.size() ? capture(value, parameter) : value);
         }
         if (!functions.contains(name))
             return native(node, name, std::move(args));
@@ -768,27 +1041,60 @@ namespace {
         }
         for (size_t i = 0; i < args.size(); ++i)
             emit("mov arg" + to_string(i) + "_" + name + ", " + args[i]);
-        emit("call fn_" + name);
-        if (!isVoid(type(node)) && !structure(type(node))) {
+        emit(string(isVoid(type(node)) ? "call PROC_" : "call FUNC_") + name);
+        if (ignored != &node && !isVoid(type(node)) && !structure(type(node))) {
             result = temp(floating(type(node)));
             emit("mov " + result + ", out_" + name);
         }
         return result;
     }
 
+    // A strict bound in the counter's own signed type guarantees that
+    // this single increment/decrement cannot overflow. No other writes
+    // or aliases may change the counter between the test and the step.
+    bool Generator::countedStep(const ForNode &loop) {
+        auto init = dynamic_cast<const DeclarationNode *>(loop.initializer.get());
+        auto test = dynamic_cast<const BinaryNode *>(loop.condition.get());
+        auto step = dynamic_cast<const UnaryNode *>(loop.update.get());
+        if (!init || !test || !step || init->declarators.size() != 1 || !switches.empty())
+            return false;
+        auto symbol = &sem.symbol(init->declarators.front());
+        if (uses.variable(*test->left) != symbol || uses.variable(*step->value) != symbol ||
+            uses.writes[symbol] != 1 || !direct.contains(objects.at(symbol)) ||
+            symbol->type->unqualified().kind != K::Scalar || symbol->type->unqualified().scalar != S::Int ||
+            !symbol->type->unqualified().equals(type(*test->right)->unqualified()))
+            return false;
+        bool inc = step->op.get_token() == "++" && test->op.get_token() == "<";
+        bool dec = step->op.get_token() == "--" && test->op.get_token() == ">";
+        if (inc || dec)
+            emit(string(inc ? "add " : "sub ") + objects.at(symbol) + ", 1");
+        return inc || dec;
+    }
+
     void Generator::statement(const ASTNode &node) {
-        auto scope = [&]() {
-            auto mark = invoke("lsc_mark", {});
-            // Case dispatch can jump over a block's opening brace. Supply a
-            // fallback mark for this path before comparing any case labels.
-            if (!switches.empty()) {
-                auto &sw = switches.back();
-                sw.setup += "        mov " + mark + ", " + sw.mark + "\n";
+        auto cursor = scratch.used;
+        struct Scope {
+            size_t position, count;
+            string mark;
+        };
+        auto scope = [&]() { return Scope{code.size(), allocations, {}}; };
+        auto leave = [&](Scope &s) {
+            if (s.mark.empty()) {
+                if (s.count == allocations && switches.empty())
+                    return;
+                s.mark = slot("mark_" + to_string(next++));
+                code.insert(s.position, "        invoke lsc_mark\n        return " + s.mark + "\n");
+                // Case dispatch can jump over a block's opening brace.
+                if (!switches.empty()) {
+                    auto &sw = switches.back();
+                    sw.setup += "        mov " + s.mark + ", " + sw.mark + "\n";
+                }
             }
-            return mark;
+            invoke("lsc_leave", {s.mark}, "void");
         };
         auto loop = [&](const ASTNode &body, const ExprNode *test, const ExprNode *update, bool post) {
-            auto begin = unique("loop"), step = unique("step"), end = unique("loopEnd");
+            string prefix = dynamic_cast<const ForNode *>(&node) ? "FOR" : post ? "DO" : "WHILE";
+            auto begin = unique(prefix), step = unique(prefix + "_CONTINUE"), end = unique("END" + prefix);
             breaks.push_back(end);
             continues.push_back(step);
             auto mark = scope();
@@ -797,28 +1103,28 @@ namespace {
                 branch(*test, end);
             statement(body);
             label(step);
-            invoke("lsc_leave", {mark}, "void");
-            if (update)
-                expression(*update);
+            leave(mark);
+            if (update && !countedStep(static_cast<const ForNode &>(node)))
+                discard(*update);
             if (post)
                 branch(*test, begin, true);
             else
                 emit("jmp " + begin);
             label(end);
-            invoke("lsc_leave", {mark}, "void");
+            leave(mark);
             continues.pop_back();
             breaks.pop_back();
         };
 
         if (auto expr = dynamic_cast<const ExprNode *>(&node)) {
-            expression(*expr);
+            discard(*expr);
         } else if (auto decl = dynamic_cast<const DeclarationNode *>(&node)) {
             declaration(*decl, false);
         } else if (auto block = dynamic_cast<const BlockNode *>(&node)) {
             auto mark = scope();
             for (auto &stmt : block->statements)
                 statement(*stmt);
-            invoke("lsc_leave", {mark}, "void");
+            leave(mark);
         } else if (auto ret = dynamic_cast<const ReturnNode *>(&node)) {
             if (ret->expression) {
                 auto value = convert(expression(*ret->expression), type(*ret->expression), resultType);
@@ -848,7 +1154,7 @@ namespace {
             if (stmt->initializer)
                 statement(*stmt->initializer);
             loop(*stmt->body, stmt->condition.get(), stmt->update.get(), false);
-            invoke("lsc_leave", {mark}, "void");
+            leave(mark);
         } else if (auto jump = dynamic_cast<const JumpNode *>(&node)) {
             emit("jmp " + (jump->is_break ? breaks.back() : continues.back()));
         } else if (auto sw = dynamic_cast<const SwitchNode *>(&node)) {
@@ -882,6 +1188,7 @@ namespace {
         } else {
             fail(node, "Unsupported statement");
         }
+        scratch.used = cursor;
     }
 
     bool Generator::recursive(const string &name) const {
@@ -906,8 +1213,9 @@ namespace {
         resultType = sem.symbols().lookup(name)->type->element;
         current = name;
         temporaries.clear();
-        frame = invoke("lsc_mark", {});
-        returnLabel = unique("epilogue");
+        scratch = {};
+        auto count = allocations;
+        returnLabel = string(isVoid(resultType) ? "PROC_END_" : "FUNC_END_") + name;
         resultAddress = "out_" + name;
         if (!isVoid(resultType)) {
             data += (floating(resultType) ? "        float " : "        int ") + resultAddress +
@@ -920,7 +1228,14 @@ namespace {
         for (size_t i = 0; i < node.parameters.size(); ++i) {
             const auto &symbol = sem.symbol(node.parameters[i]);
             auto size = Model::size_of(symbol.type);
-            auto dest = allocate(size, false, node);
+            bool plain = !structure(symbol.type) && !symbol.type->top_qualifiers().is_volatile &&
+                         !uses.addressed.contains(&symbol);
+            auto dest = slot("local_" + name + "_" + node.parameters[i].name.get_token(),
+                             plain && floating(symbol.type) ? "float" : "int");
+            if (plain)
+                direct.insert(dest);
+            else
+                allocate(size, false, node, dest);
             objects[&symbol] = dest;
             auto arg = "arg" + to_string(i) + "_" + name;
             data += (floating(symbol.type) ? "        float " : "        int ") + arg +
@@ -930,16 +1245,25 @@ namespace {
             else
                 store(dest, arg, symbol.type);
         }
-        statement(*node.body);
-        if (!isVoid(resultType))
+        for (auto &stmt : node.body->statements)
+            statement(*stmt);
+        const string lastJump = "        jmp " + returnLabel + "\n";
+        if (code.ends_with(lastJump))
+            code.resize(code.size() - lastJump.size());
+        else if (!isVoid(resultType))
             emit(name == "main" ? "mov out_main, 0" : "jmp lscFault");
         label(returnLabel);
-        invoke("lsc_leave", {frame}, "void");
-
+        if (allocations != count) {
+            auto frame = slot("frame_" + name);
+            code.insert(0, "        invoke lsc_mark\n        return " + frame + "\n");
+            invoke("lsc_leave", {frame}, "void");
+        }
         routines.push_back({name, std::exchange(code, {}), std::move(temporaries)});
     }
 
     string Generator::run(const ProgramNode &program, const string &name) {
+        for (const auto &decl : program.declarations)
+            uses.inspect(decl.get());
         for (const auto &decl : program.declarations) {
             if (auto fn = dynamic_cast<const FunctionNode *>(decl.get()); fn && fn->body)
                 functions.emplace(fn->name.get_token(), fn);
@@ -960,16 +1284,23 @@ namespace {
                 fail(main, "Expected main(void) or main(int argc, char **argv)");
         }
         auto init = std::exchange(code, {});
+        auto startup = std::exchange(scratch, {});
         for (const auto &decl : program.declarations)
             if (auto fn = dynamic_cast<const FunctionNode *>(decl.get()); fn && fn->body)
                 function(*fn);
 
+        current.clear();
+        scratch = std::move(startup);
         for (const auto &fn : routines) {
             const bool save = recursive(fn.name);
-            label("function fn_" + fn.name);
+            const auto cost = std::max<size_t>(1, fn.slots.size());
+            auto type = sem.symbols().lookup(fn.name)->type->element;
+            label(string(isVoid(type) ? "function PROC_" : "function FUNC_") + fn.name);
             if (save) {
+                saved = true;
                 // The generic C backend has a 4096-word operand stack.
-                emit("add lscSaved, " + to_string(fn.slots.size()));
+                // Bound recursive calls even if no locals need saving.
+                emit("add lscSaved, " + to_string(cost));
                 emit("cmp lscSaved, 4096");
                 emit("jg lscFault");
                 for (auto &slot : fn.slots)
@@ -979,13 +1310,17 @@ namespace {
             if (save) {
                 for (auto it = fn.slots.rbegin(); it != fn.slots.rend(); ++it)
                     emit("pop " + *it);
-                emit("sub lscSaved, " + to_string(fn.slots.size()));
+                emit("sub lscSaved, " + to_string(cost));
             }
             emit("ret");
         }
         auto bodies = std::exchange(code, {});
         label("start");
-        emit("invoke lsc_begin");
+        if (!main.parameters.empty() || checked)
+            modules.insert("lsc");
+        bool runtime = modules.contains("lsc");
+        if (runtime)
+            emit("invoke lsc_begin");
         if (modules.contains("cstd")) {
             emit("invoke cstd_ready");
             emit("return lscStatus");
@@ -1016,25 +1351,44 @@ namespace {
             emit("mov arg0_main, " + count);
             emit("mov arg1_main, " + args);
         }
-        emit("call fn_main");
-        emit("invoke lsc_end");
+        emit(isVoid(result) ? "call PROC_main" : "call FUNC_main");
+        if (runtime)
+            emit("invoke lsc_end");
+        bool fault = checked || bounds || code.find("lscFault") != string::npos || bodies.find("lscFault") != string::npos;
         if (!isVoid(result))
             emit("exit out_main");
-        else
+        else if (fault)
             emit("jmp lscEnd");
-        label("lscBounds");
-        emit("print " + constant("string", "\"ls-C: array index out of bounds\\n\""));
-        label("lscFault");
-        emit("invoke lsc_end");
-        emit("exit 1");
-        label("lscEnd");
+        if (bounds) {
+            label("lscBounds");
+            emit("print " + constant("string", "\"ls-C: array index out of bounds\\n\""));
+        }
+        if (fault) {
+            label("lscFault");
+            if (runtime)
+                emit("invoke lsc_end");
+            emit("exit 1");
+            label("lscEnd");
+        }
         emit("done");
+        if (checked) {
+            label("function LSC_CHECK");
+            emit("invoke lsc_ok");
+            emit("return lscStatus");
+            emit("cmp lscStatus, 0");
+            emit("je lscFault");
+            emit("ret");
+        }
         string imports;
         for (const auto &module : modules)
             imports += (imports.empty() ? "" : ", ") + module;
-        return "program " + name + " {\n    section module { " + imports + " }\n    section data {\n"
-               "        int rax = 0\n        int lscStatus = 0\n        int lscSaved = 0\n" +
-               data + "    }\n    section code {\n" + code + bodies + "    }\n}\n";
+        string registers = "        int rax = 0\n";
+        if (checked || modules.contains("cstd"))
+            registers += "        int lscStatus = 0\n";
+        if (saved)
+            registers += "        int lscSaved = 0\n";
+        return "program " + name + " {\n    section module { " + imports + " }\n    section data {\n" +
+               registers + data + "    }\n    section code {\n" + code + bodies + "    }\n}\n";
     }
 } // namespace
 

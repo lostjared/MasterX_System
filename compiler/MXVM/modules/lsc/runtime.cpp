@@ -1,6 +1,7 @@
 #include "runtime.hpp"
 #include "scan.hpp"
 #include <cerrno>
+#include <charconv>
 #include <cstdlib>
 #include <limits>
 #include <algorithm>
@@ -385,6 +386,47 @@ namespace {
         if (terminate)
             cell(dest, 1, true).bits = 0;
     }
+}
+
+namespace {
+    std::string_view literalBytes(const char *value, I encoded, string &decoded) {
+        require(value != nullptr, "invalid string literal");
+        std::string_view bytes(value);
+        if (!encoded)
+            return bytes;
+        require(bytes.size() % 2 == 0 && bytes.size() / 2 <= limit, "invalid encoded literal size");
+        decoded.reserve(bytes.size() / 2);
+        while (!bytes.empty()) {
+            unsigned char byte = 0;
+            auto end = bytes.data() + 2;
+            auto result = std::from_chars(bytes.data(), end, byte, 16);
+            require(result.ec == std::errc{} && result.ptr == end, "invalid encoded literal");
+            decoded += char(byte);
+            bytes.remove_prefix(2);
+        }
+        return decoded;
+    }
+}
+
+// Literal storage precedes the first call frame and cannot be freed by ls-C.
+I lsc_literal(const char *value, I encoded) {
+    return checked([&] {
+        string decoded;
+        auto bytes = literalBytes(value, encoded, decoded);
+        require(bytes.size() < limit, "string literal exceeds storage limit");
+        auto address = allocate(I(bytes.size()) + 1, 1);
+        storeBytes(address, bytes, true);
+        state.objects.at(address).frozen = true;
+        return address;
+    });
+}
+
+void lsc_init_chars(I dest, const char *value, I encoded) {
+    checked([&] {
+        string decoded;
+        // The array is already zero-filled. Exact-fit arrays omit the terminator.
+        storeBytes(dest, literalBytes(value, encoded, decoded), false);
+    });
 }
 
 I lsc_dir_path(I dest, I capacity, const char *path) {
