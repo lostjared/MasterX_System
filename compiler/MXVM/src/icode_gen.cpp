@@ -6,6 +6,7 @@
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
 #include "native_registers.hpp"
+#include "native_string_print.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -469,6 +470,11 @@ namespace mxvm {
         case MUL:
             gen_arth(out, "mul", i);
             break;
+        case STRING_PRINT: {
+            auto args = native::string_print_args(*this, i);
+            generateFunctionCall(out, "snprintf", args);
+            break;
+        }
         case PRINT:
             gen_print(out, i);
             break;
@@ -824,7 +830,11 @@ namespace mxvm {
             }
         }
 
-        out << "\txor %eax, %eax\n";
+        // SysV variadic functions inspect AL to find the vector arguments.
+        if (float_register)
+            out << "\tmovl $" << float_register << ", %eax\n";
+        else
+            out << "\txor %eax, %eax\n";
         out << "\tcall " << getPlatformSymbolName(name == "abs" ? "llabs" : name) << "\n";
         if (mxvk && mxvk->float_result)
             out << "\tcvtss2sd %xmm0, %xmm0\n";
@@ -2118,6 +2128,13 @@ namespace mxvm {
             } else if (dest.type == VarType::VAR_POINTER && src.type == VarType::VAR_STRING) {
                 out << "\tleaq " << getMangledName(i.op2) << "(%rip), %rax\n";
                 out << "\tmovq %rax, " << getMangledName(i.op1) << "(%rip)\n";
+            } else if (dest.type == VarType::VAR_INTEGER && src.type == VarType::VAR_STRING &&
+                       src.var_value.buffer_size && std::any_of(inc.begin(), inc.end(), [&](const Instruction &ins) {
+                           return ins.instruction == STRING_PRINT && ins.op1.op == i.op2.op;
+                       })) {
+                // Pascal carries formatted buffer addresses in integer slots.
+                out << "\tleaq " << getMangledName(i.op2) << "(%rip), %rax\n";
+                sysv_emitStoreVar(out, "%rax", i.op1);
             } else if (dest.type == VarType::VAR_INTEGER && src.type == VarType::VAR_STRING) {
                 out << "\tleaq " << getMangledName(i.op2) << "(%rip), %rdi\n";
                 out << "\tmovq %rsp, %rbx\n";

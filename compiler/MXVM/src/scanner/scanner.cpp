@@ -79,12 +79,9 @@ namespace scan {
                 continue;
             }
 
-            if (*ch == '\r') {
-                auto next = string_buffer.getch();
-                if (next.has_value() && *next == '\n') {
-                    continue;
-                }
-            }
+            // Leave the LF of a Windows line ending for the instruction parser.
+            if (*ch == '\r')
+                continue;
 
             if (*ch == '"') {
                 auto token = grabString();
@@ -107,6 +104,8 @@ namespace scan {
                     do {
                         ch_ln = string_buffer.getch();
                     } while (ch_ln.has_value() && *ch_ln != '\n');
+                    if (ch_ln.has_value())
+                        string_buffer.backward_step(1);
                     continue;
                 } else if (ch2.has_value() && *ch2 == '*') {
                     string_buffer.getch();

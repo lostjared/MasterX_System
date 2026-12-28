@@ -354,7 +354,7 @@ The code section is a flat sequence of labeled instructions.
 | Instruction | Operands | Effect |
 |-------------|----------|--------|
 | `print` | `fmt, args...` | Printf-style formatted output |
-| `string_print` | `ptr` | Print raw string at pointer |
+| `string_print` | `buffer, format [, args...]` | Format text into a sized string buffer. Native code reserves space for the terminating null byte. |
 | `getline` | `ptr` | Read a line from stdin into buffer |
 
 ### Type Conversion

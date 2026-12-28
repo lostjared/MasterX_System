@@ -6,6 +6,7 @@
 #include "mxvm/icode.hpp"
 #include "mxvk_native_signature.hpp"
 #include "native_registers.hpp"
+#include "native_string_print.hpp"
 #include "native_math.hpp"
 
 #include <algorithm>
@@ -797,8 +798,11 @@ namespace mxvm {
                 x64_dynamic_stack = true;
                 break;
             case PRINT:
+            case STRING_PRINT:
             case INVOKE: {
-                size_t count = i.vop.size() + !i.op2.op.empty() + !i.op3.op.empty() + (i.instruction == PRINT);
+                // printf includes the format. snprintf also takes a buffer and capacity.
+                const size_t extra = i.instruction == STRING_PRINT ? 2 : i.instruction == PRINT ? 1 : 0;
+                size_t count = i.vop.size() + !i.op2.op.empty() + !i.op3.op.empty() + extra;
                 size_t streams = is_stdio_name(i.op1.op) + is_stdio_name(i.op2.op) + is_stdio_name(i.op3.op);
                 for (const auto &arg : i.vop)
                     streams += is_stdio_name(arg.op);
@@ -1831,6 +1835,11 @@ namespace mxvm {
         case MUL:
             x64_gen_arth(out, "mul", i);
             break;
+        case STRING_PRINT: {
+            auto args = native::string_print_args(*this, i);
+            x64_generateFunctionCall(out, "snprintf", args);
+            break;
+        }
         case PRINT:
             x64_gen_print(out, i);
             break;
@@ -1968,7 +1977,7 @@ namespace mxvm {
             x64_gen_lea(out, i);
             break;
         default:
-            throw mx::Exception("Invalid or unsupported instruction");
+            throw mx::Exception("Windows x64: unsupported instruction " + i.toString());
         }
     }
 
