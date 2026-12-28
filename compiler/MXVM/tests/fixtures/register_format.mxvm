@@ -1,0 +1,26 @@
+program RegisterFormat {
+    section data {
+        string format = "%.1f %s %lld %lld %lld %lld %lld"
+        string text = "test"
+        string line = "%s\n"
+        string pattern = "%%.%llds"
+        string result, 64
+        string prefix, 4
+        string generated, 16
+        int dynamic_format = 0
+        int count = 3
+        float value = 2.5
+    }
+    section code {
+    start:
+        string_print result, format, value, text, count, 4, 5, 6, 7
+        print line, result
+        string_print generated, pattern, count
+        mov dynamic_format, generated
+        string_print result, dynamic_format, text
+        print line, result
+        string_print prefix, text
+        print line, prefix
+        done
+    }
+}
