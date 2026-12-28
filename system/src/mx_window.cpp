@@ -532,7 +532,21 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     SDL_SetCursor(SDL_GetDefaultCursor());
   }
 
-  static TickCount lastClickTime = 0;
+  if (!shown)
+    return false;
+  if (minimized) {
+    if (systemBar && e.type == SDL_MOUSEBUTTONDOWN &&
+        e.button.button == SDL_BUTTON_LEFT && e.button.clicks >= 2) {
+      const SDL_Point point{static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
+      const SDL_Rect titleBar{x, y, w, kTitleBarHeight};
+      if (SDL_PointInRect(&point, &titleBar)) {
+        systemBar->restoreWindow(this);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (e.type == SDL_MOUSEMOTION) {
     SDL_Point mousePoint = {static_cast<int>(e.motion.x), static_cast<int>(e.motion.y)};
     minimizeHovered = SDL_PointInRect(&mousePoint, &minimizeButton);
@@ -692,17 +706,13 @@ bool Window::event(mxApp &app, SDL_Event &e) {
     }
 
     if (inMinButton) {
-      if (!minimized) {
+      if (!isRestoring) {
         minimize(true);
         if (systemBar)
           systemBar->addMinimizedWindow(this);
-        minimizeHovered = false;
-      } else {
-        systemBar->restoreWindow(this);
-        if (systemBar)
-          systemBar->restoreWindow(this);
-        minimizeHovered = false;
       }
+      minimizeHovered = false;
+      return true;
     }
 
     if (inMaxButton) {
@@ -718,27 +728,6 @@ bool Window::event(mxApp &app, SDL_Event &e) {
       resizeEdges_ = 0;
       return true;
     }
-  }
-
-  if (!shown || minimized) {
-
-    if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-      const auto currentTime = SDL_GetTicks();
-      SDL_Point mousePoint = {static_cast<int>(e.button.x), static_cast<int>(e.button.y)};
-      SDL_Rect titleBarRect = {x, y, w, kTitleBarHeight};
-      if (SDL_PointInRect(&mousePoint, &titleBarRect)) {
-        if (currentTime - lastClickTime < 500) {
-          if (minimized) {
-            minimize(false);
-            if (systemBar)
-              systemBar->restoreWindow(this);
-            return true;
-          }
-        }
-        lastClickTime = currentTime;
-      }
-    }
-    return false;
   }
 
   if (mx::mouseLeftWindow(e)) {

@@ -102,9 +102,8 @@ namespace cmd {
     }
 
     std::string VariableReference::evaluate(const AstExecutor& executor) const {
-        auto value = executor.getVariable(name);
-        fflush(stdout);
-        return value.value_or("");
+        // A bare word in a string assignment is literal unless it names a variable.
+        return executor.getVariable(name).value_or(name);
     }
 
     double VariableReference::evaluateNumber(const AstExecutor& executor) const {

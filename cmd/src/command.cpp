@@ -1,4 +1,6 @@
 #include"command.hpp"
+#include<algorithm>
+#include<cerrno>
 #include<fstream>
 #include<filesystem>
 #include<regex>
@@ -15,9 +17,14 @@
 #include<unistd.h>
 #include<sys/wait.h>
 #include<signal.h>
-#include<fcntl.h>
-#include<sys/select.h>
+#include<poll.h>
+#include<sys/ioctl.h>
+#include<termios.h>
+#if defined(__APPLE__)
+#include<util.h>
+#elif defined(__linux__)
 #include<pty.h>
+#endif
 #include<sys/stat.h>
 #endif
 #if !defined(__EMSCRIPTEN__) && defined(_WIN32)
@@ -224,7 +231,7 @@ namespace cmd {
                 if(output_integer == true) {
                     try {
                         const std::string line = std::to_string(std::stoi(arg)) + "\n";
-                        if (&output == &std::cout) {
+                        if (&output == &std::cout || !AstExecutor::getExecutor().updateCallback) {
                             output << line;
                         } else {
                             AstExecutor::getExecutor().execUpdateCallback(line);
@@ -236,7 +243,7 @@ namespace cmd {
                     }
                 } else {
                     const std::string line = arg + "\n";
-                    if (&output == &std::cout) {
+                    if (&output == &std::cout || !AstExecutor::getExecutor().updateCallback) {
                         output << line;
                     } else {
                         AstExecutor::getExecutor().execUpdateCallback(line);
@@ -1281,44 +1288,41 @@ namespace cmd {
         return 0;
     }
 
-    int strfindCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output) {
-         if(args.empty() && args.size() != 3) {
-            output << "Usage: <start> <string> <search>\n";
+    static int findSubstring(const std::vector<Argument> &args, std::ostream &output, bool reverse) {
+        const bool fromEnd = reverse && args.size() == 2;
+        if (!fromEnd && args.size() != 3) {
+            output << (reverse ? "Usage: strfindr [start]" : "Usage: strfind <start>")
+                   << " <string> <search>\n";
             return 1;
-         }
+        }
 
-         std::string op1 = getVar(args[0]);
-         std::string op2 = getVar(args[1]);
-         std::string op3 = getVar(args[2]);
-
-         int index = std::stoi(op1);
-         auto pos = op2.find(op3, index);
-         if(pos == std::string::npos)
+        size_t start = std::string::npos;
+        if (!fromEnd) {
+            const auto value = getVar(args[0]);
+            try {
+                // Numeric variables can be formatted as e.g. "2.000000".
+                start = std::stoi(value);
+            } catch (const std::logic_error &) {
+                output << (reverse ? "strfindr" : "strfind") << ": invalid start index\n";
+                return 1;
+            }
+        }
+        const auto text = getVar(args[args.size() - 2]);
+        const auto search = getVar(args.back());
+        const auto pos = reverse ? text.rfind(search, start) : text.find(search, start);
+        if (pos == std::string::npos)
             output << "-1";
         else
             output << pos;
-
-         return 0;
+        return 0;
     }
 
-    int strfindrCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output) {
-         if(args.empty() && args.size() != 3) {
-            output << "Usage: <start> <string> <search>\n";
-            return 1;
-         }
+    int strfindCommand(const std::vector<cmd::Argument>& args, std::istream&, std::ostream &output) {
+        return findSubstring(args, output, false);
+    }
 
-         std::string op1 = getVar(args[0]);
-         std::string op2 = getVar(args[1]);
-         std::string op3 = getVar(args[2]);
-
-         int index = std::stoi(op1);
-         auto pos = op2.rfind(op3, index);
-         if(pos == std::string::npos)
-            output << "-1";
-        else
-            output << pos;
-
-         return 0;
+    int strfindrCommand(const std::vector<cmd::Argument>& args, std::istream&, std::ostream &output) {
+        return findSubstring(args, output, true);
     }
 
     int strtokCommand(const std::vector<cmd::Argument>& args, std::istream& input, std::ostream &output) {
@@ -1356,7 +1360,7 @@ namespace cmd {
             }
         }
         std::string command_str = all_args.str();
-#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && defined(__linux__)
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && (defined(__linux__) || defined(__APPLE__))
         int master_fd, slave_fd;
         pid_t pid;
         
@@ -1375,124 +1379,105 @@ namespace cmd {
         
         if (pid == 0) {
             close(master_fd);
-            setsid();
-            ioctl(slave_fd, TIOCSCTTY, 0);
-            
-            dup2(slave_fd, STDIN_FILENO);
-            dup2(slave_fd, STDOUT_FILENO);
-            dup2(slave_fd, STDERR_FILENO);
-            close(slave_fd);
-            
-            execl("/bin/sh", "sh", "-c", command_str.c_str(), NULL);
-            exit(127);
-        } else {
-            close(slave_fd);
-            int flags = fcntl(master_fd, F_GETFL, 0);
-            fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
-            
-            output << std::unitbuf;
-            
-            bool still_running = true;
-            std::string line_buffer;
-            
-            while (still_running) {
-                if (cmd::AstExecutor::getExecutor().checkInterrupt()) {
-                    std::cout << "exec: interrupting process" << std::endl;
-                    if(killpg(pid, SIGINT) < 0) {
-                        output << "exec: failed to kill process" << std::endl;
-                    }
-                    usleep(100000); 
-                    if (waitpid(pid, NULL, WNOHANG) == 0) {
-                        killpg(pid, SIGKILL);
-                    }
-                    close(master_fd);
-                    still_running = false;
-                    AstExecutor::getExecutor().setInterruptValue(false);
-                    break;
-                }
-                
-                fd_set read_fds;
-                FD_ZERO(&read_fds);
-                FD_SET(master_fd, &read_fds);
-                
-                struct timeval tv;
-                tv.tv_sec = 0;
-                tv.tv_usec = 10000;
-                
-                int ret = select(master_fd + 1, &read_fds, NULL, NULL, &tv);
-                
-                if (ret > 0) {
-                    char buffer[4096];
-                    ssize_t bytes_read;
-                    
-                    while ((bytes_read = read(master_fd, buffer, sizeof(buffer) - 1)) > 0) {
-                        buffer[bytes_read] = '\0';
-                        line_buffer += buffer;
-                        
-                        size_t pos = 0;
-                        while ((pos = line_buffer.find('\n')) != std::string::npos) {
-                            std::string line = line_buffer.substr(0, pos + 1);
-                            if(&output == &std::cout) {
-                                output << line;
-                                output.flush();
-                            } else {
-                                AstExecutor::getExecutor().execUpdateCallback(line);
-                            }
-                            line_buffer.erase(0, pos + 1);
-                        } 
-                        if (line_buffer.length() > 40) {
-                            if(&output == &std::cout) {
-                                output << line_buffer;
-                                output.flush();
-                            } else {
-                                AstExecutor::getExecutor().execUpdateCallback(line_buffer);
-                            }
-                            line_buffer.clear();
-                        }
-                    }   
-                    if (bytes_read == 0) {
-                        if (!line_buffer.empty()) {
-                            if(&output == &std::cout) {
-                                output << line_buffer;
-                                output.flush();
-                            } else {
-                                AstExecutor::getExecutor().execUpdateCallback(line_buffer);
-                            }
-                        }
-                        still_running = false;
-                    }
-                    
-                    if (bytes_read < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-                        still_running = false;
-                    }
-                    
-                } else if (ret == 0) {
-                    int status;
-                    pid_t result = waitpid(pid, &status, WNOHANG);
-                    if (result != 0) {
-                        if (!line_buffer.empty()) {
-                            if(&output == &std::cout) {
-                                output << line_buffer;
-                                output.flush();
-                            } else {
-                                AstExecutor::getExecutor().execUpdateCallback(line_buffer);
-                            }
-                        }
-                        still_running = false;
-                    }
-                } else {
-    
-                    if (errno != EINTR) {
-                        break;
-                    }
+            if (setsid() == -1 || ioctl(slave_fd, TIOCSCTTY, 0) == -1 ||
+                dup2(slave_fd, STDIN_FILENO) == -1 ||
+                dup2(slave_fd, STDOUT_FILENO) == -1 ||
+                dup2(slave_fd, STDERR_FILENO) == -1)
+                _exit(126);
+            if (slave_fd > STDERR_FILENO)
+                close(slave_fd);
+            execl("/bin/sh", "sh", "-c", command_str.c_str(), nullptr);
+            _exit(127);
+        }
+
+        close(slave_fd);
+        auto &executor = AstExecutor::getExecutor();
+        // A console output callback can throw to interrupt execution.
+        struct Child {
+            pid_t pid;
+            int master;
+            int status = 0;
+            pid_t result = 0;
+
+            void wait(int options) {
+                if (result != 0)
+                    return;
+                do {
+                    result = waitpid(pid, &status, options);
+                } while (result < 0 && errno == EINTR);
+            }
+
+            void signalGroup(int sig) const {
+                if (killpg(pid, sig) < 0)
+                    kill(pid, sig);
+            }
+
+            ~Child() {
+                close(master);
+                if (result == 0) {
+                    signalGroup(SIGKILL);
+                    wait(0);
                 }
             }
+        } child{pid, master_fd};
+        bool failed = false;
+        pollfd terminal{master_fd, POLLIN, 0};
+        while (true) {
+            if (child.result == 0 && executor.checkInterrupt()) {
+                output << "exec: interrupting process\n";
+                child.signalGroup(SIGINT);
+                usleep(100000);
+                child.wait(WNOHANG);
+                if (child.result == 0)
+                    child.signalGroup(SIGKILL);
+                executor.setInterruptValue(false);
+                break;
+            }
+
+            const int ready = poll(&terminal, 1, child.result == 0 ? 10 : 0);
+            if (ready < 0) {
+                if (errno == EINTR)
+                    continue;
+                output << "exec: failed to poll pseudo-terminal\n";
+                failed = true;
+                break;
+            }
+            if (ready == 0) {
+                // A background process can keep the terminal open after sh exits.
+                if (child.result != 0)
+                    break;
+                child.wait(WNOHANG);
+                // Drain bytes that arrived between the timeout and waitpid.
+                continue;
+            }
+
+            char buffer[4096];
+            const ssize_t count = read(master_fd, buffer, sizeof(buffer));
+            if (count < 0 && errno == EINTR)
+                continue;
+            // Linux reports EIO at PTY hangup, macOS returns EOF.
+            if (count == 0 || (count < 0 && errno == EIO))
+                break;
+            if (count < 0) {
+                output << "exec: failed to read pseudo-terminal\n";
+                failed = true;
+                break;
+            }
+            if (&output == &std::cout || !executor.updateCallback)
+                output.write(buffer, count).flush();
+            else
+                executor.execUpdateCallback(std::string(buffer, count));
         }
-        int status;
-        waitpid(pid, &status, 0);
-        close(master_fd);    
-        output << std::nounitbuf;
-        return WEXITSTATUS(status);
+        if (failed)
+            return 1;
+        child.wait(0);
+        if (child.result < 0) {
+            output << "exec: failed to wait for child process\n";
+            return 1;
+        }
+        if (WIFSIGNALED(child.status))
+            return 128 + WTERMSIG(child.status);
+        return WIFEXITED(child.status) ? WEXITSTATUS(child.status) : 1;
 #elif defined(_WIN32) && !defined(__EMSCRIPTEN__)
     std::istringstream iss(command_str);
     std::string first_word;

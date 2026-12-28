@@ -38,6 +38,20 @@ Then at your shell prompt:
 $ mxcmd-cli
 ```
 
+### macOS
+
+With CMake, the Xcode command line tools, and Homebrew GNU Readline installed,
+run these commands from the MasterX_System repository root.
+
+```bash
+cmake -S cmd -B build/mxcmd -DCMD=ON -DCMAKE_PREFIX_PATH="$(brew --prefix readline)"
+cmake --build build/mxcmd
+ctest --test-dir build/mxcmd --output-on-failure
+./build/mxcmd/mxcmd-cli
+```
+
+The `exec` command uses `openpty` from `<util.h>` on macOS and `<pty.h>` on Linux.
+
 ## Optional compile SDL module
 ```bash
 cd libmx2/cmd/modules/sdl
@@ -108,9 +122,25 @@ Use `return <expression>` to exit a user-defined command with a status.
 
 ### Literals
 - Numbers: `42`, `3.14`
-- Strings: `"hello"` or `'world'` **All strings like file paths have to be surrounded in quotes.**
+- Quote strings that contain spaces or punctuation, including file paths.
 
 ### Variables & Assignment
+When assigning a single bare word, MXCMD uses the value of an existing variable
+with that name, even if its value is empty. An undefined word becomes literal
+text. Earlier versions assigned an empty string in that case. Use `""` to
+assign an empty string explicitly. Quotes force a literal even when a variable
+has the same name.
+
+```bash
+name = Ada
+echo name          # Ada
+Ada = "Ada Lovelace"
+name = Ada
+echo name          # Ada Lovelace
+name = "Ada"
+echo name          # Ada
+```
+
 ```bash
 <var_name> = <expression>
 --<var_name>    # decrement
@@ -492,8 +522,11 @@ Find the position of a substring within a string, searching from the right (end 
 
 #### Usage
 ```bash
-strfindr STRING SEARCH
+strfindr [START] STRING SEARCH
 ```
+
+Omit `START` to search from the end. An explicit zero-based `START` limits
+the last possible match position. Both search commands return `-1` on a miss.
 
 ---
 

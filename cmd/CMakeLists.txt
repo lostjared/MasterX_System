@@ -66,6 +66,10 @@ include_directories(${PROJECT_SOURCE_DIR}/include ${CMAKE_INSTALL_PREFIX}/includ
 
 target_compile_options(mxcmd PRIVATE -Wall -pedantic)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(mxcmd PRIVATE util)
+endif()
+
 if(CMD)
     find_library(Readline_LIBRARIES NAMES readline)
     find_path(Readline_INCLUDE_DIRS NAMES readline/readline.h)
@@ -75,26 +79,19 @@ if(CMD)
         set(CMD OFF)
     else()
         add_executable(mxcmd-cli src/cmd.cpp)
+        target_include_directories(mxcmd-cli PRIVATE ${Readline_INCLUDE_DIRS})
         target_link_libraries(mxcmd-cli PRIVATE
             mxcmd
             ${Readline_LIBRARIES}
         )
         
+        target_compile_options(mxcmd-cli PRIVATE -Wall -pedantic)
+        if(WIN32)
+            enable_language(RC)
+            target_sources(mxcmd-cli PRIVATE data/icon.rc)
+            target_include_directories(mxcmd-cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/data)
+        endif()
     endif()
-    target_compile_options(mxcmd-cli PRIVATE -Wall -pedantic)
-
-if(WIN32)
-  set(RESOURCE_FILE "${CMAKE_CURRENT_SOURCE_DIR}/data/icon.rc")
-  set_source_files_properties(
-    ${RESOURCE_FILE}
-    PROPERTIES
-      LANGUAGE RC
-  )
-  target_sources(mxcmd-cli PRIVATE ${RESOURCE_FILE})
-  target_compile_definitions(mxcmd-cli PRIVATE WINDOWS_MODE)
-
-endif()
-
 endif()
 
 
@@ -209,6 +206,12 @@ if(CMD)
     install(TARGETS mxcmd-cli
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
+    include(CTest)
+    if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+        add_test(NAME mxcmd_cli
+            COMMAND ${CMAKE_COMMAND} "-DCLI=$<TARGET_FILE:mxcmd-cli>"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
+    endif()
 endif()
 
 

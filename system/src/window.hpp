@@ -35,9 +35,9 @@ struct mxApp {
 #ifdef MASTERX_LSC
   LsCDesktop scriptDesktop;
 #endif
-  SDL_Window *win;
-  SDL_Renderer *ren;
-  SDL_Texture *tex;
+  SDL_Window *win = nullptr;
+  SDL_Renderer *ren = nullptr;
+  SDL_Texture *tex = nullptr;
   bool init_ = false;
   bool active = false;
   /** @brief Constructs the SDL application state. */

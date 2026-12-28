@@ -5,6 +5,7 @@
 #include"string_buffer.hpp"
 #include"html.hpp"
 #include"command.hpp"
+#include<algorithm>
 #include<iostream>
 #include<string>
 #include<fstream>
@@ -114,8 +115,10 @@ void sigint_handler(int sig) {
     if (program_running) {
         program_running = 0;
     } else {
-          std::cout << "\nMXCMD: Interrupt signal received. Exiting...\n";
-          exit(130);
+        constexpr char message[] = "\nMXCMD: Interrupt signal received. Exiting...\n";
+        const auto written = write(STDERR_FILENO, message, sizeof(message) - 1);
+        (void)written;
+        _exit(130);
     }
 }
 #endif
@@ -132,6 +135,18 @@ void dumpTokens(scan::Scanner &scan, std::ostream& out = std::cout) {
     }
 }
 
+static void execute_cli(cmd::AstExecutor &executor, const std::shared_ptr<cmd::Node> &ast) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    struct RunningCommand {
+        RunningCommand() { program_running = 1; }
+        ~RunningCommand() { program_running = 0; }
+    } running;
+#endif
+    // Stream once to stdout and let the CLI report any command failure.
+    executor.setReturnSignal(false);
+    executor.executeDirectly(ast, std::cin, std::cout);
+}
+
 void execute_command(const std::string &text) {
     fflush(stdout);
     try {
@@ -140,19 +155,13 @@ void execute_command(const std::string &text) {
         scan::Scanner scanner(string_buffer);
         cmd::Parser parser(scanner);
         auto ast = parser.parse();
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-        program_running = 1;
-#endif
-        executor.execute(std::cin, std::cout, ast);
+        execute_cli(executor, ast);
         fflush(stdout);
         exit(0);
     } catch (const scan::ScanExcept &e) {
         std::cerr << "Scan error: " << e.why() << std::endl;
         exit(EXIT_FAILURE);
     } catch (const std::exception &e) {
-        std::cerr << "Exception: " << e.what() << std::endl;
-        exit(EXIT_FAILURE);
-    } catch(const cmd::AstFailure &e) {
         std::cerr << "Exception: " << e.what() << std::endl;
         exit(EXIT_FAILURE);
     } catch (const state::StateException &e) {
@@ -169,17 +178,6 @@ void execute_command(const std::string &text) {
 }
 
 int main(int argc, char **argv) {
-#ifdef WINDOWS_MODE
-    cmd::AstExecutor::getExectur().windows_mode = true;
-#endif
-#ifndef _WIN32
-    cmd::AstExecutor::getExecutor().setUpdateCallback(
-        [](const std::string &chunk) {
-            std::cout << chunk;
-        }
-    );
-#endif
-
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     struct sigaction sa;
     sa.sa_handler = sigint_handler;
@@ -254,12 +252,14 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                 std::string envVar(current);
                 
         
-                if (envVar.substr(0, 18) != "PYTHONUNBUFFERED=" &&
-                    envVar.substr(0, 5) != "TERM=" &&
-                    envVar.substr(0, 8) != "COLUMNS=" &&
-                    envVar.substr(0, 6) != "LINES=" &&
-                    envVar.substr(0, 10) != "_STDBUF_O=" &&
-                    envVar.substr(0, 10) != "_STDBUF_E=") {
+                if (!envVar.starts_with("PYTHONUNBUFFERED=") &&
+                    !envVar.starts_with("TERM=") &&
+                    !envVar.starts_with("COLUMNS=") &&
+                    !envVar.starts_with("LINES=") &&
+                    !envVar.starts_with("_STDBUF_O=") &&
+                    !envVar.starts_with("_STDBUF_E=") &&
+                    !envVar.starts_with("MSYS=") &&
+                    !envVar.starts_with("CYGWIN=")) {
                     envVars.push_back(envVar);
                 }
                 current += envVar.length() + 1;
@@ -390,55 +390,46 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             while(active) {
                 try {
                     std::string prompt = executor.getPath() + " $> ";
-                    char* line = readline(prompt.c_str());
-                    if (line == nullptr) {
-                        std::cout << std::endl;  
-                        write_history(".cmd_history");
+                    using ReadlineBuffer = std::unique_ptr<char, decltype(&std::free)>;
+                    ReadlineBuffer line(readline(prompt.c_str()), &std::free);
+                    if (!line) {
+                        std::cout << std::endl;
                         break;
                     }
 
-                    if (line[0] != '\0') {
-
-                        if(line[0] == '{') {
-                            std::string iline;
+                    if (*line != '\0') {
+                        if (*line == '{') {
                             input_stream.str("");
-                            while(true) {
-                                char *in_line = readline("... ");
-                                iline = in_line;
-                                if(in_line != nullptr) {
-                                    free(in_line);
-                                    auto pos = iline.find("}");
-                                    if(pos != std::string::npos) {
-                                        std::string left;
-                                        left = iline.substr(0, pos);
-                                        input_stream << left << "\n";
-                                        break;
-                                    } else {
-                                        add_history(iline.c_str());
-                                        input_stream << iline << "\n";
-                                    }
+                            while (true) {
+                                ReadlineBuffer next(readline("... "), &std::free);
+                                if (!next) {
+                                    std::cerr << "Unexpected end of input, expected '}'\n";
+                                    active = false;
+                                    break;
                                 }
+                                std::string iline(next.get());
+                                auto pos = iline.find('}');
+                                if (pos != std::string::npos) {
+                                    input_stream << iline.substr(0, pos) << "\n";
+                                    break;
+                                }
+                                add_history(next.get());
+                                input_stream << iline << "\n";
                             }
+                            if (!active)
+                                break;
                             scan::TString string_buffer(input_stream.str());
                             scan::Scanner scanner(string_buffer);
                             cmd::Parser parser(scanner);
                             auto ast = parser.parse();
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-                            program_running = 1;
-#endif
-                            executor.execute(std::cin, std::cout, ast);
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-                            program_running = 0;
-#endif
+                            execute_cli(executor, ast);
                             if(debug_cmd) {
                                 ast->print(std::cout);
                             }
                             continue;
                         }
-                        std::string command_data;
-                        add_history(line);
-                        command_data = line;
-                        free(line);
+                        add_history(line.get());
+                        std::string command_data(line.get());
 
                         if(command_data == "wsl_on") {
 
@@ -486,14 +477,8 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                         scan::Scanner scanner(string_buffer);
                         cmd::Parser parser(scanner);
                         auto ast = parser.parse();
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-                        program_running = 1;
-#endif
-                        executor.execute(std::cin, std::cout, ast);
+                        execute_cli(executor, ast);
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-                        program_running = 1;
-#endif
                         if(debug_cmd) {
                             ast->print(std::cout);
                         }
@@ -501,8 +486,6 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                 } catch (const scan::ScanExcept &e) {
                     std::cerr << "Scan error: " << e.why() << std::endl;
                 } catch (const std::exception &e) {
-                    std::cerr << "Exception: " << e.what() << std::endl;
-                } catch(const cmd::AstFailure &e) {
                     std::cerr << "Exception: " << e.what() << std::endl;
                 } catch (const state::StateException &e) {
                     std::cerr << "State error: " << e.what() << std::endl;;
@@ -517,8 +500,6 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
         } catch (const scan::ScanExcept &e) {
             std::cerr << "Scan error: " << e.why() << std::endl;
         } catch (const std::exception &e) {
-            std::cerr << "Exception: " << e.what() << std::endl;
-        } catch (const cmd::AstFailure &e) {
             std::cerr << "Exception: " << e.what() << std::endl;
         } catch (...) {
             std::cerr << "Unknown error occurred." << std::endl;
@@ -582,11 +563,8 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
                     dumpTokens(scanner, out_file);
                 }
 
-    #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-                program_running = 1;
-    #endif
                 executor.setPath(std::filesystem::path(app_name).parent_path().string());
-                executor.execute(std::cin, std::cout, ast);
+                execute_cli(executor, ast);
 
                 std::cout.flush();
                 std::cout << std::flush;
@@ -607,18 +585,15 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             } catch(const std::exception &e) {
                 std::cerr << "Exception: " << e.what() << std::endl;
                 return EXIT_FAILURE;
-            } catch(const cmd::AstFailure &e) {
-                std::cerr << "Failure: " << e.what() << std::endl;
-                return EXIT_FAILURE;   
             } catch(const state::StateException &e) {
                 std::cerr << "State Exception: " << e.what() << std::endl;
+                return EXIT_FAILURE;
             } catch(const cmd::Exit_Exception &e) {
                 std::cout << "\nExit: " << e.getCode() << std::endl;
                 return e.getCode();
             }
             catch(...) {
                 std::cerr << "Fatal Error has occoured.\n";
-                throw;
                 return EXIT_FAILURE;
             }
         } else if(argc == 2 && args.stdin_input) {
@@ -630,21 +605,12 @@ cmd::AstExecutor::getExecutor().getRegistry().registerTypedCommand("exec",
             scan::Scanner scanner(string_buffer);
             cmd::Parser parser(scanner);
             auto ast = parser.parse();
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-            program_running = 1;
-#endif
-            executor.execute(std::cin, std::cout, ast);
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-            program_running = 0;
-#endif    
+            execute_cli(executor, ast);
         } catch(const scan::ScanExcept &e) {
             std::cerr << "Scan Error: " << e.why() << std::endl;
             return EXIT_FAILURE;
         } catch(const std::exception &e) {
             std::cerr << "Exception: " << e.what() << std::endl;
-            return EXIT_FAILURE;
-        } catch(cmd::AstFailure &e) {
-            std::cerr << "Failure: " << e.what() << std::endl;
             return EXIT_FAILURE;
         } catch(state::StateException &e) {
             std::cerr << "State Exception: " << e.what() << std::endl;
