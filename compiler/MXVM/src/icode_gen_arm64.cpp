@@ -275,7 +275,7 @@ void emit_epilogue(std::ostream &out, const ArmFrame &frame) {
 }
 
 /** @brief Replace canonical scalar accesses to private, initialized locals
- * with their assigned callee-saved registers. These symbols have no aliases.
+ * with their assigned frame registers. These symbols have no aliases.
  */
 std::string lower_frame_registers(const std::string &body,
                                   const std::unordered_map<std::string, unsigned> &registers) {
@@ -310,7 +310,7 @@ std::string lower_frame_registers(const std::string &body,
  * emitter uses x0-x7/d0-d7 for arguments and x16/x17/d16 for scratch.
  * Only fold the exact address/load and address/store sequences emitted above. */
 void allocate_local_registers(std::ostream &out, const std::string &body,
-                              const std::unordered_set<std::string> &aligned) {
+                              const std::unordered_set<std::string> &aligned, size_t reserved) {
     struct Access {
         size_t line;
         std::string reg;
@@ -336,9 +336,10 @@ void allocate_local_registers(std::ostream &out, const std::string &body,
             const bool real = accesses.front().reg.front() == 'd';
             auto &busy_until = real ? floating : integer;
             size_t slot_index = 0;
-            while (slot_index < std::size(busy_until) && busy_until[slot_index] > i)
+            const size_t limit = std::size(busy_until) - (real ? 0 : reserved);
+            while (slot_index < limit && busy_until[slot_index] > i)
                 ++slot_index;
-            if (slot_index == std::size(busy_until))
+            if (slot_index == limit)
                 continue;
             busy_until[slot_index] = accesses.back().line + 1;
             const std::string slot = (real ? "d" : "x") + std::to_string((real ? 17 : 9) + slot_index);
@@ -433,7 +434,7 @@ std::string_view arm64_reference(std::string_view line) {
  * Local register-cache moves have no users beyond their basic block. */
 void finish_arm64(std::ostream &out, const std::string &body, bool private_slots,
                   const std::string &unit, std::unordered_set<std::string> scratch,
-                  const std::unordered_set<std::string> &procedures) {
+                  const std::unordered_set<std::string> &procedures, size_t reserved) {
     std::vector<std::string> code;
     std::unordered_map<std::string, unsigned> refs;
     std::istringstream input(body);
@@ -574,7 +575,8 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
         auto &a = code[i];
         if (!a.starts_with("\tmov x") || !a.ends_with(", x0")) continue;
         const auto reg = a.substr(5, a.find(',')-5);
-        if (reg != "x9" && !(reg.size() == 3 && reg[1] == '1' && reg[2] <= '5')) continue;
+        // Frame values may still be live beyond the end of this block.
+        if (reg != "x9" && !(reg.size() == 3 && reg[1] == '1' && reg[2] <= '5' - static_cast<int>(reserved))) continue;
         for (size_t j = i+1; j < code.size(); ++j) {
             auto &line = code[j];
             if (line.empty() || line.starts_with("\tadrp x16, ") ||
@@ -732,6 +734,11 @@ void finish_arm64(std::ostream &out, const std::string &body, bool private_slots
             auto &a = code[i], &b = code[i+1];
             if ((a.starts_with("\tb ") || a == "\tret") && b.starts_with("\tb ")) {
                 b.clear();
+                continue;
+            }
+            if (reserved && (a == "\tmov x15, x0" || (reserved == 2 && a == "\tmov x14, x0")) &&
+                scratch_dead(i+1, a.substr(5, 3))) {
+                a.clear();
                 continue;
             }
             if (a.starts_with("\tmov x0, ") && scratch_dead(i+1, "x0")) {
@@ -1427,7 +1434,9 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     std::unordered_map<std::string, unsigned> registers;
     std::unordered_set<std::string> local_slots;
     std::unordered_map<size_t, std::vector<Operand>> native_parameters;
-    std::vector<int64_t> main_initializers;
+    const native::IntegerFlow flow(*this);
+    size_t reserved = 0;
+    std::vector<std::pair<unsigned, int64_t>> main_initializers;
     if (private_slots && !cross_frame) {
         std::unordered_map<size_t, std::string> function_names;
         for (const auto &[label, location] : labels)
@@ -1447,11 +1456,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 calls[frame_owner[pc]].push_back(labels.at(ins.op1.op).first);
         }
         const auto weights = native::register_weights(*this, 0, inc.size());
-        // A standalone main has no slot-ABI callers. Its private loop values
-        // can live across branches and C calls in the same saved register bank.
-        if (objects.empty() && frames.size() == 1 &&
+        // Promote private loop values in main when the call graph excludes
+        // access through named slots, or when main is the only frame.
+        if (flow.available() || (objects.empty() && frames.size() == 1 &&
             std::none_of(labels.begin(), labels.end(), [](const auto &item) { return item.second.second; }) &&
-            std::none_of(inc.begin(), inc.end(), [](const auto &ins) { return ins.instruction == CALL; }))
+            std::none_of(inc.begin(), inc.end(), [](const auto &ins) { return ins.instruction == CALL; })))
             function_names.emplace(0, "");
         for (const auto &[entry, prefix] : function_names) {
             if (entry >= inc.size() || !frames.at(entry).fixed) continue;
@@ -1476,6 +1485,7 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                 Operand local;
                 local.op = slot;
                 if (!local_int(local) || getVariable(slot).is_global || slot == "rax") continue;
+                if (!entry && frames.size() > 1 && !flow.tracked(slot)) continue;
                 if (entry && read_before_write({entry}, slot, entry)) continue;
                 const auto symbol = arm_symbol(*this, local);
                 if (!uses.contains(symbol)) {
@@ -1485,22 +1495,42 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
                     size_t score = 0;
                     for (const auto pc : use)
                         score += weights[pc];
-                    if (!entry && score == use.size()) continue;
+                    if (!entry && score == use.size() && !(score >= 2 && flow.temporary(slot))) continue;
                     local_slots.insert(symbol);
                     candidates.emplace_back(parameter, score, slot);
                 }
             }
             std::sort(candidates.rbegin(), candidates.rend());
             auto &allocated = frames.at(entry).registers;
+            std::unordered_set<unsigned> paired;
             for (const auto &[parameter, score, slot] : candidates) {
-                if (allocated.size() == 9) break;
                 Operand local;
                 local.op = slot;
                 const auto symbol = arm_symbol(*this, local);
-                const unsigned reg = 20 + allocated.size();
-                allocated.emplace(symbol, reg);
+                unsigned reg;
+                const auto source = entry ? std::string{} : flow.copy_source(*this, slot);
+                if (!source.empty()) {
+                    Operand from;
+                    from.op = source;
+                    auto it = registers.find(arm_symbol(*this, from));
+                    if (it != registers.end() && (it->second >= 20 || flow.temporary(slot)) &&
+                        paired.insert(it->second).second) {
+                        registers.emplace(symbol, it->second);
+                        continue;
+                    }
+                }
+                if (!entry && flow.temporary(slot) && reserved < 2) {
+                    // Reserve the high end of the local scratch bank across
+                    // blocks. A value live through BL always needs x20-x28.
+                    reg = 15 - reserved++;
+                } else {
+                    if (allocated.size() == 9) continue;
+                    reg = 20 + allocated.size();
+                    allocated.emplace(symbol, reg);
+                }
                 registers.emplace(symbol, reg);
-                if (!entry) main_initializers.push_back(getVariable(slot).var_value.int_value);
+                if (!entry && flow.live_on_entry(slot))
+                    main_initializers.emplace_back(reg, getVariable(slot).var_value.int_value);
             }
             if (!entry) continue;
             /** Keep the exported slot-ABI entry for external callers. Local
@@ -1656,11 +1686,11 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
     if (!object) {
         out << "\t.globl _main\n_main:\n";
         emit_prologue(out, frames.at(0));
-        for (size_t i = 0; i < main_initializers.size(); ++i)
-            emit_imm(out, "x" + std::to_string(20 + i), std::to_string(main_initializers[i]));
         initialize_streams();
         if (uses_std_module)
             out << "\tbl _set_program_args\n";
+        for (const auto &[reg, value] : main_initializers)
+            emit_imm(out, "x" + std::to_string(reg), std::to_string(value));
     }
 
     /** @brief Pack consecutive, balanced scalar saves immediately surrounding an
@@ -2602,12 +2632,12 @@ void Program::arm64_generateCode(const Platform &, bool, std::ostream &output) {
         out << "\tmov w0, #1\n\tbl _exit\n\tbrk #0\n";
     }
     std::ostringstream allocated;
-    allocate_local_registers(allocated, lower_frame_registers(out.str(), registers), aligned);
+    allocate_local_registers(allocated, lower_frame_registers(out.str(), registers), aligned, reserved);
     std::unordered_set<std::string> procedures;
     for (const auto &[label, location] : labels)
         if (location.second && void_entries.contains(location.first))
             procedures.insert(getPlatformSymbolName(name + "_" + label));
-    finish_arm64(output, allocated.str(), private_slots && !cross_frame, name, std::move(local_slots), procedures);
+    finish_arm64(output, allocated.str(), private_slots && !cross_frame, name, std::move(local_slots), procedures, reserved);
     std::cout << Col("MXVM: Compiled: ", mx::Color::BRIGHT_BLUE) << name << ".s"
               << Col(" platform: ", mx::Color::BRIGHT_CYAN) << "macOS ARM64\n";
 }

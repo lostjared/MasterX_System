@@ -133,6 +133,32 @@ namespace {
                check(optimize(different) == different, "a different call argument must still be loaded");
     }
 
+    bool test_native_lowering_scope() {
+        mxvm::Program program;
+        program.name = "Lowering";
+        program.add_variable("Lowering.temp", mxvm::Variable("temp", mxvm::VarType::VAR_INTEGER, {}));
+        mxvm::Instruction store{};
+        store.instruction = MOV;
+        store.op1.op = "temp";
+        store.op1.type = mxvm::OperandType::OP_VARIABLE;
+        store.op2.op = "54321";
+        program.add_instruction(store);
+        program.add_label("finish", 1, false);
+        mxvm::Instruction done{};
+        done.instruction = DONE;
+        program.add_instruction(done);
+        const auto original = program.labels;
+        for (auto target : {mxvm::Platform::WINX64, mxvm::Platform::LINUX}) {
+            std::ostringstream assembly;
+            program.generateCode(target, false, assembly);
+            if (!check(not_contains(assembly.str(), "$54321"), "dead private move survived lowering") ||
+                !check(program.inc.size() == 2 && program.inc.front().instruction == MOV &&
+                       program.labels == original, "native lowering changed the reusable VM program"))
+                return false;
+        }
+        return true;
+    }
+
     bool test_darwin_prefixed_symbols(mxvm::Program &program) {
         const std::string input =
             "\t.globl _main\n"
@@ -386,6 +412,7 @@ int main() {
     passed = test_redundant_register_move_and_store(program) && passed;
     passed = test_windows_stack_adjustment_cleanup(program) && passed;
     passed = test_windows_difference_forwarding(program) && passed;
+    passed = test_native_lowering_scope() && passed;
     passed = test_darwin_prefixed_symbols(program) && passed;
     passed = test_native_mxvk_arguments() && passed;
     passed = test_generic_native_prototype() && passed;

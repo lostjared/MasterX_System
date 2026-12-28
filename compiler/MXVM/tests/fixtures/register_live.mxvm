@@ -1,0 +1,49 @@
+program RegisterLive {
+    section data {
+        int value = 4
+        int original = 6
+        int copy = 0
+        int shared = 0
+        int condition = 0
+        int second = 1
+        int calls = 3
+    }
+    section code {
+    start:
+        mov shared, 36
+        mov copy, original
+        add copy, 4
+    loop:
+        add value, 2
+        call FUNC_step
+        sub calls, 1
+        cmp calls, 0
+        jne loop
+        cmp shared, 42
+        jne failure
+        cmp value, 10
+        jne failure
+        cmp copy, 10
+        jne failure
+        cmp original, 6
+        jne failure
+        not condition
+        cmp condition, 0
+        je failure
+        cmp condition, 1
+        jne failure
+        not second
+        cmp second, 0
+        jne failure
+        je passed
+        exit 1
+    passed:
+        done
+    failure:
+        exit 1
+    function FUNC_step:
+        add shared, 2
+        invoke toupper, 65
+        ret
+    }
+}

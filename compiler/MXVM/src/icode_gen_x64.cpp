@@ -92,8 +92,10 @@ namespace mxvm {
             }
         }
 
-        const size_t volatile_count = available_regs.size();
-        available_regs.insert(available_regs.end(), {"%rbx", "%r14", "%r15", "%rsi", "%rdi", "%r12", "%r13"});
+        // Fixed frames never use r10/r11 for argument setup. Both are
+        // caller-saved and are available only to values dead at every call.
+        if (!leaf && !x64_dynamic_stack)
+            available_regs = {"%r10", "%r11"};
         const auto weights = native::register_weights(*this, first, end);
         std::unordered_map<std::string, size_t> usage_count;
         auto countOp = [&](const Operand &op, size_t weight) {
@@ -127,16 +129,10 @@ namespace mxvm {
                       return a.first < b.first;
                   });
 
-        size_t n = std::min(available_regs.size(), sorted_vars.size());
-        for (size_t i = 0; i < n; ++i) {
-            // Only extend a leaf frame when the saved traffic justifies
-            // the push, unwind record and pop for a nonvolatile register.
-            if (sorted_vars[i].second >= (leaf && i >= volatile_count ? 6u : 2u)) {
-                x64_reg_vars[sorted_vars[i].first] = available_regs[i];
-                if (i >= volatile_count)
-                    x64_reg_save_order.push_back(available_regs[i]);
-            }
-        }
+        const native::IntegerFlow flow(*this, first == 0);
+        flow.allocate(*this, sorted_vars, available_regs,
+                      {"%rbx", "%r14", "%r15", "%rsi", "%rdi", "%r12", "%r13"},
+                      leaf ? 6 : 2, x64_reg_vars, x64_reg_save_order, leaf);
     }
 
     void Program::x64_emitFlushRegs(std::ostream &out, const std::unordered_set<std::string> *access) {
@@ -150,8 +146,9 @@ namespace mxvm {
     void Program::x64_emitReloadRegs(std::ostream &out, bool initial_load,
                                     const std::unordered_set<std::string> *access,
                                     const std::unordered_set<std::string> &restored) {
+        const native::IntegerFlow flow(*this, initial_load);
         for (const auto &[var, reg] : x64_reg_vars) {
-            if (x64_locals.contains(var) || restored.contains(getMangledName(var)) ||
+            if (!flow.live_on_entry(var) || x64_locals.contains(var) || restored.contains(getMangledName(var)) ||
                 (access && !access->contains(getMangledName(var))))
                 continue;
             if (initial_load) {
@@ -1461,26 +1458,8 @@ namespace mxvm {
         x64_float_pool.clear();
         x64_heap_arrays.clear();
         x64_locals.clear();
-        x64_isolated_foreign_calls = !object;
         x64_foreign_units.clear();
-        const auto qualified_name = name + ".";
-        const auto native_prefix = name + "_";
-        auto references_unit = [&](const Operand &op) {
-            return op.object == name || op.op.starts_with(qualified_name) || op.op.starts_with(native_prefix);
-        };
-        auto references_root = [&](auto &visit, const Program &unit) -> bool {
-            x64_foreign_units.insert(unit.name);
-            return std::any_of(unit.inc.begin(), unit.inc.end(), [&](const Instruction &i) {
-                return references_unit(i.op1) || references_unit(i.op2) || references_unit(i.op3) ||
-                       std::any_of(i.vop.begin(), i.vop.end(), references_unit);
-            }) || std::any_of(unit.objects.begin(), unit.objects.end(), [&](const auto &child) {
-                return child && visit(visit, *child);
-            });
-        };
-        if (x64_isolated_foreign_calls)
-            x64_isolated_foreign_calls = std::none_of(objects.begin(), objects.end(), [&](const auto &unit) {
-                return unit && references_root(references_root, *unit);
-            });
+        x64_isolated_foreign_calls = native::isolated_units(*this, x64_foreign_units);
         std::unordered_set<std::string> escaped;
         for (const auto &i : inc) {
             if (i.instruction == ALLOC && !object && !getVariable(i.op1.op).is_global)

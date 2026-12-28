@@ -105,24 +105,21 @@ namespace mxvm {
     }
 
     void Program::add_standard() {
-        Variable vstdout, vstdin, vstderr;
-#ifndef __APPLE__
-        vstdout.setExtern("stdout", stdout);
-        vstdin.setExtern("stdin", stdin);
-        vstderr.setExtern("stderr", stderr);
-        add_variable(name + "." + std::string("stdout"), vstdout);
-        add_variable(name + "." + std::string("stdin"), vstdin);
-        add_variable(name + "." + std::string("stderr"), vstderr);
-#else
-
-        vstdout.setExtern("stdout", stdout);
-        vstdin.setExtern("stdin", stdin);
-        vstderr.setExtern("stderr", stderr);
-        add_variable(name + "." + std::string("stdout"), vstdout);
-        add_variable(name + "." + std::string("stdin"), vstdin);
-        add_variable(name + "." + std::string("stderr"), vstderr);
-
-#endif
+        // A single parsed program can be lowered for more than one target.
+        // Reuse only the same standard stream. Other collisions remain errors.
+        auto add_stream = [&](const std::string &stream, void *handle) {
+            const auto key = name + "." + stream;
+            const auto found = vars.find(key);
+            if (found != vars.end() && found->second.type == VarType::VAR_EXTERN &&
+                found->second.var_value.ptr_value == handle)
+                return;
+            Variable variable;
+            variable.setExtern(stream, handle);
+            add_variable(key, variable);
+        };
+        add_stream("stdout", stdout);
+        add_stream("stdin", stdin);
+        add_stream("stderr", stderr);
     }
 
     void Program::setArgs(const std::vector<std::string> &argv) {

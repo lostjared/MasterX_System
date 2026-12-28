@@ -48,6 +48,8 @@ namespace mxvm {
         // conversions or indexed memory operations. Keep r10/r11 as scratch.
         bool numeric_leaf = true;
         bool single_main = !object && begin == 0 && end == inc.size() && objects.empty();
+        const native::IntegerFlow flow(*this, begin == 0);
+        sysv_private_main = flow.available();
         const auto weights = native::register_weights(*this, begin, end);
         std::unordered_map<std::string, size_t> usage_count;
         std::unordered_set<std::string> uncached;
@@ -76,7 +78,7 @@ namespace mxvm {
                 if (v.type == VarType::VAR_STRING)
                     numeric_leaf = false;
                 if (v.type == VarType::VAR_INTEGER && !v.is_global && op.op != "rax" &&
-                    ((single_main && function_prefix.empty()) ||
+                    (flow.tracked(op.op) || (single_main && function_prefix.empty()) ||
                      (!function_prefix.empty() && op.op.starts_with(function_prefix))) &&
                     !uncached.contains(getMangledName(op)) &&
                     op.op.find('.') == std::string::npos &&
@@ -115,19 +117,15 @@ namespace mxvm {
         std::vector<std::string> available_regs;
         if (numeric_leaf)
             available_regs = {"%r8", "%r9", "%rsi", "%rdi"};
-        const size_t volatile_count = available_regs.size();
-        // rbx holds the stack pointer across aligned calls.
-        available_regs.insert(available_regs.end(), {"%r14", "%r15"});
+        // r8/r9 are free during setup of calls with at most four arguments.
+        // r10/r11 are scratch, and rbx holds the stack across aligned calls.
+        if (!numeric_leaf && flow.narrow_calls())
+            available_regs = {"%r8", "%r9"};
+        std::vector<std::string> saved = {"%r14", "%r15"};
         if (!uses_std_module || numeric_leaf)
-            available_regs.insert(available_regs.end(), {"%r12", "%r13"});
-        size_t n = std::min(available_regs.size(), sorted_vars.size());
-        for (size_t i = 0; i < n; ++i) {
-            if (sorted_vars[i].second >= 2) {
-                sysv_reg_vars[sorted_vars[i].first] = available_regs[i];
-                if (i >= volatile_count)
-                    sysv_reg_save_order.push_back(available_regs[i]);
-            }
-        }
+            saved.insert(saved.end(), {"%r12", "%r13"});
+        flow.allocate(*this, sorted_vars, available_regs, saved, 2,
+                      sysv_reg_vars, sysv_reg_save_order, numeric_leaf);
     }
 
     void Program::sysv_emitFlushRegs(std::ostream &out) {
@@ -138,7 +136,9 @@ namespace mxvm {
 
     static void sysv_reload(Program &program, std::ostream &out, bool initial_load,
                             std::span<const Instruction> entry = {}) {
+        const native::IntegerFlow flow(program, initial_load);
         for (const auto &[var, reg] : program.sysv_reg_vars) {
+            if (!flow.live_on_entry(var)) continue;
             // A leading assignment supplies the initial value unless an earlier
             // move reads it. Never look past a branch, call or indirect access.
             bool overwritten = false;
@@ -216,6 +216,7 @@ namespace mxvm {
 
     void Program::generateCode(const Platform &platform, bool obj, std::ostream &out) {
 
+        native::ScopedIntegerLowering lowering(*this);
         if (arm64_target) {
             arm64_generateCode(platform, obj, out);
             return;
@@ -624,14 +625,14 @@ namespace mxvm {
             }
         }
 
-        if (uses_std_module && !this->object) {
+        // Private main slots have no observer after DONE.
+        if (!sysv_private_main)
             sysv_emitFlushRegs(out);
+        if (uses_std_module && !this->object) {
             out << "\tmovq %rsp, %rbx\n";
             out << "\tandq $-16, %rsp\n";
             out << "\tcall " << getPlatformSymbolName("free_program_args") << "\n";
             out << "\tmovq %rbx, %rsp\n";
-        } else {
-            sysv_emitFlushRegs(out);
         }
 
         out << "\txor %eax, %eax\n";
@@ -853,7 +854,7 @@ namespace mxvm {
 
     void Program::gen_call(std::ostream &out, const Instruction &i) {
         if (isFunctionValid(i.op1.op)) {
-            sysv_emitFlushRegs(out);
+            if (!sysv_private_main) sysv_emitFlushRegs(out);
             if (isVariable("rax") && getVariable("rax").type == VarType::VAR_INTEGER) {
                 Operand rax_op;
                 rax_op.op = "rax";
@@ -869,7 +870,7 @@ namespace mxvm {
                 rax_op.op = "rax";
                 out << "\tmovq %rax, " << getMangledName(rax_op) << "(%rip)\n";
             }
-            sysv_emitReloadRegs(out);
+            if (!sysv_private_main) sysv_emitReloadRegs(out);
         } else {
             throw mx::Exception("Function " + i.op1.op + " not found!");
         }

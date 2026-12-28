@@ -1,0 +1,38 @@
+program RegisterFlow {
+    section data {
+        int count = 3
+        int total = 0
+        int argument = 999
+        int letter = 1234
+        int copy = 987
+        int flag = 1
+        int test = 123
+        int unused = 0
+    }
+    section code {
+    start:
+        mov unused, 54321
+        mov test, unused
+        mov argument, 12345
+        mov test, flag
+        not test
+        cmp test, 0
+        jne failure
+    again:
+        mov argument, count
+        add argument, 64
+        invoke toupper, argument
+        return letter
+        add letter, 1
+        mov copy, letter
+        add total, copy
+        sub count, 1
+        cmp count, 0
+        jne again
+        cmp total, 201
+        jne failure
+        done
+    failure:
+        exit 1
+    }
+}
