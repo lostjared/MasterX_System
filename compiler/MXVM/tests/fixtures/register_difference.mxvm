@@ -1,0 +1,55 @@
+program RegisterDifference {
+    section data {
+        int base = 3
+        int elapsed = 0
+        int remaining = 0
+        int observed = 0
+        ptr address = null
+    }
+    section code {
+    start:
+        lea address, remaining
+        invoke toupper, 11
+        return elapsed
+        sub elapsed, base
+        mov remaining, 73
+        sub remaining, elapsed
+        cmp remaining, 0
+        jle failure
+        invoke putchar, remaining
+        return observed
+        cmp observed, 65
+        jne failure
+        load observed, address, 0, 8
+        cmp observed, 65
+        jne failure
+
+        mov base, -9223372036854775807
+        invoke abs, 1
+        return elapsed
+        sub elapsed, base
+        mov remaining, 33
+        sub remaining, elapsed
+        cmp remaining, 0
+        jle wrapped
+        invoke putchar, remaining
+        exit 1
+    wrapped:
+        mov base, 2
+        invoke abs, 12
+        return elapsed
+        sub elapsed, base
+        mov remaining, 10
+        sub remaining, elapsed
+        cmp remaining, 0
+        jle check_live
+        invoke putchar, remaining
+        exit 1
+    check_live:
+        cmp elapsed, 10
+        jne failure
+        done
+    failure:
+        exit 1
+    }
+}

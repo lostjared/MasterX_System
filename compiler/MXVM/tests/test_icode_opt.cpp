@@ -93,6 +93,46 @@ namespace {
                      "balanced Windows stack adjustments were not removed");
     }
 
+    bool test_windows_difference_forwarding(mxvm::Program &program) {
+        const auto optimize = [&](const std::string &input) {
+            return program.gen_optimize(input, mxvm::Platform::WINX64);
+        };
+        const std::string input =
+            "\tmovq $33, remaining(%rip)\n"
+            "\tmovq remaining(%rip), %rax\n"
+            "\tsubq %r13, %rax\n"
+            "\tmovq %rax, remaining(%rip)\n"
+            "\tcmpq $0, remaining(%rip)\n"
+            "\tjle .skip\n"
+            "\tmovq remaining(%rip), %rcx\n"
+            "\tcall delay\n"
+            ".skip:\n"
+            "\taddq %rcx, %r13\n";
+        const std::string expected =
+            "\tmovq $33, %rax\n"
+            "\tsubq %r13, %rax\n"
+            "\tmovq %rax, remaining(%rip)\n"
+            "\ttestq %rax, %rax\n"
+            "\tjle .skip\n"
+            "\tmovq %rax, %rcx\n"
+            "\tcall delay\n"
+            ".skip:\n"
+            "\taddq %rcx, %r13";
+        const std::string alias =
+            "\tmovq $17, value(%rip)\n"
+            "\tmovq value(%rip), %rax\n"
+            "\tsubq (%rdx), %rax\n"
+            "\tmovq %rax, value(%rip)";
+        const std::string different =
+            "\tmovq %rcx, value(%rip)\n"
+            "\tcmpq $0, value(%rip)\n"
+            "\tjle .skip\n"
+            "\tmovq other(%rip), %rcx";
+        return check(optimize(input) == expected, "forwarding must preserve live registers on the taken branch") &&
+               check(optimize(alias) == alias, "an indirect operand may read the initializer") &&
+               check(optimize(different) == different, "a different call argument must still be loaded");
+    }
+
     bool test_darwin_prefixed_symbols(mxvm::Program &program) {
         const std::string input =
             "\t.globl _main\n"
@@ -345,6 +385,7 @@ int main() {
     passed = test_conditional_branch_inversion(program) && passed;
     passed = test_redundant_register_move_and_store(program) && passed;
     passed = test_windows_stack_adjustment_cleanup(program) && passed;
+    passed = test_windows_difference_forwarding(program) && passed;
     passed = test_darwin_prefixed_symbols(program) && passed;
     passed = test_native_mxvk_arguments() && passed;
     passed = test_generic_native_prototype() && passed;

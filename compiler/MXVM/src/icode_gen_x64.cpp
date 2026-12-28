@@ -1160,6 +1160,36 @@ namespace mxvm {
             }
             if (i.instruction == RETURN && n + 1 < end && targets[n + 1].empty() &&
                 getVariable(i.op1.op).type == VarType::VAR_INTEGER && !last_call_returns_owned_ptr) {
+                // Keep limit - (native_result - base) in the Win64 argument
+                // register. Only discard the intermediate if both successors
+                // are done with it, and never cross an alternate entry point.
+                if (adjacent_native_returns && n + 5 < end && inc[n + 1].instruction == SUB &&
+                    inc[n + 2].instruction == MOV && inc[n + 3].instruction == SUB &&
+                    inc[n + 4].instruction == CMP && x64_condition(inc[n + 5].instruction) &&
+                    targets[n + 2].empty() && targets[n + 3].empty() && targets[n + 4].empty() &&
+                    targets[n + 5].empty()) {
+                    const auto &delta = inc[n + 1];
+                    const auto &init = inc[n + 2];
+                    const auto &diff = inc[n + 3];
+                    const auto &cmp = inc[n + 4];
+                    int64_t limit;
+                    if (delta.op3.op.empty() && diff.op3.op.empty() && same(delta.op1, i.op1) &&
+                        same(diff.op2, i.op1) && same(diff.op1, init.op1) && same(cmp.op1, init.op1) &&
+                        !same(init.op1, i.op1) && !same(delta.op2, i.op1) && cmp.op2.op == "0" &&
+                        x64_integer_literal(init.op2, limit) && isVariable(delta.op2.op) &&
+                        getVariable(delta.op2.op).type == VarType::VAR_INTEGER && isVariable(init.op1.op) &&
+                        getVariable(init.op1.op).type == VarType::VAR_INTEGER && dead(i.op1, n + 4)) {
+                        const auto base = x64_reg_vars.find(delta.op2.op);
+                        out << "\tsubq " << (base == x64_reg_vars.end() ? x64_memory(delta.op2) : base->second)
+                            << ", %rax\n";
+                        x64_loadIntegerImmediate(out, init.op2, "%rcx");
+                        out << "\tsubq %rax, %rcx\n";
+                        x64_emitStoreVar(out, "%rcx", init.op1);
+                        checked.erase(init.op1.op);
+                        n += 3;
+                        continue;
+                    }
+                }
                 emit_result("%rax", i.op1, n);
                 continue;
             }

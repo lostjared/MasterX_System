@@ -12,7 +12,7 @@ function(run)
 endfunction()
 
 foreach(target linux windows macos-arm)
-    foreach(fixture register_loop register_alias register_format generic_integer_limits fibonacci)
+    foreach(fixture register_loop register_alias register_difference register_format generic_integer_limits fibonacci)
         set(assembly "${fixture}-${target}.s")
         set(source "${CMAKE_CURRENT_LIST_DIR}/fixtures/${fixture}.mxvm")
         if(fixture STREQUAL "fibonacci")
@@ -30,6 +30,18 @@ foreach(target linux windows macos-arm)
             list(LENGTH calls count)
             if(NOT count EQUAL 4)
                 message(FATAL_ERROR "Expected four bounded string_print calls on ${target}")
+            endif()
+        elseif(fixture STREQUAL "register_difference" AND target STREQUAL "windows")
+            file(READ "${WORK_DIR}/${assembly}" code)
+            # The overflow case needs TEST even though SUB just set the flags.
+            string(CONCAT pattern
+                "movl [$](73|33), %ecx\n\tsubq %rax, %rcx\n"
+                "\tmovq %rcx, RegisterDifference_remaining[(]%rip[)]\n"
+                "\ttestq %rcx, %rcx\n\tjle [.][a-z]+\n\tcall putchar")
+            string(REGEX MATCHALL "${pattern}" forwarded "${code}")
+            list(LENGTH forwarded count)
+            if(NOT count EQUAL 2)
+                message(FATAL_ERROR "Expected both Win64 differences in the argument register\n${code}")
             endif()
         elseif(fixture STREQUAL "register_loop")
             # Setup deliberately consumes more slots than each register pool.

@@ -414,6 +414,10 @@ namespace mxvm {
 
     static std::vector<std::string> x64_opt_core_lines(const std::vector<std::string> &lines) {
         static const std::regex store(R"(^\tmovq (%\w+), ([\w.$]+\(%rip\))$)");
+        static const std::regex initialize(R"(^\tmovq (\$-?[0-9]+), ([\w.$]+\(%rip\))$)");
+        static const std::regex subtract(R"(^\tsubq %r(?:[abcd]x|[sd]i|[89]|1[0-5]), %rax$)");
+        static const std::regex result_move(
+            R"(^\tmovq (%rax|%rcx), ([\w.$]+\(%rip\)|-?[0-9]+\(%r[bs]p\)|%r(?:bx|[sd]i|[89]|1[0-5]))$)");
         static const std::regex multiply(R"(^\timulq \$([1-9][0-9]{0,9}), (%\w+)$)");
         static const std::regex copy(R"(^\tmovq (%\w+), %rax$)");
         static const std::regex save(R"(^\tmovq %rax, ([\w.$]+\(%rip\))$)");
@@ -421,6 +425,34 @@ namespace mxvm {
         for (size_t i = 0; i < lines.size(); ++i) {
             const auto &line = lines[i];
             std::smatch m;
+            // Fold the initial store/reload only if the intervening
+            // subtraction cannot read the destination through an alias.
+            if (i + 3 < lines.size() && line.starts_with("\tmovq $") && std::regex_match(line, m, initialize) &&
+                lines[i + 1] == "\tmovq " + m[2].str() + ", %rax" &&
+                std::regex_match(lines[i + 2], subtract) && lines[i + 3] == "\tmovq %rax, " + m[2].str()) {
+                out.push_back("\tmovq " + m[1].str() + ", %rax");
+                ++i;
+                continue;
+            }
+            // Forward a stored result to a zero comparison and the first
+            // argument on fallthrough. Signed branches need fresh flags:
+            // SUB can overflow even when the wrapped result is negative.
+            if (i + 3 < lines.size() && lines[i + 1].starts_with("\tcmpq $0, ") &&
+                std::regex_match(line, m, result_move) && lines[i + 1] == "\tcmpq $0, " + m[2].str() &&
+                lines[i + 3] == "\tmovq " + m[2].str() + ", %rcx") {
+                std::string opcode, target;
+                if (parse_branch(lines[i + 2], opcode, target) && !invert_conditional_jump(opcode).empty() &&
+                    lines[i + 2].find(';') == std::string::npos) {
+                    const auto reg = m[1].str();
+                    out.push_back(line);
+                    out.push_back("\ttestq " + reg + ", " + reg);
+                    out.push_back(lines[i + 2]);
+                    if (reg != "%rcx")
+                        out.push_back("\tmovq " + reg + ", %rcx");
+                    i += 3;
+                    continue;
+                }
+            }
             if (std::regex_match(line, m, multiply)) {
                 size_t next = i + 1;
                 while (next < lines.size() && lines[next].starts_with("\tmov"))
