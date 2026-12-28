@@ -9,6 +9,7 @@
 #include <SDL3_ttf/SDL_ttf.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "../web_gamepad.h"
 #endif
 #if defined(__GNUC__) && !defined(__clang__)
 /* Existing generated Windows code can reach a native helper with an
@@ -21,6 +22,19 @@
 
 
 static SDL_Event g_event;
+static struct {
+    bool enabled, suspended;
+    SDL_Scancode bindings[SDL_GAMEPAD_BUTTON_COUNT];
+    bool held[SDL_GAMEPAD_BUTTON_COUNT];
+    Uint64 repeat_at[SDL_GAMEPAD_BUTTON_COUNT];
+    int next;
+#ifdef __EMSCRIPTEN__
+    EmscriptenGamepadEvent pad;
+    bool touch[SDL_GAMEPAD_BUTTON_COUNT], tapped[SDL_GAMEPAD_BUTTON_COUNT];
+#else
+    SDL_Gamepad *pad;
+#endif
+} controls;
 static SDL_Window **g_windows = NULL;
 static SDL_Renderer **g_renderers = NULL;
 static SDL_Texture **g_textures = NULL;
@@ -61,6 +75,10 @@ static void close_fonts(void) {
 }
 
 void quit(void) {
+#ifndef __EMSCRIPTEN__
+    if (controls.pad) SDL_CloseGamepad(controls.pad);
+#endif
+    SDL_zero(controls);
     close_audio();
     while (g_wavs)
         free_wav((int64_t)(intptr_t)g_wavs->data);
@@ -213,8 +231,115 @@ void destroy_render_target(int64_t target_id) {
     (void)target_id;
 }
 
+void bind_gamepad(int64_t button, int64_t scancode) {
+    if (button < 0 || button >= SDL_GAMEPAD_BUTTON_COUNT ||
+        scancode < 0 || scancode >= SDL_SCANCODE_COUNT) {
+        SDL_Log("bind_gamepad: invalid button or scancode");
+        return;
+    }
+    if (!controls.enabled) {
+#ifndef __EMSCRIPTEN__
+        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+            SDL_Log("bind_gamepad: %s", SDL_GetError());
+            return;
+        }
+#endif
+        controls.enabled = true;
+        controls.bindings[SDL_GAMEPAD_BUTTON_DPAD_UP] = SDL_SCANCODE_UP;
+        controls.bindings[SDL_GAMEPAD_BUTTON_DPAD_DOWN] = SDL_SCANCODE_DOWN;
+        controls.bindings[SDL_GAMEPAD_BUTTON_DPAD_LEFT] = SDL_SCANCODE_LEFT;
+        controls.bindings[SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = SDL_SCANCODE_RIGHT;
+    }
+    controls.bindings[button] = (SDL_Scancode)scancode;
+}
+
+#ifdef __EMSCRIPTEN__
+// Keep short taps visible for one complete input cycle, even between frames.
+EMSCRIPTEN_KEEPALIVE void mxvm_touch(int button, int down) {
+    if (button < 0 || button >= SDL_GAMEPAD_BUTTON_COUNT) return;
+    controls.touch[button] = down != 0;
+    if (down) controls.tapped[button] = true;
+}
+#endif
+
+static void gamepad_event(const SDL_Event *event) {
+    switch (event->type) {
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        controls.suspended = true;
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        controls.suspended = false;
+        break;
+#ifndef __EMSCRIPTEN__
+    case SDL_EVENT_GAMEPAD_ADDED:
+        if (!controls.pad) {
+            controls.pad = SDL_OpenGamepad(event->gdevice.which);
+            if (!controls.pad) SDL_Log("Open gamepad: %s", SDL_GetError());
+        }
+        break;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        if (controls.pad && SDL_GetGamepadID(controls.pad) == event->gdevice.which) {
+            SDL_CloseGamepad(controls.pad);
+            controls.pad = NULL;
+        }
+        break;
+#endif
+    }
+}
+
+static bool button_down(int button) {
+#ifdef __EMSCRIPTEN__
+    const bool touch = controls.touch[button] || controls.tapped[button];
+    controls.tapped[button] = false;
+    if (touch || web_button(&controls.pad, button)) return true;
+    int x = web_axis(&controls.pad, 0), y = web_axis(&controls.pad, 1);
+#else
+    if (!controls.pad) return false;
+    if (SDL_GetGamepadButton(controls.pad, (SDL_GamepadButton)button)) return true;
+    int x = SDL_GetGamepadAxis(controls.pad, SDL_GAMEPAD_AXIS_LEFTX);
+    int y = SDL_GetGamepadAxis(controls.pad, SDL_GAMEPAD_AXIS_LEFTY);
+#endif
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return x < -16000;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return x > 16000;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return y < -16000;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return y > 16000;
+    default: return false;
+    }
+}
+
 int64_t poll_event(void) {
-    return SDL_PollEvent(&g_event);
+    if (SDL_PollEvent(&g_event)) {
+        if (controls.enabled) gamepad_event(&g_event);
+        return 1;
+    }
+    if (!controls.enabled) return 0;
+#ifdef __EMSCRIPTEN__
+    if (!controls.next) web_gamepads(0, &controls.pad);
+#endif
+    // Drain at most one transition per binding before ending the poll loop.
+    const Uint64 now = SDL_GetTicks();
+    while (controls.next < SDL_GAMEPAD_BUTTON_COUNT) {
+        const int i = controls.next++;
+        const SDL_Scancode code = controls.bindings[i];
+        if (!code) continue;
+        const bool down = button_down(i) && !controls.suspended;
+        const bool repeat = down && controls.held[i];
+        if (down == controls.held[i] && (!repeat || !controls.repeat_at[i] || now < controls.repeat_at[i]))
+            continue;
+        controls.held[i] = down;
+        if (code == SDL_SCANCODE_LEFT || code == SDL_SCANCODE_RIGHT || code == SDL_SCANCODE_DOWN)
+            controls.repeat_at[i] = now + (repeat ? 90 : 280);
+        SDL_zero(g_event);
+        g_event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        g_event.key.scancode = code;
+        g_event.key.key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+        g_event.key.down = down;
+        g_event.key.repeat = repeat;
+        return 1;
+    }
+    controls.next = 0;
+    return 0;
 }
 
 int64_t get_event_type(void) {
@@ -636,6 +761,10 @@ int64_t is_key_pressed(int64_t scancode) {
     const bool *state = SDL_GetKeyboardState(&numkeys);
     if (scancode < 0 || scancode >= numkeys)
         return 0;
+    if (controls.enabled) {
+        for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; ++i)
+            if (controls.held[i] && controls.bindings[i] == scancode) return 1;
+    }
     return state[scancode] ? 1 : 0;
 }
 

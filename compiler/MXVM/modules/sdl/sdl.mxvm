@@ -42,6 +42,7 @@ module sdl {
 
     extern get_keyboard_state
     extern is_key_pressed
+    extern bind_gamepad
     extern get_num_keys
 
     extern set_clipboard_text

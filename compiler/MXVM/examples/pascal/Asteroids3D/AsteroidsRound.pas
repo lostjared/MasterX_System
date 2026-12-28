@@ -44,7 +44,7 @@ var
   Fired, CrashEvent: boolean;
   Destroyed: integer;
   Cooldown, Burst: integer;
-  SmoothYaw, SmoothPitch, SmoothRoll: real;
+  SmoothYaw, SmoothPitch: real;
   Observer, PreviousShip, Wing, Roof: Vector3;
 
 function RoundMode: integer;
@@ -100,7 +100,6 @@ begin
   Ship.Returning := false;
   SmoothYaw := 0.0;
   SmoothPitch := 0.0;
-  SmoothRoll := 0.0;
 end;
 
 procedure SpawnRock(X, Y, Z, VX, VY, VZ, Radius: real; Kind, Generation: integer);
@@ -377,25 +376,22 @@ begin
 end;
 
 procedure Fly(Yaw, Pitch, Roll, Throttle: real);
+var Bank: real;
 begin
   SetVector(PreviousShip, Ship.Position.X, Ship.Position.Y, Ship.Position.Z);
-  SmoothYaw := SmoothYaw + (Yaw - SmoothYaw) * 8.0 * Tick;
-  SmoothPitch := SmoothPitch + (Pitch - SmoothPitch) * 8.0 * Tick;
-  SmoothRoll := SmoothRoll + (Roll - SmoothRoll) * 8.0 * Tick;
+  SmoothYaw := SmoothYaw + (Yaw - SmoothYaw) * 14.0 * Tick;
+  SmoothPitch := SmoothPitch + (Pitch - SmoothPitch) * 14.0 * Tick;
   if fabs(SmoothYaw) > 0.01 then Ship.Yaw := Ship.Yaw + SmoothYaw * 140.0 * Tau / 360.0 * Tick;
   if Ship.Yaw > Tau * 0.5 then Ship.Yaw := Ship.Yaw - Tau;
   if Ship.Yaw < -Tau * 0.5 then Ship.Yaw := Ship.Yaw + Tau;
   if fabs(SmoothPitch) > 0.01 then
     Ship.Pitch := Clamp(Ship.Pitch + SmoothPitch * 77.0 * Tau / 360.0 * Tick, -1.309, 1.309);
-  if fabs(Roll) > 0.01 then Ship.Roll := Ship.Roll + SmoothRoll * 2.44 * Tick
-  else if fabs(SmoothYaw) > 0.01 then Ship.Roll := Ship.Roll + (-SmoothYaw * 0.61 - Ship.Roll) * 5.0 * Tick
-  else Ship.Roll := Ship.Roll * (1.0 - 3.0 * Tick);
-  if Ship.Roll > Tau * 0.5 then Ship.Roll := Ship.Roll - Tau;
-  if Ship.Roll < -Tau * 0.5 then Ship.Roll := Ship.Roll + Tau;
+  { Steer into a shallow bank. Even sustained stick input stays upright. }
+  Bank := Clamp(Roll * 0.78 - SmoothYaw * 0.48, -0.78, 0.78);
+  Ship.Roll := Ship.Roll + (Bank - Ship.Roll) * 7.0 * Tick;
   if Throttle = 0.0 then
   begin
-    if Ship.Speed > 5.0 then Throttle := -0.5;
-    if Ship.Speed < 5.0 then Throttle := 0.5;
+    Throttle := Clamp((5.0 - Ship.Speed) / (28.0 * Tick), -0.5, 0.5);
   end;
   Ship.Speed := Clamp(Ship.Speed + Throttle * 28.0 * Tick, 0.1, 25.0);
   ReturnAssist;

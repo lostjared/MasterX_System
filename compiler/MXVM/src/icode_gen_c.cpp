@@ -177,6 +177,7 @@ const std::unordered_map<std::string, NativeSignature> native_signatures = {
     {"get_relative_mouse_state", {"sdl", "int64_t", "int64_t *, int64_t *", "i"}},
     {"get_keyboard_state", {"sdl", "int64_t", "int64_t *", "i"}},
     {"is_key_pressed", {"sdl", "int64_t", "int64_t", "i"}},
+    {"bind_gamepad", {"sdl", "void", "int64_t, int64_t", nullptr}},
 #define MXVK_SIGNATURE(ret, name, args, call_args) {#name, {"mxvk", #ret, #args, mxvk_return_slot<ret>}},
     MXVK_API_RET(MXVK_SIGNATURE)
 #undef MXVK_SIGNATURE

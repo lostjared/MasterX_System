@@ -40,6 +40,24 @@ begin
   for I := 0 to ShotCapacity - 1 do Require(not ReadShot(I, Shot), 29);
 end;
 
+procedure CheckSteering;
+var I: integer;
+begin
+  srand(244);
+  ResetRound();
+  for I := 1 to 180 do
+  begin
+    StepRound(1.0, 1.0, -1.0, -1.0, false);
+    ReadShip(TestShip);
+    Require(fabs(TestShip.Roll) <= 0.781, 30);
+  end;
+  Require(TestShip.Pitch > 1.30, 31);
+  for I := 1 to 60 do StepRound(0.0, 0.0, 0.0, 0.0, false);
+  ReadShip(TestShip);
+  Require(fabs(TestShip.Roll) < 0.002, 32);
+  Require(fabs(TestShip.Speed - 5.0) < 0.001, 33);
+end;
+
 procedure RenderFrame;
 begin
   Require(DrawFrame(Frame / 60.0), 4);
@@ -98,6 +116,7 @@ begin
   RenderFrame;
   Require(mxvk_snapshot('turn.png') <> 0, 26);
   CheckCannon;
+  CheckSteering;
   mxvk_close();
   writeln('Asteroids 3D camera and rendering checks passed.');
 end.

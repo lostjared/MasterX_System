@@ -30,7 +30,7 @@ namespace pascal {
         "sdl_get_mouse_button", "sdl_get_mouse_buttons", "sdl_get_relative_mouse_x", "sdl_get_relative_mouse_y",
         "sdl_get_relative_mouse_buttons", "sdl_create_rgb_surface", "sdl_free_surface", "sdl_blit_surface",
         "sdl_get_mouse_state", "sdl_get_relative_mouse_state", "sdl_get_keyboard_state", "sdl_is_key_pressed",
-        "sdl_get_num_keys", "sdl_set_clipboard_text", "sdl_get_clipboard_text", "sdl_show_cursor",
+        "sdl_get_num_keys", "sdl_bind_gamepad", "sdl_set_clipboard_text", "sdl_get_clipboard_text", "sdl_show_cursor",
         "sdl_create_texture", "sdl_destroy_texture", "sdl_load_texture", "sdl_load_texture_color_key", "sdl_load_texture_color_key_rgb", "sdl_render_texture",
         "sdl_fill_noise_texture",
         "sdl_update_texture", "sdl_lock_texture", "sdl_unlock_texture", "sdl_get_ticks", "sdl_delay",
@@ -711,6 +711,11 @@ namespace pascal {
                 throw std::runtime_error("Error on line " + std::to_string(lineNum) +
                                          ": sdl_get_keyboard_state requires 1 argument (numkeys_var)");
             visitor.emit_invoke("get_keyboard_state", args);
+        } else if (funcName == "sdl_bind_gamepad") {
+            if (arguments.size() != 2)
+                throw std::runtime_error("Error on line " + std::to_string(lineNum) +
+                                         ": sdl_bind_gamepad requires 2 arguments (button, scancode)");
+            visitor.emit_invoke("bind_gamepad", args);
         } else if (funcName == "sdl_show_cursor") {
             if (arguments.size() != 1)
                 throw std::runtime_error("Error on line " + std::to_string(lineNum) +

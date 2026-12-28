@@ -34,8 +34,8 @@ To package the game as bytecode, run
 
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
-| Rotate | Left / Right | Left stick left / right |
-| Thrust | Up | Left stick up |
+| Rotate | Left / Right | Left stick or D-pad left / right |
+| Thrust | Up | Left stick or D-pad up |
 | Fire | Space | South button or right trigger |
 | Restart at game over | Space | South button or Start |
 | Quit | Escape | Start during play |

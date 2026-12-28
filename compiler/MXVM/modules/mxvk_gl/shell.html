@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>MXVK</title>
+  <title>@target@ · MXVM</title>
   <style>
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
     body { color: #fff; font: 16px system-ui, sans-serif; }
     #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
     #canvas { display: block; outline: none; background: #000; touch-action: none; }
+    #stage.sdl #canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: fill; }
     [hidden] { display: none !important; }
     #message {
       position: absolute;
@@ -23,27 +24,36 @@
       white-space: pre-wrap;
     }
     #message a { color: #b3d7ff; }
-    #fullscreen-button, .touch-button {
+    button {
+      appearance: none;
       border: 1px solid #ffffff88;
-      border-radius: 14px;
+      border-radius: 24px;
       background: #182438d9;
       color: white;
       font: bold 13px system-ui, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
-    #fullscreen-button {
+    #game-tools {
       position: absolute;
       z-index: 2;
       top: max(8px, env(safe-area-inset-top));
       right: max(8px, env(safe-area-inset-right));
-      min-height: 44px;
-      padding: 8px 14px;
-      touch-action: manipulation;
+      display: flex;
+      gap: 6px;
+      max-width: calc(100% - 16px);
     }
-    #touch-controller { display: none; }
-    @media (any-pointer: coarse) {
+    #game-tools button {
+      min-height: 44px;
+      padding: 8px 12px;
+      touch-action: manipulation;
+      cursor: pointer;
+      box-shadow: 0 2px 8px #0006;
+    }
+    #touch-controller, #toggle-controls { display: none; }
+    @media (pointer: coarse) {
+      #toggle-controls { display: block; }
       #touch-controller {
-        --button-size: clamp(44px, 12svh, 64px);
+        --button-size: clamp(40px, min(14svh, 16vw), 72px);
         display: flex;
         position: absolute;
         inset: 0;
@@ -56,33 +66,110 @@
         user-select: none;
         -webkit-user-select: none;
       }
-      .touch-pad, .touch-actions { display: grid; gap: 6px; }
-      .touch-pad { grid-template-columns: repeat(3, var(--button-size)); }
-      .touch-actions { grid-template-columns: repeat(2, var(--button-size)); }
+      .touch-pad, .touch-actions { display: grid; gap: 4px; }
+      .touch-pad { grid-template-columns: repeat(3, var(--button-size)); gap: 1px; }
+      .touch-actions { grid-template-columns: repeat(2, var(--button-size)); gap: 8px; }
+      .touch-actions:has(:only-child) { grid-template-columns: auto; }
       .touch-button {
+        --accent: #87e5ff;
         width: var(--button-size);
         height: var(--button-size);
         padding: 2px;
-        font-size: clamp(10px, 2.9vw, 13px);
+        border: 2px solid var(--accent);
+        border-radius: 50%;
+        background: radial-gradient(circle at 44% 12%, #495972da, #0a1326dd 76%);
+        box-shadow: inset 0 2px 1px #ffffff4d, inset 0 -4px 2px #0006, 0 3px 0 #040b18ac, 0 4px 9px #0006;
+        text-shadow: 0 1px 2px #000;
+        font-size: clamp(9px, calc(var(--button-size) * .195), 13px);
+        line-height: 1.05;
         pointer-events: auto;
         touch-action: none;
         -webkit-touch-callout: none;
       }
-      .touch-button.pressed { background: #3579cde6; border-color: #fff; }
+      .touch-actions button {
+        --accent: #65bbff;
+        display: grid;
+        place-items: center;
+        color: #071827;
+        background: linear-gradient(#ffffff55, transparent 48%, #0002), var(--accent);
+        border: 2px solid #ffffff70;
+        box-shadow: inset 0 2px 1px #ffffff80, inset 0 -4px 2px #0003, 0 0 0 2px #101827d9, 0 4px 0 2px #060d1bc9;
+        font-weight: 800;
+        text-align: center;
+        text-shadow: 0 1px #ffffff40;
+        letter-spacing: -.02em;
+      }
+      .touch-actions button:nth-child(4n+1) { --accent: #41e7a0; }
+      .touch-actions button:nth-child(4n+2) { --accent: #ff797f; }
+      .touch-actions button:nth-child(4n+3) { --accent: #ffd04c; }
+      .touch-pad button { border-radius: 32%; font-size: calc(var(--button-size) * .42); }
+      .touch-button.pressed {
+        color: #101d2c;
+        background: var(--accent);
+        text-shadow: none;
+        box-shadow: inset 0 3px 6px #0005, 0 0 12px var(--accent);
+        transform: translateY(2px);
+      }
       .touch-up { grid-column: 2; grid-row: 1; }
       .touch-left { grid-column: 1; grid-row: 2; }
-      .touch-down { grid-column: 2; grid-row: 2; }
+      .touch-down { grid-column: 2; grid-row: 3; }
       .touch-right { grid-column: 3; grid-row: 2; }
-    }
-    @media (any-pointer: coarse) and (orientation: portrait) {
-      #touch-controller { --button-size: clamp(40px, 16vw, 64px); }
+      .touch-pad:has(.touch-down):has(.touch-left)::before {
+        content: "";
+        grid-area: 2 / 2;
+        border-radius: 32%;
+        background: radial-gradient(#243853bb 30%, #0b1427cc 32%);
+      }
+      .touch-pad:not(:has(.touch-left)) { grid-template-columns: auto; }
+      .touch-pad:not(:has(.touch-left)) button { grid-column: 1; grid-row: auto; }
+      .touch-pad:not(:has(.touch-up)) { grid-template-columns: auto auto; gap: 8px; }
+      .touch-pad:not(:has(.touch-up)) button { grid-column: auto; }
+      .flight-stick {
+        width: clamp(104px, min(35svh, 37vw), 176px);
+        aspect-ratio: 1;
+        margin: 0 0 6px 8px;
+        display: grid;
+        place-items: center;
+        pointer-events: auto;
+        touch-action: none;
+        border-radius: 50%;
+        border: 2px solid #95eaffaa;
+        background: radial-gradient(circle, #11243d30 47%, #8be4ff55 48%, #11243d55 50%, #357ab477);
+        box-shadow: inset 0 0 14px #78ddff55, 0 2px 6px #0007;
+      }
+      .flight-stick::after {
+        content: "";
+        width: 40%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        border: 2px solid #c1f3ff;
+        background: radial-gradient(circle at 42% 26%, #a9edffbb, #428bd0bb 60%, #16345acc);
+        box-shadow: 0 3px 8px #0007;
+        transform: translate(var(--x, 0), var(--y, 0));
+      }
+      .flight-stick + .touch-actions {
+        grid-template-columns: auto auto;
+        align-items: center;
+        margin: 0 6px 6px 0;
+      }
+      .flight-stick + .touch-actions button:first-child {
+        grid-area: 1 / 1 / 3 / 2;
+        width: calc(1.45 * var(--button-size));
+        height: calc(1.45 * var(--button-size));
+        font-size: calc(.3 * var(--button-size));
+      }
+      .flight-stick + .touch-actions button:nth-child(2) { --accent: #ffd04c; }
+      .flight-stick + .touch-actions button:nth-child(3) { --accent: #ff797f; }
     }
   </style>
 </head>
 <body>
   <main id="stage" data-game="@target@">
     <canvas id="canvas" tabindex="-1" aria-label="Game canvas"></canvas>
-    <button id="fullscreen-button" type="button" aria-pressed="false" hidden>Fullscreen</button>
+    <div id="game-tools">
+      <button id="toggle-controls" type="button" aria-controls="touch-controller" aria-expanded="true" hidden>Hide controls</button>
+      <button id="fullscreen-button" type="button" aria-pressed="false">Fullscreen</button>
+    </div>
     <div id="touch-controller" role="group" aria-label="Touch game controller" hidden>
       <div class="touch-pad"></div>
       <div class="touch-actions"></div>
@@ -98,24 +185,44 @@
       const restart = document.getElementById("restart");
       const fullscreen = document.getElementById("fullscreen-button");
       const controller = document.getElementById("touch-controller");
-      const coarsePointer = matchMedia("(any-pointer: coarse)");
+      const toggle = document.getElementById("toggle-controls");
+      const coarsePointer = matchMedia("(pointer: coarse)");
+      const arrows = ["up", "left", "down", "right"];
       const profiles = {
+        // SDL3 sends controller button numbers into the Pascal game's bindings.
+        breakout: {sdl: true, directions: ["left", "right"], actions: []},
+        columns: {sdl: true, directions: arrows, actions: [["Colors", 0], ["Restart", 6]]},
+        masterpiece: {
+          sdl: true, directions: arrows,
+          actions: [["Start / Turn", 0], ["Drop", 1], ["Shift ↓", 2], ["Shift ↑", 3],
+                    ["Pause", 6]]
+        },
+        puzzledrop: {
+          sdl: true, directions: arrows,
+          actions: [["Turn ↶", 0], ["Turn ↷", 1], ["Shift ↑", 2], ["Shift ↓", 3], ["New", 6]]
+        },
+        spaceshooter: {sdl: true, directions: arrows, actions: [["Fire", 0], ["Start", 6]]},
+        supermasterkong: {
+          sdl: true, directions: arrows,
+          actions: [["Jump", 0], ["Shoot", 1], ["Start", 6], ["Erase", 4]]
+        },
+        tetris: {sdl: true, directions: arrows, actions: [["Rotate", 0], ["Start", 6]]},
         darkside: {
           directions: ["up", "left", "down", "right"],
           actions: [["Zoom −", "Minus"], ["Zoom +", "Equal"]]
         },
         mutatris: {
           directions: ["up", "left", "down", "right"],
-          actions: [["Start", "Enter"], ["Back", "Escape"], ["Rotate", "KeyA"],
+          actions: [["Start", "Enter"], ["Rotate", "KeyA"],
                     ["Colors", "KeyW"], ["Drop", "KeyS"]]
         },
         asteroids: {
           directions: ["up", "left", "right"],
-          actions: [["Fire", "Space"], ["Back", "Escape"]]
+          actions: [["Fire", "Space"]]
         },
         asteroids3d: {
-          directions: ["up", "left", "down", "right"],
-          actions: [["Fire", "Space"], ["Pitch up", "KeyW"], ["Pitch down", "KeyS"], ["Back", "Escape"]]
+          stick: true, directions: [],
+          actions: [["Fire", "Space"], ["Boost", "KeyE"], ["Brake", "KeyQ"]]
         },
         defender: {
           directions: ["up", "left", "down", "right"],
@@ -124,16 +231,16 @@
         },
         lostmasterpiece2: {
           directions: ["up", "left", "down", "right"],
-          actions: [["Drop / Start", "Enter"], ["Rotate", "Space"], ["Colors", "ArrowUp"], ["Back", "Escape"]]
+          actions: [["Drop / Start", "Enter"], ["Rotate", "Space"], ["Colors", "ArrowUp"]]
         },
         pong: {
           directions: ["up", "down"],
           actions: [["New match", "KeyR"], ["Reset view", "Enter"],
-                    ["Wireframe", "Space"], ["Quit", "Escape"]]
+                    ["Wire", "Space"], ["Quit", "Escape"]]
         },
         tetris3d: {
           directions: ["up", "left", "down", "right"],
-          actions: [["Start", "Enter"], ["Drop", "KeyZ"], ["Letter", "Space"], ["Back", "Escape"]]
+          actions: [["Start", "Enter"], ["Drop", "KeyZ"], ["Letter", "Space"]]
         },
         breakout3d: {
           directions: ["left", "right"],
@@ -142,6 +249,7 @@
         }
       };
       const profile = profiles[stage.dataset.game];
+      stage.classList.toggle("sdl", !!profile?.sdl);
       const directions = {
         up: ["▲", "ArrowUp"], left: ["◀", "ArrowLeft"],
         down: ["▼", "ArrowDown"], right: ["▶", "ArrowRight"]
@@ -150,14 +258,14 @@
         ArrowLeft: ["ArrowLeft", 37], ArrowUp: ["ArrowUp", 38],
         ArrowRight: ["ArrowRight", 39], ArrowDown: ["ArrowDown", 40],
         Enter: ["Enter", 13], Escape: ["Escape", 27], Space: [" ", 32], Backspace: ["Backspace", 8],
-        KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83], KeyQ: ["q", 81],
+        KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83], KeyQ: ["q", 81], KeyE: ["e", 69],
         KeyZ: ["z", 90], KeyX: ["x", 88], KeyD: ["d", 68], KeyR: ["r", 82],
         Minus: ["-", 189], Equal: ["=", 187]
       };
       const pointers = new Map();
 
       function fitCanvas() {
-        if (!canvas.width || !canvas.height) return;
+        if (profile?.sdl || !canvas.width || !canvas.height) return;
         const scale = Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height);
         canvas.style.width = canvas.width * scale + "px";
         canvas.style.height = canvas.height * scale + "px";
@@ -173,6 +281,10 @@
       }
 
       function sendKey(type, code) {
+        if (profile.sdl) {
+          Module._mxvm_touch(Number(code), type === "keydown" ? 1 : 0);
+          return;
+        }
         const [key, number] = keys[code];
         const event = new KeyboardEvent(type, {key, code, bubbles: true, cancelable: true});
         // SDL also reads the legacy numeric key properties.
@@ -188,11 +300,53 @@
         pointers.delete(pointerId);
         if ([...pointers.values()].includes(button)) return;
         button.classList.remove("pressed");
+        if ([...pointers.values()].some(other => other.dataset.code === button.dataset.code)) return;
         sendKey("keyup", button.dataset.code);
       }
 
+      let releaseStick;
       function releaseAll() {
+        releaseStick?.();
         for (const pointerId of pointers.keys()) release(pointerId);
+      }
+
+      function addStick(pad) {
+        pad.className = "flight-stick";
+        pad.setAttribute("role", "group");
+        pad.setAttribute("aria-label", "Drag to steer");
+        let pointer = null;
+        function steer(event) {
+          if (event.pointerId !== pointer) return;
+          const rect = pad.getBoundingClientRect();
+          const dx = event.clientX - rect.left - rect.width / 2;
+          const dy = event.clientY - rect.top - rect.height / 2;
+          const radius = rect.width * .3;
+          const scale = 1 / Math.max(radius, Math.hypot(dx, dy));
+          pad.style.setProperty("--x", dx * scale * radius + "px");
+          pad.style.setProperty("--y", dy * scale * radius + "px");
+          Module._mxvk_touch_stick(dx * scale, dy * scale);
+        }
+        releaseStick = () => {
+          if (pointer === null) return;
+          pointer = null;
+          pad.style.removeProperty("--x");
+          pad.style.removeProperty("--y");
+          Module._mxvk_touch_stick(0, 0);
+        };
+        pad.addEventListener("pointerdown", event => {
+          if (pointer !== null || event.button !== 0 || controller.hidden) return;
+          event.preventDefault();
+          canvas.focus({preventScroll: true});
+          pad.setPointerCapture(event.pointerId);
+          pointer = event.pointerId;
+          steer(event);
+        });
+        pad.addEventListener("pointermove", steer);
+        for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+          pad.addEventListener(type, event => {
+            if (event.pointerId === pointer) releaseStick();
+          });
+        window.addEventListener("resize", releaseAll);
       }
 
       function addButton(container, label, code, direction = "") {
@@ -200,7 +354,8 @@
         button.type = "button";
         button.tabIndex = -1;
         button.className = "touch-button";
-        button.dataset.code = code;
+        button.dataset.code = direction && profile.sdl
+          ? {up: 11, down: 12, left: 13, right: 14}[direction] : code;
         button.textContent = label;
         if (direction) {
           button.classList.add("touch-" + direction);
@@ -212,10 +367,10 @@
           event.preventDefault();
           canvas.focus({preventScroll: true});
           button.setPointerCapture(event.pointerId);
-          const pressed = button.classList.contains("pressed");
+          const pressed = [...pointers.values()].some(other => other.dataset.code === button.dataset.code);
           pointers.set(event.pointerId, button);
           button.classList.add("pressed");
-          if (!pressed) sendKey("keydown", code);
+          if (!pressed) sendKey("keydown", button.dataset.code);
         });
         for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
           button.addEventListener(type, event => release(event.pointerId));
@@ -225,6 +380,7 @@
       if (profile) {
         const pad = controller.querySelector(".touch-pad");
         const actions = controller.querySelector(".touch-actions");
+        if (profile.stick) addStick(pad);
         for (const direction of profile.directions) addButton(pad, ...directions[direction], direction);
         for (const [label, code] of profile.actions) addButton(actions, label, code);
       }
@@ -238,6 +394,13 @@
         if (document.hidden) releaseAll();
       });
       coarsePointer.addEventListener("change", releaseAll);
+      toggle.addEventListener("click", () => {
+        releaseAll();
+        controller.hidden = !controller.hidden;
+        toggle.setAttribute("aria-expanded", String(!controller.hidden));
+        toggle.textContent = controller.hidden ? "Show controls" : "Hide controls";
+        canvas.focus({preventScroll: true});
+      });
 
       const requestFullscreen = stage.requestFullscreen || stage.webkitRequestFullscreen;
       const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
@@ -246,10 +409,14 @@
         fullscreen.setAttribute("aria-pressed", String(active));
         fullscreen.textContent = active ? "Exit fullscreen" : "Fullscreen";
         fitCanvas();
+        if (profile?.sdl) requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
       }
 
-      if (requestFullscreen && document.fullscreenEnabled !== false) fullscreen.hidden = false;
       fullscreen.addEventListener("click", async () => {
+        if (!requestFullscreen || document.fullscreenEnabled === false) {
+          fullscreen.textContent = "Fullscreen unavailable";
+          return;
+        }
         try {
           if (fullscreenElement() === stage) {
             const exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -269,25 +436,30 @@
       canvas.addEventListener("webglcontextlost", event => {
         event.preventDefault();
         releaseAll();
-        controller.hidden = true;
+        controller.hidden = toggle.hidden = true;
         showStatus("The graphics context was lost. Reload to restart.");
       });
 
       return {
         canvas,
+        locateFile(file, prefix) {
+          // Keep the compiled game in sync with its versioned loader.
+          const loader = document.querySelector('script[src*=".js?v="]');
+          return prefix + file + (loader && file.endsWith(".wasm") ? new URL(loader.src).search : "");
+        },
         setStatus(text) { showStatus(text); },
         printErr(text) {
           console.error(text);
           if (String(text).startsWith("mxvk_gl:")) showStatus(text);
         },
         onRuntimeInitialized() {
-          controller.hidden = !profile;
+          controller.hidden = toggle.hidden = !profile;
           showStatus("");
           canvas.focus({preventScroll: true});
         },
         onExit() {
           releaseAll();
-          controller.hidden = true;
+          controller.hidden = toggle.hidden = true;
           restart.hidden = false;
           message.hidden = false;
         },

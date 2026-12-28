@@ -33,6 +33,9 @@ original binary format.
 | Shoot | S |
 | Quit | Escape |
 
+Use the D-pad or left stick for menus and movement. Start confirms, South
+jumps, East shoots and Back erases the last character during name entry.
+
 ## Source units
 
 - `SuperMasterKong.pas` runs the SDL event loop.

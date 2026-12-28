@@ -302,6 +302,7 @@ extern "C" mxvm::NativeInvoke mxvm_native_lookup_v1(const char *name) noexcept {
         bind<free_surface, Arguments::sdl>("mxvm_sdl_free_surface"),
         bind<blit_surface, Arguments::sdl>("mxvm_sdl_blit_surface"),
         bind<is_key_pressed, Arguments::sdl>("mxvm_sdl_is_key_pressed"),
+        bind<bind_gamepad, Arguments::sdl>("mxvm_sdl_bind_gamepad"),
         bind<get_num_keys, Arguments::sdl>("mxvm_sdl_get_num_keys"),
         bind<set_clipboard_text, Arguments::sdl>("mxvm_sdl_set_clipboard_text"),
         bind<get_clipboard_text, Arguments::sdl>("mxvm_sdl_get_clipboard_text"),

@@ -34,6 +34,13 @@ foreach(source IN LISTS pascal_sources)
     )
 
     if(result EQUAL 0)
+        # Negative call arguments in AsteroidsRound once modified the shared
+        # 0.0 literal, corrupting every subsequent ship reset.
+        file(STRINGS "${output}" constant_writes
+            REGEX "^[ \t]*(add|sub|mul|div|mod|mov)[ \t]+real_const_[0-9]+,")
+        if(constant_writes)
+            message(FATAL_ERROR "${source} writes to a real constant: ${constant_writes}")
+        endif()
         message(STATUS "[PASS] ${source}")
     else()
         list(APPEND failures "${source}")

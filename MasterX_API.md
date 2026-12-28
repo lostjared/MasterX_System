@@ -703,6 +703,25 @@ Both editors provide **Edit > Undo** (Ctrl+Z), **Redo** (Ctrl+Y),
 **Find** (Ctrl+F), **Find Next** (Ctrl+G),
 **Replace** (Ctrl+H), and **Replace All**.
 
+### SDL3 gamepads in MXVM Pascal
+
+After `sdl_init()`, call `sdl_bind_gamepad(button, scancode)` once for each
+action. Use SDL3 gamepad button numbers and **scancodes**. The first binding
+also maps the left stick and D-pad to the arrow keys. A scancode of zero
+disables a binding. Drain `sdl_poll_event()` every frame before checking
+`sdl_is_key_pressed()`. The module reports key down and up events for
+mapped buttons, including repeats for Left, Right and Down.
+
+```pascal
+{ South fires with Space. Start selects with Enter. }
+sdl_bind_gamepad(0, 44);
+sdl_bind_gamepad(6, 40);
+```
+
+See [Space Shooter](compiler/MXVM/src/frontend/pas/spaceshooter/space.pas)
+for a complete example and the [browser build guide](compiler/MXVM/modules/mxvk_gl/README.md)
+for touch controls.
+
 ### MXVK calls in MXVM Pascal
 
 The [Space Rox example](compiler/MXVM/src/frontend/pas/Asteroids/README.md)

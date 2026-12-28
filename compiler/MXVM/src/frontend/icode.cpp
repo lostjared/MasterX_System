@@ -464,9 +464,9 @@ namespace pascal {
                     break;
                 }
 
-                // Arithmetic ops require a variable as operand 1 (it's the destination).
-                // Don't propagate constants into that position.
-                if (!movSrc.empty() && (std::isdigit((unsigned char)movSrc[0]) || movSrc[0] == '-' || movSrc[0] == '"' || movSrc[0] == '\''))
+                // Arithmetic writes its first operand. A named source (including
+                // a pooled real constant) can be read by a later call or frame.
+                if (!isRegisterName(movSrc))
                     continue;
 
                 bool srcUsedLater = false;

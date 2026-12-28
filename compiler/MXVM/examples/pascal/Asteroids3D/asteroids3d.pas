@@ -16,7 +16,7 @@ const
 var
   InputRunning, Inverted, MouseLook, ConsoleReady, InputFire, Start, PadEast: boolean;
   WasStart, WasEast, PadOpen, PadSouth, PadWest, PadNorth: boolean;
-  WasPadWest, WasPadNorth: boolean;
+  WasPadWest, WasPadNorth, Dragging: boolean;
   PadCount, Music, Cannon, Impact, Crash, BeforeHits, InputKey, Status, Previous, Now, Pending, Elapsed: integer;
   InputYaw, InputPitch, InputRoll, InputThrottle, LastX, LastY, InputX, InputY, StartSeconds: real;
   InputLine: string;
@@ -50,6 +50,7 @@ begin
   ResetRound;
   ResetCamera;
   MouseLook := false;
+  Dragging := false;
   KeyboardYaw := 0.0;
   KeyboardPitch := 0.0;
   KeyboardRoll := 0.0;
@@ -60,6 +61,7 @@ end;
 procedure ToggleMouseLook;
 begin
   MouseLook := not MouseLook;
+  Dragging := false;
   LastX := mxvk_mouse_x();
   LastY := mxvk_mouse_y();
 end;
@@ -150,7 +152,9 @@ begin
   end
   else if RoundMode() <> Playing then
   begin
-    if (InputKey = 13) or (InputKey = 1073741912) or (PadSouth and not WasStart) or (Pad(6) <> 0) then
+    { Require a fresh Fire press so holding it through the last shot won't restart. }
+    if (InputKey = 13) or (InputKey = 1073741912) or (Pad(6) <> 0) or
+       ((PadSouth or (Held(32) <> 0) or (InputKey = 32)) and not WasStart) then
       StartIntro();
   end
   else
@@ -169,17 +173,22 @@ begin
 
   if RoundMode() <> Playing then exit;
   PitchKey := 0.0;
-  if not MouseLook then PitchKey := Held(119) - Held(115);
   YawKey := Held(KeyLeft) - Held(KeyRight);
-  RollKey := Held(100) - Held(97);
-  KeyboardYaw := Ramp(KeyboardYaw, YawKey, 3.2);
-  KeyboardRoll := Ramp(KeyboardRoll, RollKey, 3.0);
-  KeyboardPitch := Ramp(KeyboardPitch, PitchKey, 2.8);
+  RollKey := 0.0;
+  if MouseLook then RollKey := Held(100) - Held(97)
+  else
+  begin
+    YawKey := Clamp(YawKey + Held(97) - Held(100), -1.0, 1.0);
+    PitchKey := Clamp(Held(KeyUp) - Held(KeyDown) + Held(119) - Held(115), -1.0, 1.0);
+  end;
+  KeyboardYaw := Ramp(KeyboardYaw, YawKey, 6.0);
+  KeyboardRoll := Ramp(KeyboardRoll, RollKey, 6.0);
+  KeyboardPitch := Ramp(KeyboardPitch, PitchKey, 6.0);
   InputYaw := KeyboardYaw + Pad(13) - Pad(14) - Axis(0);
   InputRoll := KeyboardRoll + Axis(2);
-  InputPitch := KeyboardPitch - Axis(3);
-  InputThrottle := Pad(9) - Pad(10) + Pad(11) - Pad(12);
-  InputFire := (Held(32) <> 0) or PadSouth or (Axis(5) > 0.0);
+  InputPitch := KeyboardPitch - Axis(1) - Axis(3);
+  InputThrottle := Held(101) - Held(113) + Pad(9) - Pad(10) + Pad(11) - Pad(12);
+  InputFire := (Held(32) <> 0) or PadSouth or (Axis(5) > 0.0) or (mxvk_mouse_button_down(1) <> 0);
   if MouseLook then
   begin
     InputX := mxvk_mouse_x();
@@ -190,9 +199,22 @@ begin
     LastX := InputX;
     LastY := InputY;
     InputThrottle := InputThrottle + Held(119) - Held(115);
-    InputFire := InputFire or (mxvk_mouse_button_down(1) <> 0);
   end
-  else InputThrottle := InputThrottle + Held(KeyUp) - Held(KeyDown);
+  else if mxvk_mouse_button_down(1) <> 0 then
+  begin
+    { Drag from the press point like a thumbstick. Hold still to fire straight. }
+    InputX := mxvk_mouse_x();
+    InputY := mxvk_mouse_y();
+    if not Dragging then
+    begin
+      LastX := InputX;
+      LastY := InputY;
+      Dragging := true;
+    end;
+    InputYaw := InputYaw + (LastX - InputX) / 140.0;
+    InputPitch := InputPitch + (LastY - InputY) / 140.0;
+  end
+  else Dragging := false;
   if Inverted then InputPitch := -InputPitch;
   InputYaw := Clamp(InputYaw, -1.0, 1.0);
   InputPitch := Clamp(InputPitch, -1.0, 1.0);

@@ -27,14 +27,18 @@ Emscripten, for example Linux tools when building in WSL.
 Open [Dark Side](http://127.0.0.1:8000/darkside/darkside.html) or
 [Mutatris](http://127.0.0.1:8000/mutatris/mutatris.html). Each page starts
 automatically and fits the game to the viewport with black bars as needed.
-Touch devices show a D-pad and action buttons. Select **Fullscreen** to
-expand the game and controller together. Browsers may wait for your first
+Touch devices show a D-pad and colored action buttons. Use **Hide controls**
+or **Show controls** beside **Fullscreen**. Fullscreen stays at the top
+right and expands the game and controls together when the browser allows it.
+Press a button on a connected standard gamepad with the page focused to
+activate it. Serve the games over HTTPS or localhost. Browsers may wait for your first
 interaction before playing sound. Keep each page with its `.js`, `.wasm`,
 and `.data` files when deploying it.
 
 In Dark Side, drag or use the arrows to orbit the prism and use the mouse
 wheel or the minus and equals keys to zoom. The touch controller provides
-the same orbit and zoom controls.
+the same orbit and zoom controls. The left stick or D-pad orbits the prism.
+South zooms in and East zooms out.
 
 To also build Space Rox, stage its assets using the
 [Asteroids instructions](../../src/frontend/pas/Asteroids/README.md) and
@@ -52,6 +56,31 @@ directory **containing** `data/`. You can enable several games together.
 | [Breakout 3D](../../examples/pascal/Breakout3D/README.md) | `MXVK_GL_BREAKOUT3D_ASSETS` | [Open Breakout 3D](http://127.0.0.1:8000/breakout3d/breakout3d.html) |
 | [Tetris 3D](../../examples/pascal/Tetris3D/README.md) | `MXVK_GL_TETRIS3D_ASSETS` | [Open Tetris 3D](http://127.0.0.1:8000/tetris3d/tetris3d.html) |
 | [Pong](../../examples/pascal/Pong/README.md) | `MXVK_GL_PONG_ASSETS` | [Open Pong](http://127.0.0.1:8000/pong/pong.html) |
+| [LostMasterPiece2](../../examples/pascal/LostMasterPiece2/README.md) | `MXVK_GL_LOSTMASTERPIECE2_ASSETS` | [Open LostMasterPiece2](http://127.0.0.1:8000/lostmasterpiece2/lostmasterpiece2.html) |
+
+## Package the Pascal games
+
+Build the host tools and SDL module from this checkout with `WITH_SDL=ON`
+and `WITH_MXVK=ON`. Configure the WebGL build above with all seven optional
+asset directories. Activate Emscripten and set `SDL_WASM_PREFIX` to a prefix
+with SDL3 and SDL3_ttf headers in `include/` and their WebAssembly static
+libraries in `lib/`. The SDL3 link uses the Emscripten emdawnwebgpu port.
+From the repository root, run
+
+```sh
+python3 compiler/MXVM/examples/pascal/build_web.py --host build/linux-mxvm \
+  --sdk "$SDL_WASM_PREFIX" --build build/ports-work --gl build/mxvk-gl --output build/ports-dist
+python3 -m http.server 8000 --bind 127.0.0.1 --directory build/ports-dist
+```
+
+Each output folder contains its own `index.html` and runtime files. The page
+uses a hash of the JavaScript file as its URL version so browsers fetch a
+new copy whenever the script changes. Omit
+`--gl` to build only the seven SDL3 games. They share the HTML controls
+with WebGL and pass button changes to `mxvm_touch` in the SDL3 module.
+Only SDL3 links `web_viewport.c`. It fits the drawing area to the browser
+and preserves the game's logical resolution, including when rendering at
+a lower resolution than the initial window.
 
 ## Link another app
 

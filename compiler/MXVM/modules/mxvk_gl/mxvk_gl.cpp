@@ -9,6 +9,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
+#include "../web_gamepad.h"
 #endif
 
 #include <cstddef>
@@ -155,6 +156,9 @@ struct Window {
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
     SDL_GameController *gamepad = nullptr;
+    EmscriptenGamepadEvent browser_pad{};
+    int browser_index = -1, browser_count = 0;
+    double stick_x = 0, stick_y = 0;
     bool running = false, headless = false, vsync = true, frame = false, readback = false;
     bool audio = false, ttf = false, image = false, post_time = false;
     int width = 0, height = 0, fixed_width = 0, fixed_height = 0;
@@ -501,7 +505,22 @@ void draw_console(Window &w, int width, int height) {
     glDisable(GL_SCISSOR_TEST);
 }
 
+void sample_gamepads(Window &w) {
+    w.browser_count = web_gamepads(w.browser_index, &w.browser_pad);
+    // While held, the touch stick supplies the first pad's left axes.
+    // Keep physical buttons, triggers and the right stick available.
+    if (w.stick_x == 0 && w.stick_y == 0) return;
+    if (w.browser_count == 0) w.browser_count = 1;
+    if (w.browser_index != 0) return;
+    if (!w.browser_pad.connected) w.browser_pad = {};
+    w.browser_pad.connected = true;
+    if (w.browser_pad.numAxes < 2) w.browser_pad.numAxes = 2;
+    w.browser_pad.axis[0] = w.stick_x;
+    w.browser_pad.axis[1] = w.stick_y;
+}
+
 void pump(Window &w) {
+    sample_gamepads(w);
     SDL_Event event;
     auto &console = w.console;
     while (SDL_PollEvent(&event)) {
@@ -783,8 +802,16 @@ float mxvk_mouse_y(void) {
     return y;
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE void mxvk_touch_stick(double x, double y) {
+    if (!window) return;
+    window->stick_x = x >= -1 && x <= 1 ? x : 0;
+    window->stick_y = y >= -1 && y <= 1 ? y : 0;
+}
+
 int mxvk_gamepads(void) {
     int count = 0;
+    if (window && !window->headless && window->browser_count)
+        return window->browser_count;
     if (window && !window->headless)
         for (int i = 0, size = SDL_NumJoysticks(); i < size; ++i)
             if (SDL_IsGameController(i)) ++count;
@@ -794,6 +821,14 @@ int mxvk_gamepads(void) {
 int mxvk_gamepad_open(int index) {
     if (!window || window->headless || index < 0)
         return 0;
+    // SDL2's controller database may not recognize browser joystick names.
+    if (window->browser_count) {
+        if (index >= window->browser_count) return 0;
+        mxvk_gamepad_close();
+        window->browser_index = index;
+        sample_gamepads(*window);
+        return window->browser_pad.connected;
+    }
     for (int i = 0, size = SDL_NumJoysticks(); i < size; ++i) {
         if (SDL_IsGameController(i) && index-- == 0) {
             auto *pad = SDL_GameControllerOpen(i);
@@ -808,17 +843,25 @@ int mxvk_gamepad_open(int index) {
 }
 
 void mxvk_gamepad_close(void) {
+    if (window) {
+        window->browser_index = -1;
+        window->browser_pad.connected = false;
+    }
     if (window && window->gamepad)
         SDL_GameControllerClose(std::exchange(window->gamepad, nullptr));
 }
 
 int mxvk_gamepad_button(int button) {
+    if (window && window->browser_index >= 0)
+        return web_button(&window->browser_pad, button);
     if (!window || !window->gamepad || button < 0 || button >= SDL_CONTROLLER_BUTTON_MAX)
         return 0;
     return SDL_GameControllerGetButton(window->gamepad, static_cast<SDL_GameControllerButton>(button));
 }
 
 int mxvk_gamepad_axis(int axis) {
+    if (window && window->browser_index >= 0)
+        return web_axis(&window->browser_pad, axis);
     if (!window || !window->gamepad || axis < 0 || axis >= SDL_CONTROLLER_AXIS_MAX)
         return 0;
     return SDL_GameControllerGetAxis(window->gamepad, static_cast<SDL_GameControllerAxis>(axis));

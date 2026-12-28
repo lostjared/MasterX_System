@@ -694,6 +694,10 @@ begin
     halt(EXIT_FAILURE);
   end;
 
+  { A fires, Start begins a game. }
+  sdl_bind_gamepad(0, 44);
+  sdl_bind_gamepad(6, 40);
+  sdl_bind_gamepad(4, 41);
   window_id := sdl_create_window('Space Shooter', 100, 100, WIDTH, HEIGHT, SDL_WINDOW_SHOWN);
   if window_id = -1 then
   begin

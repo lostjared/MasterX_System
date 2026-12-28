@@ -4,7 +4,7 @@ uses LostBoard, LostView;
 var
   Game: BoardState;
   Screen, Key, Previous, Now, Delta, Elapsed, Status: integer;
-  Held, PreviousButton, StartX, StartY, LastTap: integer;
+  Held, PreviousButton, StartX, StartY, LastTap, PadCount: integer;
   Running, Pad: boolean;
 
 procedure SwitchTo(Value: integer);
@@ -19,14 +19,23 @@ begin
 end;
 
 function PadKey: integer;
+var Count: integer;
 begin
   result := 0;
+  Count := mxvk_gamepads();
+  if Count <> PadCount then
+  begin
+    mxvk_gamepad_close();
+    PadCount := Count;
+    Pad := false;
+    if Count > 0 then Pad := mxvk_gamepad_open(0) <> 0;
+  end;
   if not Pad then exit;
   if mxvk_gamepad_button(11) <> 0 then result := 1073741906;
   if mxvk_gamepad_button(12) <> 0 then result := 1073741905;
   if mxvk_gamepad_button(13) <> 0 then result := 1073741904;
   if mxvk_gamepad_button(14) <> 0 then result := 1073741903;
-  if mxvk_gamepad_button(0) <> 0 then result := 13;
+  if (mxvk_gamepad_button(0) <> 0) or (mxvk_gamepad_button(6) <> 0) then result := 13;
   if mxvk_gamepad_button(1) <> 0 then result := 32;
   if mxvk_gamepad_button(4) <> 0 then result := 27;
 end;
@@ -96,7 +105,6 @@ begin
     mxvk_close();
     halt(2);
   end;
-  if mxvk_gamepads() > 0 then Pad := mxvk_gamepad_open(0) <> 0;
   Previous := mxvk_ticks();
   srand(Previous);
   LastTap := -1000;

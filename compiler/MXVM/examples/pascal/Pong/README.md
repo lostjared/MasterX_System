@@ -13,9 +13,9 @@ hit sound. Vulkan and WebGL share the Pascal match logic and shaders.
 | Up / Down, pointer motion, or left stick and D-pad | Move the blue paddle |
 | W / A / S / D, pointer drag, or right stick | Rotate the view |
 | Page Up / Page Down, wheel, shoulders, or triggers | Zoom |
-| Q / Enter | Reset rotation / reset rotation and zoom |
-| Space | Toggle wireframe |
-| R | Reset scores and restart the match |
+| Q / Enter | Reset rotation / reset rotation and zoom (gamepad South) |
+| Space or gamepad West | Toggle wireframe |
+| R or gamepad Start | Reset scores and restart the match |
 | Escape or gamepad Back | Quit |
 
 The browser page adds touch buttons for the paddle, match reset, camera reset,

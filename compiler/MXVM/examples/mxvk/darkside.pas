@@ -18,6 +18,8 @@ var
   Elapsed, FrameSeconds, Spin, YawDegrees, PitchDegrees, Distance: real;
   LastX, LastY, X, Y, Yaw, Pitch, Horizontal, EyeX, EyeY, EyeZ: real;
   Held, Dragging, TitleWidth, TitleX: integer;
+  PadCount: integer;
+  PadReady: boolean;
 
 function Clamp(Value, Low, High: real): real;
 begin
@@ -27,6 +29,7 @@ begin
 end;
 
 function DrawFrame: integer;
+var Count, StickX, StickY: integer;
 begin
   X := mxvk_mouse_x();
   Y := mxvk_mouse_y();
@@ -44,6 +47,25 @@ begin
   NowTicks := mxvk_ticks();
   FrameSeconds := Clamp((NowTicks - PreviousTicks) / 1000.0, 0.0, 0.1);
   PreviousTicks := NowTicks;
+  Count := mxvk_gamepads();
+  if Count <> PadCount then
+  begin
+    mxvk_gamepad_close();
+    PadCount := Count;
+    PadReady := false;
+    if Count > 0 then PadReady := mxvk_gamepad_open(0) <> 0;
+  end;
+  if PadReady then
+  begin
+    StickX := mxvk_gamepad_axis(0);
+    StickY := mxvk_gamepad_axis(1);
+    if (StickX < -16000) or (mxvk_gamepad_button(13) <> 0) then YawDegrees := YawDegrees - 75.0 * FrameSeconds;
+    if (StickX > 16000) or (mxvk_gamepad_button(14) <> 0) then YawDegrees := YawDegrees + 75.0 * FrameSeconds;
+    if (StickY < -16000) or (mxvk_gamepad_button(11) <> 0) then PitchDegrees := PitchDegrees - 60.0 * FrameSeconds;
+    if (StickY > 16000) or (mxvk_gamepad_button(12) <> 0) then PitchDegrees := PitchDegrees + 60.0 * FrameSeconds;
+    if mxvk_gamepad_button(0) <> 0 then Distance := Distance - 2.5 * FrameSeconds;
+    if mxvk_gamepad_button(1) <> 0 then Distance := Distance + 2.5 * FrameSeconds;
+  end;
   if mxvk_key_down(KeyLeft) <> 0 then YawDegrees := YawDegrees - 75.0 * FrameSeconds;
   if mxvk_key_down(KeyRight) <> 0 then YawDegrees := YawDegrees + 75.0 * FrameSeconds;
   if mxvk_key_down(KeyUp) <> 0 then PitchDegrees := PitchDegrees - 60.0 * FrameSeconds;
@@ -122,5 +144,6 @@ begin
   begin
     if DrawFrame <> 0 then break;
   end;
+  mxvk_gamepad_close();
   mxvk_close();
 end.

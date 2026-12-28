@@ -70,6 +70,11 @@ begin
     writeln('Could not initialize SDL.');
     exit;
   end;
+  { A jumps, B shoots, Start selects or enters a level. }
+  sdl_bind_gamepad(0, 4);
+  sdl_bind_gamepad(1, 22);
+  sdl_bind_gamepad(6, 40);
+  sdl_bind_gamepad(4, 42);
   WindowID := sdl_create_window('SuperMasterKong', 100, 100, ScreenWidth, ScreenHeight, 0);
   if WindowID < 0 then
   begin

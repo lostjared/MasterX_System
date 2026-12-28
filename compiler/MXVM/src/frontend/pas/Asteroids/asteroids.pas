@@ -67,9 +67,9 @@ begin
       end;
     end
     else CenterFrames := 0;
-    TurnLeft := TurnLeft or (RawX - RestX < -16000);
-    TurnRight := TurnRight or (RawX - RestX > 16000);
-    Thrust := Thrust or (RawY - RestY < -12000);
+    TurnLeft := TurnLeft or (RawX - RestX < -16000) or (mxvk_gamepad_button(13) <> 0);
+    TurnRight := TurnRight or (RawX - RestX > 16000) or (mxvk_gamepad_button(14) <> 0);
+    Thrust := Thrust or (RawY - RestY < -12000) or (mxvk_gamepad_button(11) <> 0);
     Restart := Restart or Start or (mxvk_gamepad_button(PadSouth) <> 0);
     Fire := Fire or (mxvk_gamepad_button(PadSouth) <> 0) or
                    (mxvk_gamepad_axis(AxisRightTrigger) > 12000);

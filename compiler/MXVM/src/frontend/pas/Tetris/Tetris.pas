@@ -355,6 +355,10 @@ end;
 
 begin
   sdl_init();
+  { A rotates, Start restarts. }
+  sdl_bind_gamepad(0, 82);
+  sdl_bind_gamepad(6, 40);
+  sdl_bind_gamepad(4, 41);
   window_id := sdl_create_window('MXVM Blocks', 100, 100, WIN_W, WIN_H, 0);
   renderer_id := sdl_create_renderer(window_id, -1, 0);
 

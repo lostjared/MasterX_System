@@ -278,6 +278,8 @@ begin
     halt(EXIT_FAILURE);
   end;
 
+  { D-pad or left stick moves the paddle. Back exits. }
+  sdl_bind_gamepad(4, 41);
   window_id := sdl_create_window(title, xval, yval, wval, hval, SDL_WINDOW_SHOWN);
   if window_id = -1 then
   begin

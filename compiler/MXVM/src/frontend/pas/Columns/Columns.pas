@@ -363,6 +363,10 @@ var
 begin
   if sdl_init() <> 0 then
     halt(1);
+  { A cycles colors or restarts. Start also restarts. }
+  sdl_bind_gamepad(0, 82);
+  sdl_bind_gamepad(6, 82);
+  sdl_bind_gamepad(4, 41);
   window_id := sdl_create_window('MXVM Columns', 100, 100, WIN_W, WIN_H, 4);
   renderer_id := sdl_create_renderer(window_id, -1, 2);
   if (window_id = -1) or (renderer_id = -1) then

@@ -191,6 +191,9 @@ int64_t get_keyboard_state(int64_t *numkeys);
  */
 int64_t is_key_pressed(int64_t scancode);
 
+/** Map a gamepad button to a keyboard scancode for poll_event and is_key_pressed. */
+void bind_gamepad(int64_t button, int64_t scancode);
+
 /** @brief Get the total number of keyboard keys */
 int64_t get_num_keys(void);
 /** @} */

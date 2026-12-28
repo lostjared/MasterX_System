@@ -46,6 +46,13 @@ implementation
 procedure InitSDL;
 begin
   sdl_init();
+  { A selects or rotates, B drops, X/Y shift colors, Start pauses. }
+  sdl_bind_gamepad(0, 40);
+  sdl_bind_gamepad(1, 44);
+  sdl_bind_gamepad(2, 4);
+  sdl_bind_gamepad(3, 22);
+  sdl_bind_gamepad(6, 19);
+  sdl_bind_gamepad(4, 41);
   window_id := sdl_create_window('MasterPiece [MXVM Pascal]', 100, 100, TARGET_W, TARGET_H, 0);
   renderer_id := sdl_create_renderer(window_id, -1, 0);
   target_id := sdl_create_render_target(renderer_id, WIN_W, WIN_H);

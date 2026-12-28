@@ -230,6 +230,13 @@ begin
     halt(EXIT_FAILURE);
   end;
 
+  { A/B rotate, X/Y shift colors, Start begins a new game. }
+  sdl_bind_gamepad(0, 29);
+  sdl_bind_gamepad(1, 27);
+  sdl_bind_gamepad(2, 4);
+  sdl_bind_gamepad(3, 22);
+  sdl_bind_gamepad(6, 17);
+  sdl_bind_gamepad(4, 41);
   window_id := sdl_create_window('PuzzleDrop', 100, 100, WIN_W, WIN_H, SDL_WINDOW_SHOWN);
   if window_id = -1 then
   begin

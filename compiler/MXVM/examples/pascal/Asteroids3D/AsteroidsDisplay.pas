@@ -371,8 +371,9 @@ begin
   if Width < Height then Size := Width;
   Size := trunc(Clamp(Size / 4.0, 150.0, 220.0));
   Inner := Size - 4;
-  Y := Height - Size - 24;
-  if Y < 230 then Y := 230;
+  { Keep the radar above the steering thumb. Debug text needs this corner. }
+  Y := 46;
+  if DebugHUD then Y := Height - Size - 24;
   X0 := 26 + Inner div 2;
   Y0 := Y + 2 + Inner div 2;
   if ViewShip.Returning then
@@ -443,13 +444,13 @@ begin
         inttostr(trunc(ViewShip.Forward.Z * ViewShip.Speed)), 25, 50);
   White('FPS: ' + inttostr(FPS), 25, 75);
   White('Asteroids destroyed: ' + inttostr(DestroyedRocks()), 25, 100);
-  if MouseControls then White('Controls: Mouse look, W/S speed, A/D roll, click/SPACE to shoot', 25, 125)
-  else White('Controls: Arrows to Move, W,S Tilt Up/Down - SPACE to shoot', 25, 125);
+  if MouseControls then White('Mouse look, W/S speed, A/D bank, click or SPACE to fire', 25, 125)
+  else White('Steer: WASD, arrows or stick   Q/E: brake/boost   SPACE: fire', 25, 125);
   White('Nearest Object: ' + inttostr(trunc(Nearest)), 25, 150);
   White('Farthest Object: ' + inttostr(trunc(Farthest)), 25, 175);
   White('Speed: ' + inttostr(trunc(ViewShip.Speed)) + ' / 25', 25, 200);
   if Controller then White('Controller: connected', 25, 225) else White('Controller: none', 25, 225);
-  if MouseControls then White('Input: Keyboard/mouse', 25, 250) else White('Input: Classic keyboard', 25, 250);
+  if MouseControls then White('Input: Mouse look', 25, 250) else White('Input: Direct steering', 25, 250);
   if View.Cockpit then White('Camera: First person', 25, 275) else White('Camera: Chase', 25, 275);
   White('Press ENTER to randomize asteroids', 25, 300);
 end;
@@ -461,26 +462,28 @@ begin
 end;
 
 procedure DrawHUD;
-var X, Left: integer;
+var X, Left, StatsX: integer;
 begin
   SetFont(18);
   DrawCrosshair;
   DrawRadar;
   X := Width - 250;
   if X < 25 then X := 25;
-  LabelAt('MXVK Asteroids v1.0', X, 25, 220, 60, 60);
-  White('Score: ' + inttostr(ViewShip.Score), X, 50);
-  White('Lives: ' + inttostr(ViewShip.Lives), X, 75);
-  White('Asteroids: ' + inttostr(ActiveRocks()), X, 100);
+  StatsX := X;
+  if (not DebugHUD) and (Width >= 800) then StatsX := 265;
+  LabelAt('MXVK Asteroids v1.0', StatsX, 25, 220, 60, 60);
+  White('Score: ' + inttostr(ViewShip.Score), StatsX, 50);
+  White('Lives: ' + inttostr(ViewShip.Lives), StatsX, 75);
+  White('Asteroids: ' + inttostr(ActiveRocks()), StatsX, 100);
   Left := (RoundTicks() + 59) div 60;
   if Left mod 60 < 10 then
-    ClockLabel('Time Left: 0' + inttostr(Left div 60) + ':0' + inttostr(Left mod 60), X)
+    ClockLabel('Time Left: 0' + inttostr(Left div 60) + ':0' + inttostr(Left mod 60), StatsX)
   else
-    ClockLabel('Time Left: 0' + inttostr(Left div 60) + ':' + inttostr(Left mod 60), X);
+    ClockLabel('Time Left: 0' + inttostr(Left div 60) + ':' + inttostr(Left mod 60), StatsX);
   White('[F1 for Debug]', X, 150);
   if InvertPitch then White('[Inverted] F2/Y', X, 175) else White('[Arcade] F2/Y', X, 175);
   White('[F3 for Console]', X, 200);
-  if MouseControls then White('[Mouse Look] F5', X, 225) else White('[Classic Keys] F5', X, 225);
+  if MouseControls then White('[Mouse Look] F5', X, 225) else White('[Steer] F5', X, 225);
   if View.Cockpit then White('[First Person] F7', X, 250) else White('[Chase View] F7', X, 250);
   if DebugHUD then DrawDebug;
 end;
@@ -495,7 +498,7 @@ begin
     CenterLabel('Mission complete', Middle - mxvk_text_height('Mission complete'), 255, 220, 120)
   else CenterLabel('Game over', Middle - mxvk_text_height('Game over'), 235, 60, 60);
   CenterLabel('Final Score: ' + inttostr(ViewShip.Score), Middle + 10, 255, 255, 255);
-  CenterLabel('Press ENTER to start over', Middle + mxvk_text_height('Final Score: 0') + 28, 255, 220, 120);
+  CenterLabel('Press ENTER or FIRE to start over', Middle + mxvk_text_height('Final Score: 0') + 28, 255, 220, 120);
 end;
 
 function DrawFrame(Seconds: real): boolean;

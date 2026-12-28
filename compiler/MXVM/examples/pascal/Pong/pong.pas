@@ -9,7 +9,7 @@ const
   KeyPageDown = 1073741902;
 
 var
-  Running, PadReady, Dragging: boolean;
+  Running, PadReady, Dragging, WasReset, WasView, WasWire: boolean;
   Key, Previous, Current, Elapsed, Status, Ping, Pads: integer;
   PreviousX, PreviousY, Delta: real;
   State: MatchState;
@@ -77,8 +77,18 @@ begin
 end;
 
 procedure HandleInput;
+var Reset, View, Wire: boolean;
 begin
   RefreshPad;
+  Reset := Button(6) <> 0;
+  View := Button(0) <> 0;
+  Wire := Button(2) <> 0;
+  if Reset and not WasReset then begin ResetMatch; ResetBursts; end;
+  if View and not WasView then ResetView(true);
+  if Wire and not WasWire then ToggleWireframe;
+  WasReset := Reset;
+  WasView := View;
+  WasWire := Wire;
   Key := mxvk_key();
   case Key of
     27: Running := false;
