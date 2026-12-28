@@ -168,7 +168,7 @@ to also install under `macos/build/macos-install` or `MASTERX_INSTALL_PREFIX`.
 
 In `MasterX.app/Contents/Resources`, the launcher adds `modules` and
 `mxvm/bin` to the process `PATH`. mXTerm can run `ls-c`, `mxcmd-cli`,
-`mxvmc`, `mxx` and `mxvm-html` without changing your shell profile.
+`mxvmc`, `mxx`, `mxvm-html` and `lsc2mxvm` without changing your shell profile.
 The bundle stores examples in `Resources/scripts`, font notices in
 `Resources/licenses` and system shaders in `Resources/assets/system_shaders`.
 
@@ -212,9 +212,11 @@ cmake --install build/mxvm-msvc --config Release
 ```
 
 MXVM installs `mxvmc.exe`, `mxx.exe`, and `mxvm-html.exe` under `$installRoot\bin`.
-To also install [`lsc2mxvm`](compiler/MXVM/README.md#ls-c-frontend), add
-`-DWITH_LSC=ON "-DCMAKE_PREFIX_PATH=$mxparserRoot"` to the MXVM configure
-command. The full build helpers enable this frontend using their installed SDK.
+MXVM automatically builds [`lsc2mxvm`](compiler/MXVM/README.md#ls-c-frontend)
+when it finds MXParser and MXLex in the system or a sibling SDK. Use
+`-DWITH_LSC=ON "-DCMAKE_PREFIX_PATH=$mxparserRoot"` to require the frontend
+and specify an SDK prefix, or `-DWITH_LSC=OFF` to skip it. The full build helpers
+enable it using their installed SDK.
 Run `lsc2mxvm program.c` and then `mxvmc program.mxvm` to execute ls-C through MXVM.
 
 The VM finds its modules in the adjacent install tree. Import `sdl`

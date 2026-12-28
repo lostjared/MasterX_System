@@ -72,9 +72,21 @@ linking. Debug builds retain normal debug settings.
 MXParser SDK and emits textual MXVM IR. The generated program runs independently
 of MXParser. No ls-C interpreter or native module is loaded during conversion.
 
-For a standalone MXVM build, enable `WITH_LSC` (off by default) and point
-`CMAKE_PREFIX_PATH` at the installation containing the MXParser and MXLex CMake
-packages. The SDK exports a C++23 compiler requirement for this target. The
+Native MXVM builds accept three values for `WITH_LSC`.
+
+- `AUTO` (default) builds `lsc2mxvm` when CMake finds MXParser and MXLex and
+  skips it otherwise.
+- `ON` requires both packages and fails configuration if either is missing.
+- `OFF` skips the frontend and its package search.
+
+CMake searches its regular package locations first. It also checks for an
+SDK in a sibling `MXParser` directory beside MasterX_System or MXVM, under
+`build_release/install`, `build/install`, `install`, or the directory itself.
+The sibling must contain installed CMake packages. For another location,
+set `CMAKE_PREFIX_PATH` to the SDK prefix. To switch a previously configured
+build back to automatic detection, pass `-DWITH_LSC=AUTO`.
+
+The SDK exports a C++23 compiler requirement for this target. The
 rest of MXVM keeps its C++20 setting. Use the same toolchain and architecture
 as the installed SDK. Retain the vcpkg toolchain argument on Windows.
 

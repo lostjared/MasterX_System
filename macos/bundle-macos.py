@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
         subprocess.run(["cmake", "--install", build / "masterx", "--prefix", resources,
                         "--component", component], check=True)
     add(vm_install / "lib/libmxvm.dylib", vm_bundle / "lib/libmxvm.dylib")
-    for tool in ("mxvmc", "mxx", "mxvm-html"):
+    for tool in ("mxvmc", "mxx", "mxvm-html", "lsc2mxvm"):
         add(vm_install / "bin" / tool, vm_bundle / "bin" / tool)
     copy_tree(vm_install / "include/mxvm", vm_bundle / "include/mxvm")
     # Include module declarations even when the install keeps them under lib/modules.
