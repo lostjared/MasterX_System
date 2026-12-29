@@ -206,7 +206,7 @@ if(MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
       "${MASTERX_BREAKOUT_SOURCE_DIR}/font.ttf"
       "${MASTERX_BREAKOUT_BUILD_DIR}/font.ttf"
     COMMAND "${MASTERX_MXX_EXECUTABLE}" -c breakout.pas
-    COMMAND "${MASTERX_MXVMC_EXECUTABLE}" breakout.mxvm
+    COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Breakout.mxvm
       --action translate --target bytecode -o Breakout.mx
     DEPENDS "${MASTERX_MXX_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
       "${MASTERX_BREAKOUT_SOURCE_DIR}/breakout.pas"
