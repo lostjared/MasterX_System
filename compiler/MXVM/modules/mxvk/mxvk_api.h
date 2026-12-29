@@ -103,7 +103,7 @@
  X(mxvk_delay, (unsigned int milliseconds), (milliseconds)) \
  X(mxvk_gamepad_close, (void), ())
 
-/* Functions exposed to the MXVM interpreter and Pascal frontend. */
+/* Functions exposed to the MXVM interpreter and language frontends. */
 #define MXVK_VM_FUNCTIONS(X) \
  X(mxvk_open_window) \
  X(mxvk_open_headless) \
@@ -116,6 +116,7 @@
  X(mxvk_width) \
  X(mxvk_height) \
  X(mxvk_font) \
+ X(mxvk_font_default) \
  X(mxvk_text_width) \
  X(mxvk_text_height) \
  X(mxvk_model_load_ex) \
@@ -144,6 +145,8 @@
  X(mxvk_gamepad_axis) \
  X(mxvk_gamepad_close) \
  X(mxvk_sprite_load) \
+ X(mxvk_sprite_load_layers) \
+ X(mxvk_sprite_upload_hex) \
  X(mxvk_sprite_destroy) \
  X(mxvk_sprite_draw) \
  X(mxvk_sprite_create) \

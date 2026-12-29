@@ -20,6 +20,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <unordered_map>
 #include <utility>
 
@@ -118,6 +119,7 @@ struct Program {
 
 struct Sprite {
     Texture texture;
+    std::unique_ptr<Texture> layers;
     std::unique_ptr<Program> shader;
     Vec4 params{};
     bool effects = true;
@@ -946,6 +948,11 @@ int draw_sprite(Sprite &sprite, float x, float y, float width, float height, flo
     if (!(width > 0 && height > 0 && std::isfinite(width) && std::isfinite(height) &&
           std::isfinite(angle)) || !begin(*window))
         return 0;
+    if (sprite.layers) {
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, sprite.layers->id);
+        glActiveTexture(GL_TEXTURE0);
+    }
     quad(*window, sprite.shader ? *sprite.shader : *window->sprite_shader, sprite.texture,
          x, y, width, height, angle, sprite.effects, sprite.params);
     return 1;
@@ -970,6 +977,76 @@ int mxvk_sprite_load(const char *path, const char *vert, const char *frag) {
 }
 
 int mxvk_sprite_destroy(int sprite) { return window && window->sprites.erase(sprite); }
+int mxvk_sprite_load_layers(int sprite, const char *directory, const char *filenames, const char *frag) {
+    auto *s = get_sprite(sprite);
+    if (!s || !directory || !named(filenames) || !named(frag))
+        return 0;
+    GLint limit = 0;
+    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &limit);
+    std::istringstream lines(filenames);
+    std::vector<std::string> names;
+    for (std::string name; std::getline(lines, name);) {
+        if (name.ends_with('\r')) name.pop_back();
+        if (name.empty()) continue;
+        if (names.size() >= static_cast<size_t>(limit))
+            return error(frag, "too many texture layers");
+        names.push_back((std::filesystem::path(directory) / name).string());
+    }
+    if (names.empty())
+        return error(frag, "no texture layers");
+
+    auto shader = program(nullptr, frag, quad_vertex, copy_fragment);
+    if (!shader) return 0;
+    // SPIRV-Cross drops sampler bindings in ES 3.0. Keep the sprite on
+    // unit zero and assign the array sampler to MXVK's layer binding.
+    GLint count = 0;
+    glGetProgramiv(shader->id, GL_ACTIVE_UNIFORMS, &count);
+    GLint sampler = -1;
+    for (GLint i = 0; i < count; ++i) {
+        char name[256];
+        GLint size = 0;
+        GLenum type = 0;
+        glGetActiveUniform(shader->id, i, sizeof(name), nullptr, &size, &type, name);
+        if (type == GL_SAMPLER_2D_ARRAY) {
+            sampler = glGetUniformLocation(shader->id, name);
+            break;
+        }
+    }
+    if (sampler < 0) return error(frag, "missing sampler2DArray");
+    glUseProgram(shader->id);
+    glUniform1i(sampler, 2);
+
+    auto layers = std::make_unique<Texture>();
+    glGenTextures(1, &layers->id);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, layers->id);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    for (size_t i = 0; i < names.size(); ++i) {
+        const auto path = names[i].c_str();
+        Surface image(IMG_Load(path), SDL_FreeSurface);
+        if (!image) return error(path, IMG_GetError());
+        Surface rgba(SDL_ConvertSurfaceFormat(image.get(), SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface);
+        if (!rgba) return error(path, SDL_GetError());
+        if (i == 0) {
+            layers->width = rgba->w;
+            layers->height = rgba->h;
+            glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, rgba->w, rgba->h, GLsizei(names.size()));
+        } else if (rgba->w != layers->width || rgba->h != layers->height) {
+            return error(path, "texture layer dimensions do not match");
+        }
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, rgba->pitch / 4);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, GLint(i), rgba->w, rgba->h, 1,
+                        GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        if (glGetError() != GL_NO_ERROR) return error(path, "texture layer upload failed");
+    }
+    s->layers = std::move(layers);
+    s->shader = std::move(shader);
+    return 1;
+}
+
 int mxvk_sprite_width(int sprite) { const auto *s = get_sprite(sprite); return s ? s->texture.width : 0; }
 int mxvk_sprite_height(int sprite) { const auto *s = get_sprite(sprite); return s ? s->texture.height : 0; }
 
@@ -1256,7 +1333,6 @@ int mxvk_console_wait_for_source(const char *, int, int) { return -1; }
 int mxvk_console_eval(const char *, int) { return -1; }
 int mxvk_console_background_load(const char *, const char *) { return 0; }
 int mxvk_console_background_draw(int, float, int, int) { return 0; }
-int mxvk_sprite_load_layers(int, const char *, const char *, const char *) { return 0; }
 int mxvk_video_sprite_create(const char *) { return 0; }
 int mxvk_video_shader_step(int, int) { return 0; }
 int mxvk_video_shader_frame(int, float, float, float, unsigned int) { return 0; }

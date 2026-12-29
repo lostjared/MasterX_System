@@ -124,6 +124,8 @@
       .touch-pad:not(:has(.touch-left)) button { grid-column: 1; grid-row: auto; }
       .touch-pad:not(:has(.touch-up)) { grid-template-columns: auto auto; gap: 8px; }
       .touch-pad:not(:has(.touch-up)) button { grid-column: auto; }
+      #stage[data-game="lsc-puzzle-drop"] .touch-pad { grid-template-columns: repeat(3, auto); gap: 2px; }
+      #stage[data-game="lsc-puzzle-drop"] .touch-down { grid-row: 2; }
       .flight-stick {
         width: clamp(104px, min(35svh, 37vw), 176px);
         aspect-ratio: 1;
@@ -189,6 +191,20 @@
       const coarsePointer = matchMedia("(pointer: coarse)");
       const arrows = ["up", "left", "down", "right"];
       const profiles = {
+        "lsc-circuit-stack": {
+          directions: arrows,
+          actions: [["Start", "Enter"], ["Pause", "KeyP"], ["Turn ↶", "KeyZ"],
+                    ["Turn ↷", "KeyX"], ["Hold", "KeyC"], ["Drop", "Space"]],
+          padKeys: {0: "KeyX", 1: "KeyZ", 2: "KeyC", 3: "Space", 8: "KeyP", 9: "Enter", 12: "ArrowUp"}
+        },
+        "lsc-puzzle-drop": {
+          // Leave CSS dimensions unset until SDL3 creates its fixed-size window.
+          fixedWindow: true,
+          directions: ["left", "down", "right"],
+          actions: [["Start / OK", "Enter"], ["New", "KeyN"], ["Turn ↶", "KeyZ"],
+                    ["Turn ↷", "KeyX"], ["Shift ↑", "KeyA"], ["Shift ↓", "KeyS"]],
+          padKeys: {0: "KeyX", 1: "KeyZ", 2: "KeyA", 3: "KeyS", 8: "KeyN", 9: "Enter"}
+        },
         // SDL3 sends controller button numbers into the Pascal game's bindings.
         breakout: {sdl: true, directions: ["left", "right"], actions: []},
         columns: {sdl: true, directions: arrows, actions: [["Colors", 0], ["Restart", 6]]},
@@ -249,6 +265,7 @@
         }
       };
       const profile = profiles[stage.dataset.game];
+      if (profile?.fixedWindow) canvas.width = 0;
       stage.classList.toggle("sdl", !!profile?.sdl);
       const directions = {
         up: ["▲", "ArrowUp"], left: ["◀", "ArrowLeft"],
@@ -260,6 +277,7 @@
         Enter: ["Enter", 13], Escape: ["Escape", 27], Space: [" ", 32], Backspace: ["Backspace", 8],
         KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83], KeyQ: ["q", 81], KeyE: ["e", 69],
         KeyZ: ["z", 90], KeyX: ["x", 88], KeyD: ["d", 68], KeyR: ["r", 82],
+        KeyC: ["c", 67], KeyP: ["p", 80], KeyN: ["n", 78],
         Minus: ["-", 189], Equal: ["=", 187]
       };
       const pointers = new Map();
@@ -305,7 +323,33 @@
       }
 
       let releaseStick;
+      let padFrame;
+      const padHeld = new Set();
+      function pollPad() {
+        const pad = [...navigator.getGamepads()].find(p => p?.mapping === "standard");
+        const held = new Set();
+        if (pad && document.hasFocus()) {
+          for (const [index, code] of Object.entries(profile.padKeys))
+            if (pad.buttons[index]?.pressed) held.add(code);
+          if (pad.buttons[14]?.pressed || pad.axes[0] < -0.5) held.add("ArrowLeft");
+          if (pad.buttons[15]?.pressed || pad.axes[0] > 0.5) held.add("ArrowRight");
+          if (pad.buttons[13]?.pressed || pad.axes[1] > 0.5) held.add("ArrowDown");
+        }
+        for (const code of padHeld) {
+          if (held.has(code)) continue;
+          sendKey("keyup", code);
+          padHeld.delete(code);
+        }
+        for (const code of held) {
+          if (padHeld.has(code)) continue;
+          sendKey("keydown", code);
+          padHeld.add(code);
+        }
+        padFrame = requestAnimationFrame(pollPad);
+      }
       function releaseAll() {
+        for (const code of padHeld) sendKey("keyup", code);
+        padHeld.clear();
         releaseStick?.();
         for (const pointerId of pointers.keys()) release(pointerId);
       }
@@ -445,7 +489,7 @@
         locateFile(file, prefix) {
           // Keep the compiled game in sync with its versioned loader.
           const loader = document.querySelector('script[src*=".js?v="]');
-          return prefix + file + (loader && file.endsWith(".wasm") ? new URL(loader.src).search : "");
+          return prefix + file + (loader && /\.(wasm|data)$/.test(file) ? new URL(loader.src).search : "");
         },
         setStatus(text) { showStatus(text); },
         printErr(text) {
@@ -453,11 +497,13 @@
           if (String(text).startsWith("mxvk_gl:")) showStatus(text);
         },
         onRuntimeInitialized() {
+          if (profile?.padKeys && navigator.getGamepads) padFrame = requestAnimationFrame(pollPad);
           controller.hidden = toggle.hidden = !profile;
           showStatus("");
           canvas.focus({preventScroll: true});
         },
         onExit() {
+          if (padFrame) cancelAnimationFrame(padFrame);
           releaseAll();
           controller.hidden = toggle.hidden = true;
           restart.hidden = false;

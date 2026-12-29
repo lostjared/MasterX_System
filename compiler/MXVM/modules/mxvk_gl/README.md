@@ -118,7 +118,11 @@ only by location. Sprites and post-processing shaders receive eight floats
 for screen size, sprite rectangle, effects enable, and rotation, followed by
 a four-float parameter vector. Models receive model, view, and projection
 matrices followed by four parameters. The backend binds the image or scene
-texture on unit zero. Custom 3D billboard shaders receive the view and
+texture on unit zero. `mxvk_sprite_load_layers` loads a newline-separated
+list of equal-sized PNGs into a `sampler2DArray` on unit two. Its fragment
+shader receives `out_uv` from the standard sprite vertex shader. See the
+[ls-C browser examples](../../examples/lsc/README.md) for Circuit Stack.
+Custom 3D billboard shaders receive the view and
 projection matrices in `CameraUBO` and the MXVK billboard push constants in
 `Sprite3DPushConstants`. Convert the billboard shaders with
 `--glsl-emit-push-constant-as-ubo`.
@@ -130,6 +134,6 @@ format support depends on the browser. Browsers that block autoplay start
 sound after a keyboard or pointer gesture. OBJ models can use a plain
 texture manifest with one PNG path per line. The OBJ's MTL material order
 selects the corresponding texture. Drawing follows call order.
-Native capture and recording, CUDA, texture layers and video history,
+Native capture and recording, CUDA, video history,
 and console evaluation are unsupported. Reload the page to recover from
 WebGL context loss.

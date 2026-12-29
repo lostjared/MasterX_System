@@ -242,6 +242,23 @@ if(NOT actual MATCHES "invoke delay," OR NOT actual MATCHES "invoke mxvk_width")
     message(FATAL_ERROR "Expected SDL and MXVK imports")
 endif()
 
+# Circuit Stack uses these imports together, including several string arguments.
+file(WRITE "${WORK_DIR}/layers.c" [=[
+using mxvk;
+int main(void) {
+    int scene = mxvk_sprite_create(1, 1, "", "");
+    mxvk_font_default(20);
+    mxvk_sprite_load_layers(scene, "data/", "a.png\nb.png\n", "field.frag.spv");
+    return mxvk_sprite_upload_hex(scene, 1, 1, "00000081");
+}
+]=])
+run_checked("${LSC}" layers.c -o -)
+foreach(symbol IN ITEMS mxvk_font_default mxvk_sprite_load_layers mxvk_sprite_upload_hex)
+    if(NOT actual MATCHES "invoke ${symbol},")
+        message(FATAL_ERROR "Missing MXVK import ${symbol}")
+    endif()
+endforeach()
+
 configure_file("${CMAKE_CURRENT_LIST_DIR}/../src/cfrontend/scores.c" "${WORK_DIR}/scores.c" COPYONLY)
 check_program(scores "Ada A-1 scored 23" --module cstd)
 
