@@ -3,6 +3,10 @@ program NativeFfiMxvk {
     section data {
         int result = 0
         string title = "Test"
+        string directory = "circuit-stack/"
+        string layers = "block_red.png\n"
+        string shader = "circuit-stack/field.frag.spv"
+        string pixel = "ff0000ff"
         string float_format = "%.2f\n"
         float input = 1.5
         float real_result = 0.0
@@ -11,6 +15,18 @@ program NativeFfiMxvk {
         invoke mxvk_open_window, title, 320, 240, 0, 1
         return result
         cmp result, -7
+        jne fail
+        invoke mxvk_sprite_load_layers, 3, directory, layers, shader
+        return result
+        cmp result, 1
+        jne fail
+        invoke mxvk_font_default, 20
+        return result
+        cmp result, 1
+        jne fail
+        invoke mxvk_sprite_upload_hex, 3, 1, 1, pixel
+        return result
+        cmp result, 1
         jne fail
         invoke mxvk_camera, input, 2, 3, 4, 5, 6, 7, 8, 9
         return result

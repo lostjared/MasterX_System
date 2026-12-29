@@ -9,6 +9,7 @@ module mxvk {
     extern mxvk_width
     extern mxvk_height
     extern mxvk_font
+    extern mxvk_font_default
     extern mxvk_text_width
     extern mxvk_text_height
     extern mxvk_model_load_ex
@@ -37,6 +38,8 @@ module mxvk {
     extern mxvk_gamepad_axis
     extern mxvk_gamepad_close
     extern mxvk_sprite_load
+    extern mxvk_sprite_load_layers
+    extern mxvk_sprite_upload_hex
     extern mxvk_sprite_destroy
     extern mxvk_sprite_draw
     extern mxvk_sprite_create
