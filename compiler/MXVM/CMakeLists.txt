@@ -307,6 +307,18 @@ if(NOT EMSCRIPTEN)
         endif()
     endif()
 endif()
+
+# Clang cannot link GCC-only LTO objects. Keep the native code alongside
+# GCC's optimization data in archives consumed by mxvmc --target llvm.
+if(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    foreach(module IN ITEMS std io string sdl mxvk lsc cstd gfx)
+        if(TARGET mxvm_${module}_static)
+            target_compile_options(mxvm_${module}_static PRIVATE
+                "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANG_AND_ID:C,GNU>>:-ffat-lto-objects>"
+                "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANG_AND_ID:CXX,GNU>>:-ffat-lto-objects>")
+        endif()
+    endforeach()
+endif()
 if(WITH_ASTEROIDS)
     set(MXVM_ASTEROIDS_BYTECODE "${MXVM_ASTEROIDS_ASSET_DIR}/Asteroids.mx")
     if(WIN32)

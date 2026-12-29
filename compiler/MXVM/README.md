@@ -4,7 +4,8 @@
 It provides a RISC-style bytecode language with an interpreter, a Pascal-subset
 compiler frontend, an optional [ls-C frontend](#ls-c-frontend), and native x86-64 code generators targeting Linux (System V ABI),
 macOS (Darwin), and Windows (Win64), plus an experimental Darwin ARM64
-backend selected with `--target macos-arm`.
+backend selected with `--target macos-arm`. The experimental LLVM backend
+emits textual LLVM IR directly from MXVM instructions.
 
 > **Experimental / educational project -- not intended for production use.**
 
@@ -253,6 +254,8 @@ use the PowerShell script when working from PowerShell.
 | **Compile -> Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate` |
 | **Compile -> macOS ARM64 Assembly** | `mxvmc program.mxvm --path /usr/local/lib --action translate --target macos-arm` |
 | **Translate -> portable C** | `mxvmc program.mxvm --action translate --target generic -o program.c` |
+| **Translate -> LLVM IR** | `mxvmc program.mxvm --action translate --target llvm -o program.ll` |
+| **Compile via LLVM** | `mxvmc program.mxvm --action compile --target llvm` |
 | **Compile -> portable C executable** | `mxvmc program.mxvm --action compile --target generic` |
 | **Compile portable C with MSVC** | `mxvmc program.mxvm --action compile --target generic --vc` |
 | **Compile portable C with a toolchain** | `mxvmc program.mxvm --action compile --target generic --toolchain x86_64-w64-mingw32` |
@@ -265,6 +268,34 @@ The generated C uses the bundled modules' native prototypes and standard C
 headers. Third-party MXVM module declarations contain symbol names only.
 The generic C backend reports an error when a call requires a C signature
 it cannot resolve.
+
+### Direct LLVM backend
+
+```sh
+mxvmc program.mxvm --action translate --target llvm -o program.ll
+mxvmc program.mxvm --action compile --target llvm
+mxvmc program.mxvm --action compile --target llvm --opt-level 2 -o demo
+```
+
+Translation needs only MXVM. It emits one LLVM module containing the program
+and its MXVM objects, with typed instructions, basic blocks, function calls
+and declarations for native imports. Compilation keeps `<program-name>.ll`
+in the working directory and runs Clang on that IR. The executable defaults
+to the declared program name, with `.exe` on Windows. For compilation, `-o`
+names the executable. The saved IR is the input to optimization. Clang uses
+`-O3` by default. Set `--opt-level` to `0`, `1`, `2`, `3`, `s` or `z`.
+
+Use a Clang with opaque pointer support on PATH or set `CLANG` to its
+executable path. On Windows, run `init-mx.ps1` to select MSYS2 UCRT64 and
+the MinGW static archives. For MSVC libraries use `--vc` in an x64 Visual
+Studio developer shell with Clang available. Rebuild older GCC release
+module archives if they contain only GCC LTO data.
+
+With LLVM, `--toolchain` accepts a 64-bit Clang target triple such as
+`aarch64-unknown-linux-gnu`. Cross-linking requires a matching linker,
+target libraries and MXVM archives selected with `--path`. The backend
+supports the built-in native signatures and reports unknown imports.
+It uses 64-bit pointers and a checked stack of 65,536 VM slots.
 
 MXVK support is optional. CMake enables `WITH_MXVK` automatically when an
 `ls-mxvk` runtime is found; otherwise it is disabled. Override detection with

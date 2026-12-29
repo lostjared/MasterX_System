@@ -675,7 +675,9 @@ namespace mxvm {
                 break;
 
             case types::TokenType::TT_STR:
-                operand.op = value;
+                // Preserve the distinction between a literal and a variable,
+                // number or missing argument for deferred code generation.
+                operand.op = parser_mode == Mode::MODE_COMPILE_DEFERRED ? '"' + value + '"' : value;
                 operand.type = OperandType::OP_CONSTANT;
                 break;
 

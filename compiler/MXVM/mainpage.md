@@ -92,6 +92,8 @@ Windows, it uses the SDL3 and SDL3_ttf CMake package files.
 | **Compile with the default x86-64 target** | `mxvmc program.mxvm --path /usr/local/lib --action compile` |
 | **Translate to portable C** | `mxvmc program.mxvm --action translate --target generic -o program.c` |
 | **Compile via portable C** | `mxvmc program.mxvm --action compile --target generic` |
+| **Translate to LLVM IR** | `mxvmc program.mxvm --action translate --target llvm -o program.ll` |
+| **Compile via LLVM** | `mxvmc program.mxvm --action compile --target llvm` |
 | **Translate to macOS ARM64 assembly** | `mxvmc program.mxvm --action translate --target macos-arm` |
 | **Compile for macOS ARM64** | `mxvmc program.mxvm --action compile --target macos-arm` |
 
@@ -1398,6 +1400,20 @@ available, such as an x64 Native Tools Command Prompt. To build the generated C
 yourself, compile the emitted `.c` files together and link any runtime module
 libraries the program uses. The GCC compile command also links the math library
 with `-lm`. See @ref icode_gen_c.cpp for the implementation.
+
+## Direct LLVM backend {#codegen_llvm}
+
+`--target llvm` lowers the root program and imported MXVM objects directly
+to one textual LLVM module. Translation writes the IR to `-o` or the
+declared program name with a `.ll` extension. Compilation keeps the IR
+and invokes Clang to optimise and link it with the native runtime archives.
+Use `-o` to name the executable and `--opt-level 0|1|2|3|s|z` to select
+the Clang optimisation level. The default is `3`.
+
+Set `CLANG` to the compiler executable or put `clang` on PATH. On Windows
+the default ABI is MinGW x64. Use `--vc` for MSVC x64. For another 64-bit
+platform pass a Clang target triple with `--toolchain` and supply compatible
+libraries and a linker. See @ref icode_gen_llvm.cpp for the implementation.
 
 ## macOS ARM64 Backend {#codegen_macos_arm64}
 

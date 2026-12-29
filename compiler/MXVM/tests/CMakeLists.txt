@@ -8,6 +8,15 @@ add_test(NAME mxvm_icode_opt_tests COMMAND mxvm_icode_opt_tests)
 get_filename_component(MXVM_TEST_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 
 if(NOT EMSCRIPTEN AND NOT CMAKE_CROSSCOMPILING)
+    find_program(MXVM_TEST_CLANG NAMES clang HINTS "${MXVM_TEST_COMPILER_DIR}")
+    add_test(NAME mxvm_llvm
+        COMMAND ${CMAKE_COMMAND}
+            "-DMXVMC=$<TARGET_FILE:mxvmc>"
+            "-DRUNTIME_DIR=$<TARGET_FILE_DIR:mxvm>"
+            "-DCLANG=${MXVM_TEST_CLANG}"
+            "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/llvm"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/llvm.cmake")
     if(TARGET lsc2mxvm)
         add_test(NAME mxvm_lsc_frontend
             COMMAND ${CMAKE_COMMAND}

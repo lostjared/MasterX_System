@@ -5,6 +5,7 @@
  */
 #include "version_info.hpp"
 #include "argz.hpp"
+#include "../icode_gen_llvm.hpp"
 #include <csignal>
 #include "mxvm/dynamic_library.hpp"
 #include <filesystem>
@@ -33,6 +34,7 @@ enum class vm_action {
 };
 enum class vm_target {
     generic,
+    llvm_ir,
     bytecode,
     x86_64_linux,
     x86_64_macos,
@@ -68,6 +70,9 @@ std::ostream &operator<<(std::ostream &out, const vm_target &t) {
         break;
     case vm_target::generic:
         out << "generic";
+        break;
+    case vm_target::llvm_ir:
+        out << "llvm";
         break;
     case vm_target::bytecode:
         out << "bytecode";
@@ -108,6 +113,7 @@ struct Args {
     bool Makefile = false;
     bool only_test = false;
     std::string toolchain;
+    std::string opt_level;
     bool vc = false;
     bool run_bytecode = false;
 };
@@ -166,8 +172,15 @@ static std::optional<std::filesystem::path> find_macos_runtime_dir(const Args &a
 #endif
     return std::nullopt;
 }
+#endif
 
 static std::string shell_quote_path(const std::filesystem::path &path) {
+#ifdef _WIN32
+    const auto value = path.string();
+    if (value.find_first_of("\"%\r\n") != std::string::npos)
+        throw std::runtime_error("unsupported character in compiler path: " + value);
+    return "\"" + value + "\"";
+#else
     std::string quoted = "'";
     for (char ch : path.string()) {
         if (ch == '\'')
@@ -176,8 +189,8 @@ static std::string shell_quote_path(const std::filesystem::path &path) {
             quoted += ch;
     }
     return quoted + "'";
-}
 #endif
+}
 
 static void append_module_link_flags(std::ostringstream &command, const Args &args,
                                      const std::set<std::string> &modules, bool msvc,
@@ -187,7 +200,7 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
         if (!archive) {
             throw std::runtime_error("could not find static archive for module '" + module + "' under " + module_directory(args, module).string());
         }
-        command << '"' << archive->string() << "\" ";
+        command << shell_quote_path(*archive) << " ";
     }
     if (!msvc && (modules.contains("lsc") || modules.contains("gfx") || modules.contains("cstd"))) {
         command << (args.platform == mxvm::Platform::DARWIN ? "-lc++ " : "-lstdc++ ");
@@ -230,13 +243,13 @@ static void append_module_link_flags(std::ostringstream &command, const Args &ar
             for (const auto &name : {"SDL3.lib", "SDL3_ttf.lib"}) {
                 const auto library = directory / name;
                 if (std::filesystem::is_regular_file(library))
-                    command << '"' << library.string() << "\" ";
+                    command << shell_quote_path(library) << " ";
             }
         } else {
 #ifdef __APPLE__
-            command << "-L\"" << directory.string() << "\" -L/opt/homebrew/lib -L/usr/local/lib -lSDL3 -lSDL3_ttf ";
+            command << "-L" << shell_quote_path(directory) << " -L/opt/homebrew/lib -L/usr/local/lib -lSDL3 -lSDL3_ttf ";
 #else
-            command << "-L\"" << directory.string() << "\" -lSDL3 -lSDL3_ttf ";
+            command << "-L" << shell_quote_path(directory) << " -lSDL3 -lSDL3_ttf ";
 #endif
         }
     }
@@ -341,9 +354,9 @@ Args proc_args(int argc, char **argv) {
     args.platform_argv = argv;
     argz.addOptionSingleValue('o', "output file")
         .addOptionSingleValue('a', "action")
-        .addOptionDoubleValue(128, "action", "action to take [translate,  interpret]")
+        .addOptionDoubleValue(128, "action", "action to take [translate, compile, interpret]")
         .addOptionSingleValue('t', "target")
-        .addOptionDoubleValue(129, "target", "output target: [generic, bytecode, linux, macos, macos-arm, windows]")
+        .addOptionDoubleValue(129, "target", "output target: [generic, llvm, bytecode, linux, macos, macos-arm, windows]")
         .addOptionSingle('d', "debug mode")
         .addOptionDouble(130, "debug", "debug mode")
         .addOptionSingle('i', "instruction trace mode")
@@ -362,8 +375,9 @@ Args proc_args(int argc, char **argv) {
         .addOptionDouble(140, "makefile", "generate Makefile")
         .addOptionDouble(141, "dry-run", "check for correctness do not execute")
         .addOptionSingleValue('T', "toolchain prefix")
-        .addOptionDoubleValue(142, "toolchain", "cross-compilation toolchain prefix (e.g. x86_64-w64-mingw32)")
-        .addOptionDouble(143, "vc", "compile generic C with MSVC cl.exe")
+        .addOptionDoubleValue(142, "toolchain", "toolchain prefix, or a 64-bit target triple for LLVM")
+        .addOptionDouble(143, "vc", "use MSVC for generic C or the MSVC ABI for LLVM")
+        .addOptionDoubleValue(145, "opt-level", "LLVM optimization level [0, 1, 2, 3, s, z] (default 3)")
         .addOptionDouble(144, "run", "run a binary MXVM bytecode file (.mx)");
 
     if (argc == 1) {
@@ -379,6 +393,11 @@ Args proc_args(int argc, char **argv) {
                 break;
             case 143:
                 args.vc = true;
+                break;
+            case 145:
+                args.opt_level = arg.arg_value;
+                if (args.opt_level.size() != 1 || args.opt_level.find_first_not_of("0123sz") != std::string::npos)
+                    throw mx::ArgException<std::string>("Invalid LLVM optimization level");
                 break;
             case 144:
                 args.run_bytecode = true;
@@ -444,6 +463,8 @@ Args proc_args(int argc, char **argv) {
                     // static module archives as the existing compiler path.
                     args.target = vm_target::generic;
                     args.platform = mxvm::Platform::LINUX;
+                } else if (arg.arg_value == "llvm") {
+                    args.target = vm_target::llvm_ir;
                 } else if (arg.arg_value == "bytecode") {
                     args.target = vm_target::bytecode;
                 } else if (arg.arg_value == "macos" || arg.arg_value == "macos-arm") {
@@ -517,6 +538,26 @@ Args proc_args(int argc, char **argv) {
         exit(EXIT_FAILURE);
     }
 
+    if (!args.opt_level.empty() && (args.target != vm_target::llvm_ir ||
+        (args.action != vm_action::compile && !args.Makefile)))
+        throw std::runtime_error("--opt-level requires --action compile --target llvm");
+    if (args.target == vm_target::llvm_ir && !args.toolchain.empty()) {
+        if (args.toolchain.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") != std::string::npos ||
+            !(args.toolchain.starts_with("x86_64-") || args.toolchain.starts_with("aarch64-") ||
+              args.toolchain.starts_with("arm64-") || args.toolchain.starts_with("riscv64-")))
+            throw std::runtime_error("LLVM --toolchain expects a 64-bit target triple");
+        if (args.toolchain.find("windows") != std::string::npos || args.toolchain.find("mingw") != std::string::npos)
+            args.platform = mxvm::Platform::WINX64;
+        else if (args.toolchain.find("apple") != std::string::npos)
+            args.platform = mxvm::Platform::DARWIN;
+        else
+            args.platform = mxvm::Platform::LINUX;
+        if (args.vc && !args.toolchain.ends_with("-msvc"))
+            throw std::runtime_error("--vc requires an MSVC target triple");
+        if (args.toolchain.ends_with("-msvc")) args.vc = true;
+    }
+    if (args.target == vm_target::llvm_ir && args.vc && args.platform != mxvm::Platform::WINX64)
+        throw std::runtime_error("--vc requires a Windows target for LLVM");
     return args;
 }
 
@@ -528,6 +569,59 @@ int main(int argc, char **argv) {
         std::cerr << "MXVM: " << error.what() << "\n";
         return EXIT_FAILURE;
     }
+}
+
+static std::string llvm_triple(const Args &args) {
+    if (!args.toolchain.empty()) return args.toolchain;
+    if (args.platform == mxvm::Platform::WINX64)
+        return args.vc ? "x86_64-pc-windows-msvc" : "x86_64-w64-windows-gnu";
+#if defined(__linux__) && defined(__x86_64__)
+    return "x86_64-unknown-linux-gnu";
+#elif defined(__linux__) && defined(__aarch64__)
+    return "aarch64-unknown-linux-gnu";
+#else
+    // Clang selects the installed SDK and deployment version on macOS.
+    return {};
+#endif
+}
+
+static int compile_llvm(const Args &args, const mxvm::Program &program) {
+    const char *clang = std::getenv("CLANG");
+    std::ostringstream command;
+    command << shell_quote_path(clang && *clang ? clang : "clang")
+            << " -O" << (args.opt_level.empty() ? "3" : args.opt_level) << ' ';
+    if (const auto triple = llvm_triple(args); !triple.empty())
+        command << "--target=" << triple << ' ';
+
+    const auto ir = program.name + ".ll";
+    auto output = args.output_file;
+    if (output.empty())
+        output = program.name + (args.platform == mxvm::Platform::WINX64 ? ".exe" : "");
+    command << shell_quote_path(std::filesystem::absolute(ir)) << ' ';
+    std::set<std::string> modules;
+    for (const auto &external : program.external)
+        if (external.module && external.mod != "main" && external.name != "strlen")
+            modules.insert(external.mod);
+    append_module_link_flags(command, args, modules, args.vc, true);
+    // MSVC modules use /MD. Bare IR also needs the out-of-line stdio
+    // definitions normally provided by the UCRT headers.
+    if (args.vc)
+        command << "-Xlinker /NODEFAULTLIB:libcmt -Xlinker /DEFAULTLIB:msvcrt "
+                   "-Xlinker /DEFAULTLIB:legacy_stdio_definitions ";
+    else
+        command << "-lm ";
+    command << "-o " << shell_quote_path(output);
+    std::cout << command.str() << std::endl;
+#ifdef _WIN32
+    const auto cmd = "\"" + command.str() + "\"";
+#else
+    const auto cmd = command.str();
+#endif
+    if (std::system(cmd.c_str()) != 0) {
+        std::cerr << "MXVM: LLVM compilation/link failed. Check Clang on PATH or set CLANG to its executable.\n";
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
 }
 
 int process_arguments(Args *args) {
@@ -551,6 +645,8 @@ int process_arguments(Args *args) {
     program->arm64_target = args->target == vm_target::arm64_macos;
     if (args->action == vm_action::compile) {
         exitCode = action_translate(args->platform, program, args);
+        if (args->target == vm_target::llvm_ir)
+            return exitCode ? exitCode : compile_llvm(*args, *program);
         if (exitCode == 0) {
             if (mxvm::Program::base != nullptr && !mxvm::Program::base->root_name.empty()) {
                 if (args->target == vm_target::generic) {
@@ -779,7 +875,9 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
         parser.module_path = std::string(mod_path);
         parser.object_path = std::string(object_path);
         parser.include_path = include_path;
-        const auto mode = args->target == vm_target::bytecode ? mxvm::Mode::MODE_INTERPRET : mxvm::Mode::MODE_COMPILE;
+        const auto mode = args->target == vm_target::bytecode ? mxvm::Mode::MODE_INTERPRET :
+                          args->target == vm_target::llvm_ir ? mxvm::Mode::MODE_COMPILE_DEFERRED :
+                          mxvm::Mode::MODE_COMPILE;
         if (parser.generateProgramCode(mode, program)) {
             if (args->target == vm_target::bytecode) {
                 program->flatten(program.get());
@@ -804,6 +902,31 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
                 return EXIT_SUCCESS;
             }
             collectAndRegisterAllExterns(program);
+            if (args->target == vm_target::llvm_ir) {
+                const std::filesystem::path ir = args->action == vm_action::translate && !output.empty()
+                    ? std::string(output) : program->name + ".ll";
+                if (args->action == vm_action::compile && !output.empty() &&
+                    std::filesystem::absolute(ir).lexically_normal() == std::filesystem::absolute(output).lexically_normal())
+                    throw std::runtime_error("LLVM executable and IR must have different filenames");
+                for (const auto &path : {ir, std::filesystem::path(output)}) {
+                    if (!path.empty() && std::filesystem::exists(path) &&
+                        std::filesystem::equivalent(path, args->source_file))
+                        throw std::runtime_error("LLVM output would overwrite the input file");
+                }
+                const auto triple = llvm_triple(*args);
+                if (!triple.empty()) program->assembly_code = "target triple = \"" + triple + "\"\n";
+                program->assembly_code += mxvm::generate_llvm(*program, platform);
+                std::ofstream file(ir);
+                file << program->assembly_code;
+                file.close();
+                if (!file) throw std::runtime_error("could not write LLVM IR: " + ir.string());
+                std::cout << "MXVM: Generated LLVM IR: " << ir.string() << '\n';
+                if (mxvm::html_mode) {
+                    std::ofstream html(program->name + ".html");
+                    parser.generateDebugHTML(html, program);
+                }
+                return EXIT_SUCCESS;
+            }
             std::string output_file(output);
             const bool generic = args->target == vm_target::generic;
             std::string program_name = output_file.empty() ? program->name + (generic ? ".c" : ".s") : output_file;
@@ -1163,6 +1286,8 @@ void createMakefile(Args *args) {
         compile_cmd << " --toolchain " << args->toolchain;
     if (args->vc)
         compile_cmd << " --vc";
+    if (!args->opt_level.empty())
+        compile_cmd << " --opt-level " << args->opt_level;
     if (!args->include_path.empty())
         compile_cmd << " --include \"" << args->include_path << "\"";
 

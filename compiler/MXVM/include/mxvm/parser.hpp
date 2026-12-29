@@ -38,7 +38,8 @@ namespace mxvm {
     /** @brief Execution mode: interpretation or native compilation */
     enum class Mode {
         MODE_INTERPRET,
-        MODE_COMPILE
+        MODE_COMPILE,
+        MODE_COMPILE_DEFERRED  ///< Resolve static imports, let the backend emit all objects together.
     };
 
     /** @brief Target platform for native code generation */
