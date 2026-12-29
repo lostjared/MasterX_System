@@ -31,6 +31,15 @@ foreach(ext c s)
     endif()
 endforeach()
 
+# An explicit target must take precedence even when Clang is unavailable.
+set(apple_triple "arm64-apple-macosx15.4.0")
+run("${MXVMC}" "${fixtures}/generic_integer_limits.mxvm" -a translate -t llvm
+    --toolchain "${apple_triple}" -o explicit.ll)
+file(STRINGS "${WORK_DIR}/explicit.ll" explicit_target REGEX "^target triple = ")
+if(NOT explicit_target STREQUAL "target triple = \"${apple_triple}\"")
+    message(FATAL_ERROR "Unexpected explicit LLVM target: ${explicit_target}")
+endif()
+
 execute_process(COMMAND "${MXVMC}" "${fixtures}/generic_integer_limits.mxvm"
     --action compile --target llvm --opt-level 7 WORKING_DIRECTORY "${WORK_DIR}"
     RESULT_VARIABLE status ERROR_VARIABLE errors)
@@ -63,6 +72,14 @@ program InlineText {
 }
 ]=])
 run("${MXVMC}" inline.mxvm --action compile --target llvm ${abi} --opt-level 0)
+if(APPLE)
+    # Check both the saved compile input and separately translated IR against
+    # the actual Clang driver, including its macOS deployment version.
+    run("${MXVMC}" inline.mxvm --action translate --target llvm -o translated.ll)
+    foreach(ir_file InlineText.ll translated.ll)
+        run("${CLANG}" -Werror=override-module -c "${ir_file}" -o "${ir_file}.o")
+    endforeach()
+endif()
 run("${WORK_DIR}/InlineText${EXE_SUFFIX}")
 if(NOT actual STREQUAL "value 42")
     message(FATAL_ERROR "Unexpected literal output: ${actual}")

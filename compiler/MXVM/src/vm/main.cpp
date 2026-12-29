@@ -7,6 +7,8 @@
 #include "argz.hpp"
 #include "../icode_gen_llvm.hpp"
 #include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #include "mxvm/dynamic_library.hpp"
 #include <filesystem>
 #include <fstream>
@@ -571,7 +573,12 @@ int main(int argc, char **argv) {
     }
 }
 
-static std::string llvm_triple(const Args &args) {
+static std::string clang_command() {
+    const char *clang = std::getenv("CLANG");
+    return shell_quote_path(clang && *clang ? clang : "clang");
+}
+
+static std::string llvm_driver_target(const Args &args) {
     if (!args.toolchain.empty()) return args.toolchain;
     if (args.platform == mxvm::Platform::WINX64)
         return args.vc ? "x86_64-pc-windows-msvc" : "x86_64-w64-windows-gnu";
@@ -580,17 +587,49 @@ static std::string llvm_triple(const Args &args) {
 #elif defined(__linux__) && defined(__aarch64__)
     return "aarch64-unknown-linux-gnu";
 #else
-    // Clang selects the installed SDK and deployment version on macOS.
     return {};
 #endif
 }
 
+static std::string llvm_module_triple(const Args &args) {
+    auto triple = llvm_driver_target(args);
+#ifdef __APPLE__
+    if (!triple.empty()) return triple;
+
+    // The driver triple can say Darwin or omit the patch version. Ask the
+    // selected Clang for the exact IR spelling with the current SDK and
+    // deployment target, leaving its native target selection unchanged.
+    const auto command = clang_command() + " -S -emit-llvm -x c /dev/null -o -";
+    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(command.c_str(), "r"), pclose);
+    if (pipe) {
+        constexpr std::string_view prefix = "target triple = \"";
+        char buffer[512];
+        while (std::fgets(buffer, sizeof(buffer), pipe.get())) {
+            std::string_view line(buffer);
+            if (!line.starts_with(prefix)) continue;
+            line.remove_prefix(prefix.size());
+            const auto end = line.find('"');
+            if (end == std::string_view::npos) continue;
+            const auto target = line.substr(0, end);
+            if ((target.starts_with("arm64-apple-macos") || target.starts_with("x86_64-apple-macos")) &&
+                target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.") == std::string_view::npos)
+                triple = target;
+        }
+        const bool read_error = std::ferror(pipe.get());
+        if (pclose(pipe.release()) != 0 || read_error) triple.clear();
+    }
+    if (triple.empty())
+        std::cerr << "MXVM: Could not detect Clang's macOS target. Emitting LLVM IR without a target triple. "
+                     "Set CLANG or specify --toolchain to select one.\n";
+#endif
+    return triple;
+}
+
 static int compile_llvm(const Args &args, const mxvm::Program &program) {
-    const char *clang = std::getenv("CLANG");
     std::ostringstream command;
-    command << shell_quote_path(clang && *clang ? clang : "clang")
+    command << clang_command()
             << " -O" << (args.opt_level.empty() ? "3" : args.opt_level) << ' ';
-    if (const auto triple = llvm_triple(args); !triple.empty())
+    if (const auto triple = llvm_driver_target(args); !triple.empty())
         command << "--target=" << triple << ' ';
 
     const auto ir = program.name + ".ll";
@@ -913,7 +952,7 @@ int translate_x64(const mxvm::Platform &platform, std::unique_ptr<mxvm::Program>
                         std::filesystem::equivalent(path, args->source_file))
                         throw std::runtime_error("LLVM output would overwrite the input file");
                 }
-                const auto triple = llvm_triple(*args);
+                const auto triple = llvm_module_triple(*args);
                 if (!triple.empty()) program->assembly_code = "target triple = \"" + triple + "\"\n";
                 program->assembly_code += mxvm::generate_llvm(*program, platform);
                 std::ofstream file(ir);

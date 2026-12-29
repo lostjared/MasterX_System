@@ -277,7 +277,7 @@ mxvmc program.mxvm --action compile --target llvm
 mxvmc program.mxvm --action compile --target llvm --opt-level 2 -o demo
 ```
 
-Translation needs only MXVM. It emits one LLVM module containing the program
+Translation emits one LLVM module containing the program
 and its MXVM objects, with typed instructions, basic blocks, function calls
 and declarations for native imports. Compilation keeps `<program-name>.ll`
 in the working directory and runs Clang on that IR. The executable defaults
@@ -290,6 +290,13 @@ executable path. On Windows, run `init-mx.ps1` to select MSYS2 UCRT64 and
 the MinGW static archives. For MSVC libraries use `--vc` in an x64 Visual
 Studio developer shell with Clang available. Rebuild older GCC release
 module archives if they contain only GCC LTO data.
+
+On macOS, both translation and compilation ask the selected Clang for its
+LLVM target triple, including the macOS deployment version. Set
+`MACOSX_DEPLOYMENT_TARGET` before running `mxvmc` if you need a particular
+minimum version. Use the same environment if you compile the saved IR
+separately. If detection fails, translation still works and omits the triple.
+An explicit `--toolchain` skips detection and is written verbatim.
 
 With LLVM, `--toolchain` accepts a 64-bit Clang target triple such as
 `aarch64-unknown-linux-gnu`. Cross-linking requires a matching linker,

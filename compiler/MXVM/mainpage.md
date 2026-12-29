@@ -1410,8 +1410,13 @@ and invokes Clang to optimise and link it with the native runtime archives.
 Use `-o` to name the executable and `--opt-level 0|1|2|3|s|z` to select
 the Clang optimisation level. The default is `3`.
 
-Set `CLANG` to the compiler executable or put `clang` on PATH. On Windows
-the default ABI is MinGW x64. Use `--vc` for MSVC x64. For another 64-bit
+Set `CLANG` to the compiler executable or put `clang` on PATH. On macOS,
+MXVM queries that compiler for the LLVM target triple and deployment
+version when translating or compiling. An explicit `--toolchain` overrides
+detection. If Clang is unavailable, translation can still emit IR without
+a target triple.
+
+On Windows the default ABI is MinGW x64. Use `--vc` for MSVC x64. For another 64-bit
 platform pass a Clang target triple with `--toolchain` and supply compatible
 libraries and a linker. See @ref icode_gen_llvm.cpp for the implementation.
 
