@@ -4,6 +4,7 @@ Module['preRun'] = Module['preRun'] || [];
 Module['preRun'].push(() => {
     const game = document.getElementById('stage').dataset.game;
     const path = game === 'lsc-pool' ? '/pool_scores.dat'
+        : game === 'lsc-mutatris3d' ? '/mutatris3d.score'
         : game === 'lsc-circuit-stack' ? '/circuit-stack.score' : '/puzzle-drop.scores';
     const key = 'mxvm.lsc' + path;
     let saved;

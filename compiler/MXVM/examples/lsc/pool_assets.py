@@ -72,22 +72,22 @@ def prepare(demo: Path, build: Path, *, desktop=False, glslc="glslc"):
                         "--output", dest / (spv.name + ".gles")], check=True)
 
 
-def standalone(site: Path, page: str, output: Path):
+def standalone(site: Path, page: str, output: Path, name="pool"):
     """Use the same Wasm and data as the hosted game, without file:// fetches."""
     def encoded(name):
         return base64.b64encode((site / name).read_bytes()).decode("ascii")
 
     notices = "\n".join(html.escape((site / name).read_text(encoding="utf-8"))
                         for name in ("MXVK-LICENSE.txt", "Hack-LICENSE.txt"))
-    loader = (site / "pool.js").read_text(encoding="utf-8").replace("</script", r"<\/script")
+    loader = (site / (name + ".js")).read_text(encoding="utf-8").replace("</script", r"<\/script")
     scripts = f"""<template id="licenses"><pre>{notices}</pre></template>
 <script>
-function poolBytes(data) {{
+function gameBytes(data) {{
     return Uint8Array.from(atob(data), char => char.charCodeAt(0));
 }}
-Module.getPreloadedPackage = () => poolBytes("{encoded('pool.data')}").buffer;
+Module.getPreloadedPackage = () => gameBytes("{encoded(name + '.data')}").buffer;
 Module.instantiateWasm = (imports, ready) => {{
-    WebAssembly.instantiate(poolBytes("{encoded('pool.wasm')}"), imports)
+    WebAssembly.instantiate(gameBytes("{encoded(name + '.wasm')}"), imports)
         .then(result => ready(result.instance, result.module)).catch(Module.onAbort);
     return {{}};
 }};

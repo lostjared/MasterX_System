@@ -164,6 +164,17 @@ if(MASTERX_BUILD_POOL)
   add_subdirectory("${MASTERX_MXVM_SOURCE_DIR}/examples/lsc" pool-lsc)
 endif()
 
+set(mutatris3d_default OFF)
+if(MASTERX_LSC2MXVM_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
+   EXISTS "${MASTERX_MXPARSER_ROOT}/bin/data/default.ttf" AND
+   (NOT MASTERX_NATIVE_GAMES OR NOT DEFINED MASTERX_NATIVE_MXVK OR MASTERX_NATIVE_MXVK))
+  set(mutatris3d_default ON)
+endif()
+option(MASTERX_BUILD_MUTATRIS3D "Build and install the ls-C Mutatris 3D game" ${mutatris3d_default})
+if(MASTERX_BUILD_MUTATRIS3D)
+  add_subdirectory("${MASTERX_MXVM_SOURCE_DIR}/examples/lsc/Mutatris3D" mutatris3d-lsc)
+endif()
+
 function(masterx_mxvk_game name)
   # Linux can build the SDL games without installing the MXVK static library.
   if(MASTERX_NATIVE_GAMES AND DEFINED MASTERX_NATIVE_MXVK AND NOT MASTERX_NATIVE_MXVK)

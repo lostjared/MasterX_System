@@ -184,9 +184,10 @@ Invoke-Checked cmake -S $DesktopSource -B $DesktopBuild -G Ninja `
     "-DMASTERX_MXVMC_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $InstallDir 'bin/mxvmc.exe'))" `
     "-DMASTERX_LSC2MXVM_EXECUTABLE=$InstallPrefix/bin/lsc2mxvm.exe" `
     -DMASTERX_BUILD_POOL=ON "-DMASTERX_POOL_DEMO_DIR=$MxvkPath/examples/pool_demo" `
+    -DMASTERX_BUILD_MUTATRIS3D=ON `
     "-DMASTERX_LSC_EXAMPLES_DIR=$(ConvertTo-CMakePath (Join-Path $MxparserSource 'examples'))"
 Invoke-Checked cmake --build $DesktopBuild --parallel $Jobs
 Invoke-Checked cmake --install $DesktopBuild --prefix $InstallPrefix
 
-Write-Host "Installed MasterX, MXCMD, MXLex, MXParser, MXVM, Asteroids, Mutatris, and 3D Pool to $InstallDir"
+Write-Host "Installed MasterX, MXCMD, MXLex, MXParser, MXVM, Asteroids, Mutatris, Mutatris 3D and 3D Pool to $InstallDir"
 Write-Host "For an MSYS2 UCRT64 session, run & '$InitMx' in PowerShell."

@@ -191,6 +191,12 @@
       const coarsePointer = matchMedia("(pointer: coarse)");
       const arrows = ["up", "left", "down", "right"];
       const profiles = {
+        "lsc-mutatris3d": {
+          directions: arrows,
+          actions: [["Start", "Enter"], ["Pause", "KeyP"], ["Rotate", "Space"],
+                    ["Colors", "KeyW"], ["Drop", "KeyS"], ["Menu", "Backspace"],
+                    ["View", "KeyV"], ["Reset", "Home"]]
+        },
         "lsc-circuit-stack": {
           directions: arrows,
           actions: [["Start", "Enter"], ["Pause", "KeyP"], ["Turn ↶", "KeyZ"],
@@ -277,7 +283,7 @@
         Enter: ["Enter", 13], Escape: ["Escape", 27], Space: [" ", 32], Backspace: ["Backspace", 8],
         KeyA: ["a", 65], KeyW: ["w", 87], KeyS: ["s", 83], KeyQ: ["q", 81], KeyE: ["e", 69],
         KeyZ: ["z", 90], KeyX: ["x", 88], KeyD: ["d", 68], KeyR: ["r", 82],
-        KeyC: ["c", 67], KeyP: ["p", 80], KeyN: ["n", 78],
+        KeyC: ["c", 67], KeyP: ["p", 80], KeyN: ["n", 78], KeyV: ["v", 86], Home: ["Home", 36],
         Minus: ["-", 189], Equal: ["=", 187]
       };
       const pointers = new Map();
@@ -432,7 +438,11 @@
       stage.addEventListener("contextmenu", event => {
         if (event.target === canvas || controller.contains(event.target)) event.preventDefault();
       });
-      canvas.addEventListener("pointerdown", () => canvas.focus({preventScroll: true}));
+      canvas.addEventListener("pointerdown", event => {
+        canvas.focus({preventScroll: true});
+        if (stage.dataset.game === "lsc-mutatris3d" && event.button === 0)
+          canvas.setPointerCapture(event.pointerId);
+      });
       window.addEventListener("blur", releaseAll);
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) releaseAll();

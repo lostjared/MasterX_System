@@ -94,6 +94,7 @@ def stage_builds(options, projects, sdk, package):
             "MASTERX_MXVMC_EXECUTABLE": package / "bin/mxvmc.exe",
             "MASTERX_LSC2MXVM_EXECUTABLE": package / "bin/lsc2mxvm.exe",
             "MASTERX_BUILD_POOL": "ON", "MASTERX_POOL_DEMO_DIR": projects["MXVK"] / "examples/pool_demo",
+            "MASTERX_BUILD_MUTATRIS3D": "ON",
             "MASTERX_USE_SDL2": "OFF", "WITH_MXCMD": "ON",
         }),
     )
@@ -249,6 +250,12 @@ def smoke_test(package, scratch, installed, native):
                      pool / "MXVK-LICENSE.txt", pool / "Hack-LICENSE.txt"):
         if relative not in installed:
             raise ValueError(f"Expected 3D Pool desktop file is missing: {relative}")
+
+    mutatris3d = Path("examples/lsc/Mutatris3D")
+    for file in ("data/strip.obj", "data/plane.obj", "data/arena.frag.spv", "data/blocks.frag.spv",
+                 "data/line.wav", "data/default.ttf", "MXVK-LICENSE.txt", "Hack-LICENSE.txt"):
+        if mutatris3d / file not in installed:
+            raise ValueError(f"Missing Mutatris 3D desktop file: {file}")
 
     asteroids3d = Path("examples/pascal/Asteroids3D")
     for relative in (asteroids3d / "data/starship.obj",

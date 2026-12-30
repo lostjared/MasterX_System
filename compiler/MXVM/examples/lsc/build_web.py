@@ -17,28 +17,34 @@ def run(*command):
     subprocess.run(command, check=True)
 
 
-def check_pool(args):
+def check_game(args):
     """Run the ls-C rules against the host VM without opening a window."""
     host = args.host.resolve()
     os.environ["PATH"] = str(host) + os.pathsep + os.environ["PATH"]
-    game = (HERE / "pool.c").read_text(encoding="utf-8")
-    tests = (HERE / "pool_checks.c").read_text(encoding="utf-8")
-    source = args.build / "check_pool.c"
+    base = HERE / "Mutatris3D" if args.mutatris3d else HERE
+    name = "mutatris3d" if args.mutatris3d else "pool"
+    game = (base / (name + ".c")).read_text(encoding="utf-8")
+    tests = (base / ("checks.c" if args.mutatris3d else "pool_checks.c")).read_text(encoding="utf-8")
+    source = args.build / ("check_" + name + ".c")
     ir = source.with_suffix(".mxvm")
     source.write_text(game[:game.index("int main(void)")] + tests, encoding="utf-8")
     run(host / "src/cfrontend/lsc2mxvm", source, "-o", ir)
     result = subprocess.run([host / "src/vm/mxvmc", ir, "--action", "interpret", "--path", host],
                             check=True, text=True, stdout=subprocess.PIPE)
     print(result.stdout, end="")
-    if "8-ball checks passed" not in result.stdout:
-        raise SystemExit("Pool checks failed")
+    expected = "Mutatris 3D" if args.mutatris3d else "8-ball"
+    if expected + " checks passed" not in result.stdout:
+        raise SystemExit(expected + " checks failed")
 
 
 def translate(args):
     host = args.host.resolve()
     os.environ["PATH"] = str(host) + os.pathsep + os.environ["PATH"]
     for name, (module, _) in args.games.items():
-        source = HERE / "pool.c" if args.pool else args.examples / module / (name + ".c")
+        if args.mutatris3d:
+            source = HERE / "Mutatris3D/mutatris3d.c"
+        else:
+            source = HERE / "pool.c" if args.pool else args.examples / module / (name + ".c")
         ir = args.build / (name + ".mxvm")
         run(host / "src/cfrontend/lsc2mxvm", source, "-o", ir)
         run(host / "src/vm/mxvmc", ir, "--action", "translate", "--target", "generic",
@@ -46,6 +52,10 @@ def translate(args):
         shutil.copyfile(source, args.build / source.name)
 
     assets = args.build / "assets"
+    if args.mutatris3d:
+        from Mutatris3D.assets import prepare
+        prepare(assets, web=True)
+        return
     fonts = HERE.parent / "pascal/Pong"
     (assets / "data").mkdir(parents=True, exist_ok=True)
     for file in ("data/font.ttf", "Hack-LICENSE.txt"):
@@ -99,7 +109,9 @@ def wasm(args):
                     "-sMIN_WEBGL_VERSION=2", "-sMAX_WEBGL_VERSION=2",
                     "--preload-file", str(build / "assets") + "@/"]
             shutil.copy(build / "assets/Hack-LICENSE.txt", dest)
-            if args.pool:
+            if args.mutatris3d:
+                shutil.copy(build / "assets/MXVK-LICENSE.txt", dest)
+            elif args.pool:
                 shutil.copy(build / "MXVK-LICENSE.txt", dest)
                 libs.extend(["--pre-js", HERE / "pool_input.js", "--js-library", HERE / "pool_bindings.js"])
                 for func in ("key", "mouse_button", "mouse_button_down", "mouse_x", "mouse_y", "mouse_wheel_y"):
@@ -121,15 +133,16 @@ def wasm(args):
         page = (GL / "shell.html").read_text(encoding="utf-8").replace("@target@", "lsc-" + name)
         page = page.replace("<title>lsc-" + name, "<title>" + title + " (ls-C)")
         (dest / "index.html").write_text(page.replace("{{{ SCRIPT }}}", loader), encoding="utf-8")
-        if args.pool:
+        if args.pool or args.mutatris3d:
             import pool_assets
-            pool_assets.standalone(dest, page, build / "3D-Pool.html")
+            output = "3D-Pool.html" if args.pool else "Mutatris3D.html"
+            pool_assets.standalone(dest, page, build / output, name)
         source = dest / "source"
         source.mkdir(exist_ok=True)
         for ext in (".c", ".mxvm"):
             shutil.copy(build / (name + ext), source)
         code = html.escape((source / (name + ".c")).read_text(encoding="utf-8"))
-        gallery_link = '' if args.pool else '<a href="../../">All games</a>'
+        gallery_link = '' if args.pool or args.mutatris3d else '<a href="../../">All games</a>'
         (source / "index.html").write_text(f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>{title} · ls-C source</title>
@@ -169,7 +182,9 @@ def gallery(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path)
-    parser.add_argument("--pool", action="store_true", help="Build the standalone 3D Pool port")
+    games = parser.add_mutually_exclusive_group()
+    games.add_argument("--pool", action="store_true", help="Build the standalone 3D Pool port")
+    games.add_argument("--mutatris3d", action="store_true", help="Build standalone Mutatris 3D")
     steps = parser.add_subparsers(dest="step", required=True)
     host = steps.add_parser("translate")
     host.add_argument("--host", type=Path, required=True)
@@ -180,18 +195,28 @@ if __name__ == "__main__":
     web.add_argument("--sdk", type=Path)
     checks = steps.add_parser("check-pool")
     checks.add_argument("--host", type=Path, required=True)
+    checks = steps.add_parser("check-mutatris3d")
+    checks.add_argument("--host", type=Path, required=True)
     page = steps.add_parser("gallery")
     page.add_argument("--index", type=Path, required=True)
     args = parser.parse_args()
-    if args.step == "check-pool":
-        args.pool = True
-    if args.pool and args.step == "gallery":
-        parser.error("Pool builds a standalone site")
-    if not args.pool and args.step == "translate" and not args.examples:
+    if args.step.startswith("check-"):
+        args.pool = args.step == "check-pool"
+        args.mutatris3d = not args.pool
+    standalone = args.pool or args.mutatris3d
+    if standalone and args.step == "gallery":
+        parser.error("Standalone games do not use the gallery")
+    if not standalone and args.step == "translate" and not args.examples:
         host.error("--examples is required")
-    if not args.pool and args.step == "wasm" and not (args.parser and args.sdk):
+    if not standalone and args.step == "wasm" and not (args.parser and args.sdk):
         web.error("--parser and --sdk are required")
     args.games = {"pool": ("mxvk", "3D Pool")} if args.pool else GAMES
+    if args.mutatris3d:
+        args.games = {"mutatris3d": ("mxvk", "Mutatris 3D")}
+        args.build = args.build or Path("build/lsc-mutatris3d")
     args.build = args.build or Path("build/lsc-pool" if args.pool else "build/lsc-web")
     args.build.mkdir(parents=True, exist_ok=True)
-    {"translate": translate, "wasm": wasm, "gallery": gallery, "check-pool": check_pool}[args.step](args)
+    if args.step.startswith("check-"):
+        check_game(args)
+    else:
+        {"translate": translate, "wasm": wasm, "gallery": gallery}[args.step](args)

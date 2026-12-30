@@ -1,5 +1,82 @@
 # ls-C games
 
+## Mutatris 3D
+
+[Mutatris 3D](Mutatris3D/mutatris3d.c) adapts Jared Bruni's MXVK
+`examples/mutatris` to a perspective board with beveled cubes. Each color has
+its own symbol. The mint border marks the active well and outlines show
+where the three cubes will land. After each lock, play moves clockwise from
+top to right to bottom to left. The upper right shows the next piece in
+spawn-to-center order and the direction it will travel.
+
+The compact board uses 14 lanes per side, 13 cells deep at the top and
+bottom and 15 at the sides. Match three or more identical cubes horizontally,
+vertically or diagonally, including across wells. A triple earns 10 points
+and each extra cube adds 10. A run of four or more across the gold center
+seam earns another 100. Intersecting lines score together. Each well settles
+inward independently, and consecutive waves multiply their points by 2, 3
+and so on. Every eight lines the drop interval decreases by 100 ms to a
+minimum of 125 ms. A blocked spawn ends the game.
+
+### Controls
+
+* Select a pace with Left/Right and press Enter, click a pace, or press 1–3.
+* Use the arrows across gravity to move. Press toward the center to step
+  inward or away from it to cycle colors. Space or A rotates, W cycles
+  colors and S drops immediately.
+* P pauses or resumes. R restarts from pause or game over. Backspace
+  returns to the menu. Esc closes the desktop game.
+* Hold the left mouse button and drag, or swipe on the board with one
+  finger. Drag sideways to spin the grid through 360 degrees or vertically
+  to tilt it up to 70 degrees. Release to hold the angle. The score and
+  next piece stay upright. The arrows still follow the original board axes.
+* I/K tilt, J/L turn and Q/E roll. Use the wheel or Page Up/Down to zoom.
+  Home resets the view. V returns to the selected preset after a drag or
+  switches between tilted and front views when already at a preset.
+  The browser has View and Reset touch buttons. The view also works
+  while paused.
+* B cycles between Runway, Radar and Quiet. M toggles the clear sound.
+* A gamepad uses the D-pad or left stick for directions, South to confirm
+  or rotate, East to drop or go back, West to cycle colors, North to
+  change view and Start to play or pause. Use the right stick to turn and
+  tilt, and the shoulder buttons to zoom.
+
+### Desktop builds
+
+Open **Launch > Games > Mutatris 3D** in a MasterX build with MXVK.
+The original Pascal Mutatris remains a separate launcher. The desktop
+build scripts enable `MASTERX_BUILD_MUTATRIS3D` with MXVK. A manual
+configuration needs the MXParser SDK with `bin/data`, MXVM with ls-C and
+MXVK, Python 3.10+ and `glslc`. Build `MasterXMutatris3DBytecode`, or
+`MasterXMutatris3DNative` with `MASTERX_NATIVE_GAMES=ON`.
+Use the `Mutatris3D` install component for the game and its data.
+
+To run outside the Dashboard, set the working directory to
+`examples/lsc/Mutatris3D` under the desktop resources. Run
+`mxvmc --run Mutatris3D.mx` or the native `bin/Mutatris3D` executable
+with the MXVK runtime available. Scores use `mutatris3d.score` in the
+working directory. The game uses the existing Mutatris line sound and
+the Hack font from Pong. [assets.py](Mutatris3D/assets.py) generates the
+meshes and compiles the arena and block shaders.
+
+### Browser build and rules checks
+
+From the repository root, use a host build with `WITH_LSC=ON` and
+`WITH_MXVK=ON`. Put `glslc` and `spirv-cross` on PATH. Run the last
+command in an activated Emscripten environment with the SDL2,
+SDL2_image (PNG) and SDL2_ttf ports and the same build directory.
+
+```sh
+python -B compiler/MXVM/examples/lsc/build_web.py check-mutatris3d --host build/lsc-frontend
+python -B compiler/MXVM/examples/lsc/build_web.py --mutatris3d translate --host build/lsc-frontend
+python3 -B compiler/MXVM/examples/lsc/build_web.py --mutatris3d wasm
+```
+
+Open `build/lsc-mutatris3d/Mutatris3D.html` directly in a WebGL 2 browser,
+or serve the complete `build/lsc-mutatris3d/site/lsc-mutatris3d/` directory
+with the `application/wasm` MIME type. Browser scores use local storage
+when available. Private browsing and file URLs can limit persistence.
+
 ## 3D Pool
 
 [pool.c](pool.c) ports the MXVK `examples/pool_demo` game to ls-C. It uses

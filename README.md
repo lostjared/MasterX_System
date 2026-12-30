@@ -37,6 +37,7 @@ covers controls and how to build the example separately from MasterX.
 | Game guide | What to explore | Desktop CMake option |
 | --- | --- | --- |
 | [3D Pool (ls-C)](compiler/MXVM/examples/lsc/README.md#3d-pool) | Computer matches, local 8-ball and solo practice | `MASTERX_BUILD_POOL` |
+| [Mutatris 3D (ls-C)](compiler/MXVM/examples/lsc/README.md#mutatris-3d) | Four-way gravity, cross-board matches and chain bonuses | `MASTERX_BUILD_MUTATRIS3D` |
 | [Asteroids 3D](compiler/MXVM/examples/pascal/Asteroids3D/README.md) | Chase and cockpit cameras | `MASTERX_BUILD_ASTEROIDS3D` |
 | [Defender](compiler/MXVM/examples/pascal/Defender/README.md) | Wraparound scrolling and enemy waves | `MASTERX_BUILD_DEFENDER` |
 | [Breakout 3D](compiler/MXVM/examples/pascal/Breakout3D/README.md) | Brick collisions and scoring | `MASTERX_BUILD_BREAKOUT3D` |
@@ -44,8 +45,8 @@ covers controls and how to build the example separately from MasterX.
 | [Pong](compiler/MXVM/examples/pascal/Pong/README.md) | Computer opponent and particle effects | `MASTERX_BUILD_PONG` |
 
 The desktop builds use `mxvmc` and `glslc` to generate bytecode and shaders.
-The Pascal games use `mxx`. 3D Pool uses `lsc2mxvm`, Python 3.10 or newer
-and the original assets in the sibling `MXVK/examples/pool_demo` directory.
+The Pascal games use `mxx`. Both ls-C games use `lsc2mxvm` and Python 3.10 or newer.
+3D Pool also uses the assets in the sibling `MXVK/examples/pool_demo` directory.
 To omit an example, pass its option to CMake, such as `-DMASTERX_BUILD_PONG=OFF`.
 The Windows release ZIP checks for these games and their assets.
 
@@ -133,7 +134,7 @@ cmake --build build/linux &&
 
 ### MXCMD and bundled fonts
 
-The Linux, macOS and Windows build helpers enable the [MXCMD shell](cmd/README.md)
+The Linux, macOS and Windows build helpers enable the [MXCMD shell](https://github.com/lostjared/MasterX_System/blob/main/cmd/README.md)
 and its SDL3 app module. Direct CMake builds of `system` default to
 `WITH_MXCMD=OFF`. Add `-DWITH_MXCMD=ON` to include them. This requires SDL3 and
 SDL3_ttf 3.2 or later. The optional 8-bit PCRE2 development package enables
@@ -144,7 +145,7 @@ ls-C prompt, type `mxcmd` to open the interpreter or `sh mxcmd-cli --version`
 to check its version. From a shell, run
 `mxcmd-cli scripts/def.mxcmd` in the installation directory. The CLI
 installs in `bin/` beside the MXVM tools. Find shell examples in `scripts/`,
-SDL apps and assets in `scripts/sdl/`, and the [font notices](system/font-licenses/Fonts.md)
+SDL apps and assets in `scripts/sdl/`, and the [font notices](https://github.com/lostjared/MasterX_System/blob/main/system/font-licenses/Fonts.md)
 under `licenses/`. Run `ctest --test-dir build/linux --output-on-failure`
 to check the shell and module after a Linux build.
 
