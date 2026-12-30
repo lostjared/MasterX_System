@@ -13,6 +13,9 @@ with additional substeps for fast shots.
 ### MasterX desktop
 
 Open **Launch > Games > 3D Pool** or click the 8-ball icon on the Dashboard.
+The window opens at 1280 × 720. Resizing scales the menus and controls
+and adjusts the camera to keep the table in view at the current zoom.
+
 The [MasterX build scripts](../../../../README.md#mxvm-games-on-the-desktop-and-in-the-browser)
 include Pool on Windows, macOS and Linux with MXVK enabled. Use Python 3.10+
 and `glslc`. The game uses the artwork and icon from MXVK's `examples/pool_demo`.
@@ -52,7 +55,7 @@ MXVM IR and license notices. For a local server, run
 `python -m http.server 8000 --bind 127.0.0.1 --directory build/lsc-pool/site`
 and open [3D Pool](http://127.0.0.1:8000/lsc-pool/).
 
-Run the [rules and computer checks](pool_checks.c) on the host with
+Run the [resize, rules and computer checks](pool_checks.c) on the host with
 `python -B compiler/MXVM/examples/lsc/build_web.py check-pool --host build/lsc-frontend`.
 This compiles the game with a test entry point and runs it in the MXVM interpreter.
 

@@ -26,7 +26,30 @@ void sink(int n, int p) {
     balls[n].sink = sinkDuration;
 }
 
+void checkView(int width, int height) {
+    check(resizeView(width, height), "valid window extent");
+    check(length2d(scaleX * WIDTH - width, scaleY * HEIGHT - height) < 0.01f, "full window layout");
+    check(length2d(focalX * scaleX - focalY * scaleY, 0) < 0.01f, "square camera pixels");
+    check(project(0, 0, 0) && pixelX == 640 && pixelY == 360, "table centered");
+    check(project(-3.2f, 0, 1.1f), "felt point visible");
+    phase = PLACING;
+    touchAim(pixelX, pixelY);
+    check(length2d(balls[0].x + 3.2f, balls[0].z - 1.1f) < 0.001f, "pointer projection after resize");
+}
+
 int main(void) {
+    checkView(1280, 720);
+    check(cameraFov == 45 && uiScale == 1, "original frame");
+    lastX = 400;
+    check(resizeView(1280, 720) && lastX == 400, "stable drag");
+    checkView(1920, 1080);
+    check(!lastX && uiScale == 1.5f, "resize resets drag origin");
+    checkView(1600, 600);
+    check(cameraFov == 45, "wide window");
+    checkView(600, 800);
+    check(cameraFov > 45 && cameraFov < 180, "narrow window");
+    check(!resizeView(0, 0) && viewWidth == 600 && viewHeight == 800, "minimized window");
+    checkView(1280, 720);
     mode = LOCAL;
     randomState = 9;
     newRack(0);

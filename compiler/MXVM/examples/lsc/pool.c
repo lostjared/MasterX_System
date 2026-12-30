@@ -686,11 +686,38 @@ void moveCue(float right, float down) {
     balls[0].z += down * c - right * s;
 }
 
-// Intersect the touch ray with the felt at y=0, using the same 45 degree
-// perspective and camera basis as mxvk_camera.
+// The UI and input use the original 1280 x 720 layout. MXVK draws in
+// framebuffer pixels and sets the 3D aspect ratio from the current extent.
+int viewWidth, viewHeight, fontSize;
+float scaleX, scaleY, uiScale, focalX, focalY, cameraFov;
+float lastX, lastY;
+
+int resizeView(int width, int height) {
+    if (width <= 0 || height <= 0)
+        return 0;
+    if (width == viewWidth && height == viewHeight)
+        return 1;
+    viewWidth = width;
+    viewHeight = height;
+    scaleX = (float)width / WIDTH;
+    scaleY = (float)height / HEIGHT;
+    uiScale = scaleX < scaleY ? scaleX : scaleY;
+    // Keep the vertical 45-degree view on wide displays. Widen it on
+    // narrow displays so the table still fits without changing user zoom.
+    float focal = HEIGHT * 0.5f * uiScale / 0.41421356f;
+    focalX = focal / scaleX;
+    focalY = focal / scaleY;
+    cameraFov = scaleX < scaleY ? 114.59156f * (float)cstd_atan2(height * 0.5f, focal) : 45;
+    // Rebase the next drag so resizing cannot turn the cue or camera.
+    lastX = 0;
+    lastY = 0;
+    return 1;
+}
+
+// Intersect the touch ray with the felt using the same projection as drawTable.
 void touchAim(float px, float py) {
-    float sx = (px - WIDTH * 0.5f) * 0.41421356f / (HEIGHT * 0.5f);
-    float sy = (py - HEIGHT * 0.5f) * 0.41421356f / (HEIGHT * 0.5f);
+    float sx = (px - WIDTH * 0.5f) / focalX;
+    float sy = (py - HEIGHT * 0.5f) / focalY;
     float sp = (float)cstd_sin(pitch), cp = (float)cstd_cos(pitch);
     float divisor = sp + sy * cp;
     if (divisor <= 0.0001f)
@@ -717,7 +744,6 @@ float axis(int index) {
 
 enum { MOUSE = 1, TOUCH, SPACE, SOUTH, EAST };
 int pad, prevPad, prevMouse, prevSpace, placingPointer, prevRotate;
-float lastX, lastY;
 
 // Estimate direct pots by placing a virtual cue ball two radii behind
 // the object ball. Both legs must clear the other balls by a diameter.
@@ -912,9 +938,8 @@ int project(float x, float height, float z) {
     float depth = zoom * 1.359411f - forward * cp - height * sp;
     if (depth < 0.1f)
         return 0;
-    float scale = 869.1169f / depth;
-    pixelX = 640 + (x * c - z * s) * scale;
-    pixelY = 360 + (forward * sp - height * cp) * scale;
+    pixelX = WIDTH * 0.5f + (x * c - z * s) * focalX / depth;
+    pixelY = HEIGHT * 0.5f + (forward * sp - height * cp) * focalY / depth;
     return pixelX > 0 && pixelX < WIDTH && pixelY > 0 && pixelY < HEIGHT;
 }
 
@@ -1243,7 +1268,7 @@ void update(float dt) {
     int key = mxvk_key();
     int pressed = mxvk_mouse_button();
     int held = mxvk_mouse_button_down(1) ? MOUSE : (mxvk_mouse_button_down(2) ? TOUCH : 0);
-    float x = mxvk_mouse_x(), y = mxvk_mouse_y();
+    float x = mxvk_mouse_x() / scaleX, y = mxvk_mouse_y() / scaleY;
     float wheel = mxvk_mouse_wheel_y();
 
     int toolbar = screen == GAME && mode != PRACTICE && pressed && y < 75;
@@ -1284,7 +1309,7 @@ void update(float dt) {
             mode = (mode + 1) % 3;
         else if (key == 'l' && mode != PRACTICE)
             startGame(1);
-        else if (key == 13 || (pushed & 65) || (pressed && y >= 530 && y < 640 && x >= 395 && x <= 885))
+        else if (key == 13 || (pushed & 65) || (pressed && y >= 471 && y < 640 && x >= 395 && x <= 885))
             startGame(0);
         else if (key == 32 || (pushed & 8)) {
             screen = SCORES;
@@ -1332,8 +1357,7 @@ int loadAssets(void) {
     deflection = model("data/guide.obj", "");
     return background && startArt && scoreArt && logo && felt && wood && pockets &&
            accent && mxvk_sprite_fill(accent, 255, 207, 86, 255) &&
-           cue && guide && deflection && shade && mxvk_sprite_fill(shade, 4, 12, 10, 164) &&
-           mxvk_font_default(24);
+           cue && guide && deflection && shade && mxvk_sprite_fill(shade, 4, 12, 10, 164);
 }
 
 int drawModel(int handle, float x, float y, float z, float angle, float scale,
@@ -1390,7 +1414,7 @@ int drawTable(void) {
     float distance = zoom * 1.359411f;
     float horizontal = distance * (float)cstd_cos(pitch);
     if (!mxvk_camera(horizontal * (float)cstd_sin(yaw), distance * (float)cstd_sin(pitch),
-                     horizontal * (float)cstd_cos(yaw), 0, 0, 0, 45, 0.1f, 100) ||
+                     horizontal * (float)cstd_cos(yaw), 0, 0, 0, cameraFov, 0.1f, 100) ||
         !mxvk_model_draw(background, 0, 0, 0, 0, 0, 0, 1) ||
         !drawModel(felt, 0, 0, 0, 0, 1, 1, 1, 1) ||
         !drawModel(wood, 0, 0, 0, 0, 1, 0.4f, 0.22f, 0.05f) ||
@@ -1426,30 +1450,43 @@ int drawTable(void) {
                      balls[0].z + z * (radius + 1), -angle, 1, 1, 1, 0);
 }
 
+int drawSprite(int sprite, int x, int y, int width, int height) {
+    // Round the edges separately so adjacent panels share a pixel boundary.
+    int left = (int)(x * scaleX + 0.5f), top = (int)(y * scaleY + 0.5f);
+    int w = (int)((x + width) * scaleX + 0.5f) - left;
+    int h = (int)((y + height) * scaleY + 0.5f) - top;
+    return mxvk_sprite_draw(sprite, left, top, w > 0 ? w : 1, h > 0 ? h : 1);
+}
+
+int drawText(const char *line, int x, int y, int r, int g, int b, int a) {
+    return mxvk_text(line, (int)(x * scaleX + 0.5f), (int)(y * scaleY + 0.5f), r, g, b, a);
+}
+
 int drawHUD(void) {
     char line[64];
     cstd_snprintf(line, sizeof(line), "Shots: %d", shots);
-    if (!mxvk_text(line, 15, 45, 255, 255, 0, 255))
+    if (!drawText(line, 15, 45, 255, 255, 0, 255))
         return 0;
     cstd_snprintf(line, sizeof(line), "Balls: %d", remaining);
-    if (!mxvk_text(line, 15, 75, 200, 200, 200, 255))
+    if (!drawText(line, 15, 75, 200, 200, 200, 255))
         return 0;
     if (phase == CHARGING) {
         int percent = (int)(power / maxPower * 100);
         cstd_snprintf(line, sizeof(line), "Power: %d%%", percent);
-        return mxvk_text(line, 15, 105, 255, 255 - percent * 2, 0, 255);
+        return drawText(line, 15, 105, 255, 255 - percent * 2, 0, 255);
     }
     if (phase == AIMING)
-        return mxvk_text("Mouse: move aim + hold/release | Right-drag: rotate table | Wheel/Pinch: zoom",
+        return drawText("Mouse: move aim + hold/release | Right-drag: rotate table | Wheel/Pinch: zoom",
                          15, HEIGHT - 40, 180, 180, 180, 255);
     if (phase == PLACING)
-        return mxvk_text("Mouse move: place cue by camera direction | Click/Enter/A/B: place",
+        return drawText("Mouse move: place cue by camera direction | Click/Enter/A/B: place",
                          15, HEIGHT - 40, 255, 100, 100, 255);
     return 1;
 }
 
 int centered(const char *line, int x, int y, int r, int g, int b) {
-    return mxvk_text(line, x - mxvk_text_width(line) / 2, y, r, g, b, 255);
+    return mxvk_text(line, (int)(x * scaleX + 0.5f) - mxvk_text_width(line) / 2,
+                     (int)(y * scaleY + 0.5f), r, g, b, 255);
 }
 
 const char *groupLabel(int group) {
@@ -1461,11 +1498,11 @@ const char *groupLabel(int group) {
 }
 
 int panel(int x, int y, int width, int height) {
-    return mxvk_sprite_draw(shade, x, y, width, height);
+    return drawSprite(shade, x, y, width, height);
 }
 
 int button(const char *text, int x, int width, int active) {
-    if (active && !mxvk_sprite_draw(accent, x + 10, 689, width - 20, 4))
+    if (active && !drawSprite(accent, x + 10, 689, width - 20, 4))
         return 0;
     return centered(text, x + width / 2, 652, active ? 255 : 224, active ? 207 : 234,
                     active ? 93 : 230);
@@ -1491,7 +1528,7 @@ int drawPlayer(int who, int x) {
                       groupLabel(group), leftIn(group));
     else
         cstd_snprintf(line, 48, "%s  %d  |  %s", playerLabel(who), wins[who], groupLabel(group));
-    return (turn != who || mxvk_sprite_draw(accent, x - 173, 54, 346, 4)) &&
+    return (turn != who || drawSprite(accent, x - 173, 54, 346, 4)) &&
            centered(line, x, 19, turn == who ? 255 : 206, turn == who ? 211 : 210,
                     turn == who ? 100 : 210);
 }
@@ -1521,7 +1558,7 @@ int drawMarkers(void) {
             cstd_snprintf(text, 8, "%d", p + 1);
             int x = (int)pixelX, y = (int)pixelY;
             int selected = p == destination;
-            if (!mxvk_sprite_draw(selected ? accent : shade, x - 15, y - 16, 30, 32) ||
+            if (!drawSprite(selected ? accent : shade, x - 15, y - 16, 30, 32) ||
                 !centered(text, x, y - 15, selected ? 32 : 244, selected ? 26 : 244, selected ? 16 : 244))
                 return 0;
         }
@@ -1530,7 +1567,7 @@ int drawMarkers(void) {
         cstd_snprintf(text, 8, "%d", called);
         int x = (int)pixelX, y = (int)pixelY - 35;
         if (!panel(x - 22, y - 16, 44, 31) || !centered(text, x, y - 15, 255, 216, 90) ||
-            !mxvk_sprite_draw(accent, x - 3, y + 15, 6, 5))
+            !drawSprite(accent, x - 3, y + 15, 6, 5))
             return 0;
     }
     return 1;
@@ -1539,21 +1576,21 @@ int drawMarkers(void) {
 int drawRules(void) {
     return panel(70, 44, 1140, 632) && panel(70, 44, 1140, 632) &&
            centered("8-BALL    /    TABLE RULES", 640, 70, 255, 213, 102) &&
-           mxvk_text("BREAK", 111, 135, 255, 213, 102, 255) &&
-           mxvk_text("Pocket a ball or send four different balls to rails.", 280, 130, 245, 248, 245, 255) &&
-           mxvk_text("The table stays open. An 8 gives a spot or re-break choice.", 280, 164, 245, 248, 245, 255) &&
-           mxvk_text("CALL", 111, 224, 255, 213, 102, 255) &&
-           mxvk_text("Call a ball and pocket. A legal pot assigns solids (1-7)", 280, 219, 245, 248, 245, 255) &&
-           mxvk_text("and stripes (9-15). Make your call to keep the turn.", 280, 253, 245, 248, 245, 255) &&
-           mxvk_text("SAFETY", 111, 313, 255, 213, 102, 255) &&
-           mxvk_text("Press F during the call to pass the turn after a legal shot.", 280, 308, 245, 248, 245, 255) &&
-           mxvk_text("Pocketed balls stay down. The 8 still loses the rack.", 280, 342, 245, 248, 245, 255) &&
-           mxvk_text("FOUL", 111, 402, 255, 213, 102, 255) &&
-           mxvk_text("Hit your group first, then pocket a ball or reach a rail.", 280, 397, 245, 248, 245, 255) &&
-           mxvk_text("A foul or scratch gives your opponent ball in hand.", 280, 431, 245, 248, 245, 255) &&
-           mxvk_text("WIN", 111, 491, 255, 213, 102, 255) &&
-           mxvk_text("Clear your group, then sink the 8 in the called pocket.", 280, 486, 245, 248, 245, 255) &&
-           mxvk_text("An early 8, wrong pocket or foul while sinking it loses.", 280, 520, 245, 248, 245, 255) &&
+           drawText("BREAK", 111, 135, 255, 213, 102, 255) &&
+           drawText("Pocket a ball or send four different balls to rails.", 280, 130, 245, 248, 245, 255) &&
+           drawText("The table stays open. An 8 gives a spot or re-break choice.", 280, 164, 245, 248, 245, 255) &&
+           drawText("CALL", 111, 224, 255, 213, 102, 255) &&
+           drawText("Call a ball and pocket. A legal pot assigns solids (1-7)", 280, 219, 245, 248, 245, 255) &&
+           drawText("and stripes (9-15). Make your call to keep the turn.", 280, 253, 245, 248, 245, 255) &&
+           drawText("SAFETY", 111, 313, 255, 213, 102, 255) &&
+           drawText("Press F during the call to pass the turn after a legal shot.", 280, 308, 245, 248, 245, 255) &&
+           drawText("Pocketed balls stay down. The 8 still loses the rack.", 280, 342, 245, 248, 245, 255) &&
+           drawText("FOUL", 111, 402, 255, 213, 102, 255) &&
+           drawText("Hit your group first, then pocket a ball or reach a rail.", 280, 397, 245, 248, 245, 255) &&
+           drawText("A foul or scratch gives your opponent ball in hand.", 280, 431, 245, 248, 245, 255) &&
+           drawText("WIN", 111, 491, 255, 213, 102, 255) &&
+           drawText("Clear your group, then sink the 8 in the called pocket.", 280, 486, 245, 248, 245, 255) &&
+           drawText("An early 8, wrong pocket or foul while sinking it loses.", 280, 520, 245, 248, 245, 255) &&
            centered("Tap to resume    /    Enter or Esc", 640, 605, 255, 213, 102);
 }
 
@@ -1586,7 +1623,7 @@ int matchHUD(void) {
     if (!centered(title, 488, 19, 255, 248, 226))
         return 0;
     if (notice[0]) {
-        int width = mxvk_text_width(notice) + 56;
+        int width = (int)(mxvk_text_width(notice) / scaleX) + 56;
         if (!panel(640 - width / 2, 85, width, 45) || !centered(notice, 640, 93, 255, 224, 140))
             return 0;
     }
@@ -1604,7 +1641,7 @@ int matchHUD(void) {
     if (phase == CHARGING) {
         int percent = (int)(power * 100 / maxPower);
         if (!panel(332, 554, 616, 33) ||
-            !mxvk_sprite_draw(accent, 340, 564, 1 + percent * 6, 12))
+            !drawSprite(accent, 340, 564, 1 + percent * 6, 12))
             return 0;
     }
     if (lag) {
@@ -1655,13 +1692,13 @@ int matchHUD(void) {
 }
 
 int drawScores(void) {
-    if (!mxvk_sprite_draw(scoreArt, 0, 0, WIDTH, HEIGHT) ||
-        !mxvk_sprite_draw(shade, 0, 130, WIDTH, 518))
+    if (!drawSprite(scoreArt, 0, 0, WIDTH, HEIGHT) ||
+        !drawSprite(shade, 0, 130, WIDTH, 518))
         return 0;
     char line[64];
     for (int i = 0; i < scoreCount; ++i) {
         cstd_snprintf(line, sizeof(line), "%d. %s  %d shots", i + 1, scores[i].name, scores[i].shots);
-        if (!mxvk_text(line, 176, 136 + i * 40, 255, 255, 255, 255))
+        if (!drawText(line, 176, 136 + i * 40, 255, 255, 255, 255))
             return 0;
     }
     if (saveError && !centered("Could not save scores", 640, 535, 255, 120, 100))
@@ -1686,12 +1723,12 @@ int draw(float time) {
         return drawTable() && (mode == PRACTICE ? drawHUD() : matchHUD());
     if (screen == SCORES)
         return drawScores();
-    if (!mxvk_sprite_draw(startArt, 0, 0, WIDTH, HEIGHT))
+    if (!drawSprite(startArt, 0, 0, WIDTH, HEIGHT))
         return 0;
     if (screen == INTRO) {
         float fade = clamp((5 - introTime) / 1.5f, 0, 1);
         return mxvk_sprite_params(logo, fade, 1, 1, time) &&
-               mxvk_sprite_draw(logo, 0, 0, WIDTH, HEIGHT);
+               drawSprite(logo, 0, 0, WIDTH, HEIGHT);
     }
     return drawMenu();
 }
@@ -1712,13 +1749,24 @@ int main(void) {
         unsigned long long now = mxvk_ticks();
         float dt = (float)(now - previous) / 1000.0f;
         previous = now;
-        int oldScreen = screen;
+        if (!resizeView(mxvk_width(), mxvk_height())) {
+            // Keep pumping events while minimized, without dividing by zero.
+            if (mxvk_present() < 0) {
+                status = 4;
+                break;
+            }
+            continue;
+        }
         update(clamp(dt, 0, 0.05f));
-        if ((oldScreen == SCORES) != (screen == SCORES)) {
-            if (!mxvk_font_default(screen == SCORES ? 32 : 24)) {
+        int size = (int)((screen == SCORES ? 32 : 24) * uiScale + 0.5f);
+        if (size < 1)
+            size = 1;
+        if (size != fontSize) {
+            if (!mxvk_font_default(size)) {
                 status = 3;
                 break;
             }
+            fontSize = size;
         }
         if (!draw((float)now / 1000.0f) || mxvk_present() < 0) {
             cstd_puts("3D Pool could not render a frame.");
