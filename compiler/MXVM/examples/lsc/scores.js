@@ -2,8 +2,9 @@
 // writes on exit and while the game is running, even if a tab is closed.
 Module['preRun'] = Module['preRun'] || [];
 Module['preRun'].push(() => {
-    const circuit = document.getElementById('stage').dataset.game === 'lsc-circuit-stack';
-    const path = circuit ? '/circuit-stack.score' : '/puzzle-drop.scores';
+    const game = document.getElementById('stage').dataset.game;
+    const path = game === 'lsc-pool' ? '/pool_scores.dat'
+        : game === 'lsc-circuit-stack' ? '/circuit-stack.score' : '/puzzle-drop.scores';
     const key = 'mxvm.lsc' + path;
     let saved;
     try {

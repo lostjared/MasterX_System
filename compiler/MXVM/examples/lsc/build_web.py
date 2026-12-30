@@ -17,11 +17,28 @@ def run(*command):
     subprocess.run(command, check=True)
 
 
+def check_pool(args):
+    """Run the ls-C rules against the host VM without opening a window."""
+    host = args.host.resolve()
+    os.environ["PATH"] = str(host) + os.pathsep + os.environ["PATH"]
+    game = (HERE / "pool.c").read_text(encoding="utf-8")
+    tests = (HERE / "pool_checks.c").read_text(encoding="utf-8")
+    source = args.build / "check_pool.c"
+    ir = source.with_suffix(".mxvm")
+    source.write_text(game[:game.index("int main(void)")] + tests, encoding="utf-8")
+    run(host / "src/cfrontend/lsc2mxvm", source, "-o", ir)
+    result = subprocess.run([host / "src/vm/mxvmc", ir, "--action", "interpret", "--path", host],
+                            check=True, text=True, stdout=subprocess.PIPE)
+    print(result.stdout, end="")
+    if "8-ball checks passed" not in result.stdout:
+        raise SystemExit("Pool checks failed")
+
+
 def translate(args):
     host = args.host.resolve()
     os.environ["PATH"] = str(host) + os.pathsep + os.environ["PATH"]
-    for name, (module, _) in GAMES.items():
-        source = args.examples / module / (name + ".c")
+    for name, (module, _) in args.games.items():
+        source = HERE / "pool.c" if args.pool else args.examples / module / (name + ".c")
         ir = args.build / (name + ".mxvm")
         run(host / "src/cfrontend/lsc2mxvm", source, "-o", ir)
         run(host / "src/vm/mxvmc", ir, "--action", "translate", "--target", "generic",
@@ -29,6 +46,15 @@ def translate(args):
         shutil.copyfile(source, args.build / source.name)
 
     assets = args.build / "assets"
+    fonts = HERE.parent / "pascal/Pong"
+    (assets / "data").mkdir(parents=True, exist_ok=True)
+    for file in ("data/font.ttf", "Hack-LICENSE.txt"):
+        shutil.copyfile(fonts / file, assets / file)
+    if args.pool:
+        import pool_assets
+        pool_assets.prepare(args.demo.resolve(), args.build)
+        return
+
     field = assets / "circuit-stack"
     field.mkdir(parents=True, exist_ok=True)
     original = args.examples / "mxvk/circuit-stack"
@@ -47,10 +73,6 @@ def translate(args):
         raise ValueError("Unexpected Circuit Stack shader layout")
     gles.write_text(code.replace(uniform, "layout(std140) uniform Camera { highp vec4 View[3]; };"),
                     encoding="utf-8")
-    fonts = HERE.parent / "pascal/Pong"
-    (assets / "data").mkdir(exist_ok=True)
-    for file in ("data/font.ttf", "Hack-LICENSE.txt"):
-        shutil.copyfile(fonts / file, assets / file)
 
 
 def wasm(args):
@@ -63,7 +85,7 @@ def wasm(args):
         compiler = ["em++", "-std=c++20"] if cpp else ["emcc"]
         run(*compiler, *flags, "-c", source, "-o", obj)
         common.append(obj)
-    for name, (module, title) in GAMES.items():
+    for name, (module, title) in args.games.items():
         dest = build / "site" / ("lsc-" + name)
         dest.mkdir(parents=True, exist_ok=True)
         obj = build / (name + ".o")
@@ -76,8 +98,14 @@ def wasm(args):
                     "-sSDL2_IMAGE_FORMATS=png", "-sUSE_SDL_TTF=2",
                     "-sMIN_WEBGL_VERSION=2", "-sMAX_WEBGL_VERSION=2",
                     "--preload-file", str(build / "assets") + "@/"]
-            for notice in ["Hack-LICENSE.txt", "circuit-stack/MXVK-LICENSE.txt"]:
-                shutil.copy(build / "assets" / notice, dest)
+            shutil.copy(build / "assets/Hack-LICENSE.txt", dest)
+            if args.pool:
+                shutil.copy(build / "MXVK-LICENSE.txt", dest)
+                libs.extend(["--pre-js", HERE / "pool_input.js", "--js-library", HERE / "pool_bindings.js"])
+                for func in ("key", "mouse_button", "mouse_button_down", "mouse_x", "mouse_y", "mouse_wheel_y"):
+                    libs.append("-Wl,--wrap=mxvk_" + func)
+            else:
+                shutil.copy(build / "assets/circuit-stack/MXVK-LICENSE.txt", dest)
         else:
             libs = [args.parser / "examples/graphics/graphics.cpp", "-I", args.sdk / "include",
                     args.sdk / "lib/libSDL3.a", "--use-port=emdawnwebgpu", "-Wl,--wrap=gfx_delay"]
@@ -93,17 +121,21 @@ def wasm(args):
         page = (GL / "shell.html").read_text(encoding="utf-8").replace("@target@", "lsc-" + name)
         page = page.replace("<title>lsc-" + name, "<title>" + title + " (ls-C)")
         (dest / "index.html").write_text(page.replace("{{{ SCRIPT }}}", loader), encoding="utf-8")
+        if args.pool:
+            import pool_assets
+            pool_assets.standalone(dest, page, build / "3D-Pool.html")
         source = dest / "source"
         source.mkdir(exist_ok=True)
         for ext in (".c", ".mxvm"):
             shutil.copy(build / (name + ext), source)
         code = html.escape((source / (name + ".c")).read_text(encoding="utf-8"))
+        gallery_link = '' if args.pool else '<a href="../../">All games</a>'
         (source / "index.html").write_text(f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>{title} · ls-C source</title>
 <style>body{{margin:2rem;background:#0b111b;color:#deebfc;font:16px system-ui}}
 a{{color:#84dcff;margin-right:1rem}}pre{{line-height:1.5;overflow:auto}}</style>
-<a href="../../">All games</a><a href="../">Play</a><h1>{title} · ls-C</h1>
+{gallery_link}<a href="../">Play</a><h1>{title} · ls-C</h1>
 <a href="{name}.c" download>Download {name}.c</a>
 <a href="{name}.mxvm" download>Download MXVM IR</a><pre>{code}</pre></html>""", encoding="utf-8")
 
@@ -136,16 +168,30 @@ def gallery(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, default=Path("build/lsc-web"))
+    parser.add_argument("--build", type=Path)
+    parser.add_argument("--pool", action="store_true", help="Build the standalone 3D Pool port")
     steps = parser.add_subparsers(dest="step", required=True)
     host = steps.add_parser("translate")
     host.add_argument("--host", type=Path, required=True)
-    host.add_argument("--examples", type=Path, required=True)
+    host.add_argument("--examples", type=Path)
+    host.add_argument("--demo", type=Path, default=Path("../MXVK/examples/pool_demo"))
     web = steps.add_parser("wasm")
-    web.add_argument("--parser", type=Path, required=True)
-    web.add_argument("--sdk", type=Path, required=True)
+    web.add_argument("--parser", type=Path)
+    web.add_argument("--sdk", type=Path)
+    checks = steps.add_parser("check-pool")
+    checks.add_argument("--host", type=Path, required=True)
     page = steps.add_parser("gallery")
     page.add_argument("--index", type=Path, required=True)
     args = parser.parse_args()
+    if args.step == "check-pool":
+        args.pool = True
+    if args.pool and args.step == "gallery":
+        parser.error("Pool builds a standalone site")
+    if not args.pool and args.step == "translate" and not args.examples:
+        host.error("--examples is required")
+    if not args.pool and args.step == "wasm" and not (args.parser and args.sdk):
+        web.error("--parser and --sdk are required")
+    args.games = {"pool": ("mxvk", "3D Pool")} if args.pool else GAMES
+    args.build = args.build or Path("build/lsc-pool" if args.pool else "build/lsc-web")
     args.build.mkdir(parents=True, exist_ok=True)
-    {"translate": translate, "wasm": wasm, "gallery": gallery}[args.step](args)
+    {"translate": translate, "wasm": wasm, "gallery": gallery, "check-pool": check_pool}[args.step](args)
