@@ -2,6 +2,7 @@
 """Build and package the MSVC Windows release without using a previous binary ZIP."""
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -223,6 +224,9 @@ def check_desktop_games(package, installed, native):
         program = Path("bin") / (bytecode.stem + ".exe") if native else bytecode
         if program not in installed or f"program={program.as_posix()}" not in config:
             raise ValueError(f"Missing game or launcher: {program}")
+        # Index -1 queries the number of icon groups without allocating HICONs.
+        if native and ctypes.windll.shell32.ExtractIconExW(str(package / program), -1, None, None, 0) != 1:
+            raise ValueError(f"Expected one embedded desktop icon in {program}")
         if not (package / bytecode.parent).is_dir():
             raise ValueError(f"Missing game directory: {bytecode.parent}")
 

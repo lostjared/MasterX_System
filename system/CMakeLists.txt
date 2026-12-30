@@ -34,6 +34,9 @@ install(DIRECTORY "${MASTERX_MXVM_SOURCE_DIR}/src/frontend/pas/"
   DESTINATION examples/pascal
   PATTERN "*.mxvm" EXCLUDE)
 
+if(WIN32)
+  enable_language(RC)
+endif()
 include(MXVMGames.cmake)
 
 set(MASTERX_MUTATRIS_BYTECODE "" CACHE FILEPATH "Precompiled Mutatris.mx file to install")
@@ -204,10 +207,7 @@ masterx_mxvk_game(LostMasterPiece2 LostBoard.pas LostView.pas lostmasterpiece2.p
 
 # Only rewrite MXVM launchers. The original path= entries keep every game
 # in its own working directory, even when the executable lives under bin/.
-set(desktop_config "${CMAKE_CURRENT_SOURCE_DIR}/assets/mx.cfg")
 if(MASTERX_NATIVE_GAMES)
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${desktop_config}")
-  file(READ "${desktop_config}" config)
   string(REGEX MATCHALL "program=examples/[^\n\r]+[.]mx[\n\r]" programs "${config}")
   foreach(program IN LISTS programs)
     string(STRIP "${program}" program)
@@ -239,7 +239,6 @@ else()
 endif()
 
 if(WIN32)
-  enable_language(RC)
   find_package(OpenGL REQUIRED)
   get_filename_component(sibling_mxparser
     "${CMAKE_CURRENT_SOURCE_DIR}/../../MXParser/build_release/install" ABSOLUTE)

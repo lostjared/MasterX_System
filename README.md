@@ -68,6 +68,10 @@ The Dashboard launches the executables in `bin` directly, keeping each
 game's working directory under `examples`. Keep the installed assets and
 runtime libraries with the executables.
 
+On Windows each native game embeds the Dashboard icon specified in
+`system/assets/mx.cfg`. The build generates the Windows icon from the PNG
+at sizes from 16 to 256 pixels. Rebuild after changing the artwork.
+
 This covers the games above, Mutatris, SpaceRox, SuperMasterKong, Breakout,
 MasterPiece and LostMasterPiece2. The standalone ls-C scripts and the
 MXVM tools remain available. On Linux, `--native --no-install` stages
