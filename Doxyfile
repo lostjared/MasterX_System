@@ -6,6 +6,8 @@ OUTPUT_LANGUAGE        = English
 # mainpage.dox includes README.md and MasterX_API.md inline. Listing them
 # as inputs would also publish standalone copies in the navigation tree.
 INPUT                  = mainpage.dox \
+                         compiler/MXVM/examples/lsc/README.md \
+                         compiler/MXVM/examples/pascal/LostMasterPiece2/README.md \
                          compiler/MXVM/examples/pascal/Asteroids3D/README.md \
                          compiler/MXVM/examples/pascal/Defender/README.md \
                          compiler/MXVM/examples/pascal/Breakout3D/README.md \
@@ -47,3 +49,4 @@ INCLUDED_BY_GRAPH      = YES
 DIRECTORY_GRAPH        = YES
 CALL_GRAPH             = YES
 CALLER_GRAPH           = YES
+DOT_GRAPH_MAX_NODES    = 150
