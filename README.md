@@ -82,6 +82,12 @@ Omit the native switch on the next
 build to return to bytecode. For a manual desktop CMake build, use
 `-DMASTERX_NATIVE_GAMES=ON` and build the `MasterXGames` target.
 
+The **Games > Mutatris 3D** launcher in `assets/mx.cfg` runs
+`examples/lsc/Mutatris3D/Mutatris3D.mx` by default or `bin/Mutatris3D`
+(`bin/Mutatris3D.exe` on Windows) in native mode. Both use
+`examples/lsc/Mutatris3D` for game data. Reconfiguring the build updates
+the build tree's launchers. Run the install step to update an existing desktop.
+
 For WebGL 2, follow the [mxvk_gl build guide](compiler/MXVM/modules/mxvk_gl/README.md).
 The browser build compiles the Pascal programs to C and then WebAssembly.
 It uses the staged game assets from the individual guides.

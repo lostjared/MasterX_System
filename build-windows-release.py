@@ -2,6 +2,7 @@
 """Build and package the MSVC Windows release without using a previous binary ZIP."""
 
 import argparse
+import configparser
 import ctypes
 import hashlib
 import json
@@ -217,14 +218,24 @@ def zip_sources(archive, projects):
 def check_desktop_games(package, installed, native):
     # Check every MXVM launcher against the extracted package, including
     # the working directory used to resolve game assets.
-    config = (package / "assets/mx.cfg").read_text(encoding="utf-8").splitlines()
-    for line in (REPO / "system/assets/mx.cfg").read_text(encoding="utf-8").splitlines():
-        if not line.startswith("program=") or not line.endswith(".mx"):
+    def launchers(path):
+        # MasterX merges repeated sections such as [Pong].
+        config = configparser.ConfigParser(strict=False, interpolation=None)
+        config.read_string(path.read_text(encoding="utf-8"))
+        return config
+
+    source = launchers(REPO / "system/assets/mx.cfg")
+    config = launchers(package / "assets/mx.cfg")
+    for section in source.sections():
+        entry = source[section].get("program", "")
+        if not entry.endswith(".mx"):
             continue
-        bytecode = Path(line.removeprefix("program="))
+        bytecode = Path(entry)
         program = Path("bin") / (bytecode.stem + ".exe") if native else bytecode
-        if program not in installed or f"program={program.as_posix()}" not in config:
-            raise ValueError(f"Missing game or launcher: {program}")
+        if program not in installed or config.get(section, "program", fallback="") != program.as_posix():
+            raise ValueError(f"Missing game or incorrect launcher for [{section}]: {program}")
+        if config.get(section, "path", fallback="") != bytecode.parent.as_posix():
+            raise ValueError(f"Incorrect working directory for [{section}]: expected {bytecode.parent}")
         # Index -1 queries the number of icon groups without allocating HICONs.
         if native and ctypes.windll.shell32.ExtractIconExW(str(package / program), -1, None, None, 0) != 1:
             raise ValueError(f"Expected one embedded desktop icon in {program}")

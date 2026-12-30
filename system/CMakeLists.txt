@@ -531,6 +531,10 @@ else()
 endif()
 
 install(FILES "${desktop_config}" DESTINATION "${masterx_data_dir}/assets")
+# Game-only builds can switch modes without relinking MasterX. Stage the
+# selected launchers at generation time, and restore them after the full
+# desktop's asset copy (which includes the bytecode version of mx.cfg).
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:MasterX>/assets/mx.cfg" INPUT "${desktop_config}")
 add_custom_command(TARGET MasterX POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${desktop_config}"
     "$<TARGET_FILE_DIR:MasterX>/assets/mx.cfg" VERBATIM)
