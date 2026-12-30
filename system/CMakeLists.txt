@@ -319,6 +319,21 @@ if(TARGET MasterXMasterPieceBytecode)
   add_dependencies(MasterX MasterXMasterPieceBytecode)
 endif()
 
+set(MASTERX_POOL_DEMO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../MXVK/examples/pool_demo"
+  CACHE PATH "Original MXVK pool_demo assets")
+get_filename_component(mxvm_bin "${MASTERX_MXVMC_EXECUTABLE}" DIRECTORY)
+find_program(MASTERX_LSC2MXVM_EXECUTABLE lsc2mxvm HINTS "${mxvm_bin}")
+set(pool_default OFF)
+if(MASTERX_LSC2MXVM_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE AND
+   EXISTS "${MASTERX_POOL_DEMO_DIR}/data" AND EXISTS "${MASTERX_MXPARSER_ROOT}/bin/data/default.ttf")
+  set(pool_default ON)
+endif()
+option(MASTERX_BUILD_POOL "Build and install the ls-C 3D Pool desktop game" ${pool_default})
+if(MASTERX_BUILD_POOL)
+  add_subdirectory("${MASTERX_MXVM_SOURCE_DIR}/examples/lsc" pool-lsc)
+  add_dependencies(MasterX MasterXPoolBytecode)
+endif()
+
 option(MASTERX_BUILD_ASTEROIDS3D "Build and install the Asteroids 3D desktop game" ON)
 if(MASTERX_BUILD_ASTEROIDS3D AND MASTERX_MXX_EXECUTABLE AND MASTERX_MXVMC_EXECUTABLE)
   find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/bin")

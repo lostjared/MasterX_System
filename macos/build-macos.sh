@@ -96,6 +96,8 @@ cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
   -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples" \
   -DMASTERX_MXX_EXECUTABLE="$build/mxvm-install/bin/mxx" \
   -DMASTERX_MXVMC_EXECUTABLE="$build/mxvm-install/bin/mxvmc" \
+  -DMASTERX_LSC2MXVM_EXECUTABLE="$build/mxvm-install/bin/lsc2mxvm" \
+  -DMASTERX_BUILD_POOL=ON -DMASTERX_POOL_DEMO_DIR="$siblings/MXVK/examples/pool_demo" \
   -DMASTERX_SUPERMASTERKONG_SOURCE_DIR="$project_root/compiler/MXVM/src/frontend/pas/SuperMasterKong" \
   -DMASTERX_MUTATRIS_RESOURCE_DIR="$build/mutatris-assets" \
   -DMASTERX_MUTATRIS_BYTECODE=

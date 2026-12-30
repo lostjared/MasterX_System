@@ -49,6 +49,12 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     # The launcher runs from examples/mxvk, where circuit-stack.c opens this path.
     copy_tree(circuit_stack_assets, resources / "examples/mxvk/circuit-stack")
     copy_tree(circuit_stack_assets, resources / "circuit-stack")
+    pool = Path("examples/lsc/Pool")
+    pool_build = build / "masterx" / pool
+    (resources / pool).mkdir(parents=True, exist_ok=True)
+    for name in ("Pool.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt"):
+        shutil.copy2(pool_build / name, resources / pool / name)
+    shutil.copytree(pool_build / "data", resources / pool / "data", dirs_exist_ok=True)
     # The dashboard resolves Mutatris relative to the bundle resource root.
     mutatris = resources / "examples/mxvk/Mutatris"
     mutatris.mkdir(parents=True, exist_ok=True)

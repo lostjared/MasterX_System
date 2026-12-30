@@ -126,6 +126,8 @@ cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DMASTERX_LSC_EXECUTABLE="$sdk_prefix/bin/ls-c" \
   -DMASTERX_MXX_EXECUTABLE="$install_prefix/bin/mxx" \
   -DMASTERX_MXVMC_EXECUTABLE="$install_prefix/bin/mxvmc" \
+  -DMASTERX_LSC2MXVM_EXECUTABLE="$install_prefix/bin/lsc2mxvm" \
+  -DMASTERX_BUILD_POOL="$with_mxvk" -DMASTERX_POOL_DEMO_DIR="$mxvk_source/examples/pool_demo" \
   -DMASTERX_BUILD_ASTEROIDS3D="$with_mxvk" \
   -DMASTERX_BUILD_DEFENDER="$with_mxvk" \
   -DMASTERX_BUILD_BREAKOUT3D="$with_mxvk" \

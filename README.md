@@ -29,23 +29,25 @@ the desktop and MXVM source code.
 - Multiple independent desktop workspaces
 - Native Windows, Linux, and macOS builds
 
-## Pascal games on the desktop and in the browser
+## MXVM games on the desktop and in the browser
 
 Open a game from the Dashboard or **Launch > Games**. Each guide below
 covers controls and how to build the example separately from MasterX.
 
 | Game guide | What to explore | Desktop CMake option |
 | --- | --- | --- |
+| [3D Pool (ls-C)](compiler/MXVM/examples/lsc/README.md#3d-pool) | Computer matches, local 8-ball and solo practice | `MASTERX_BUILD_POOL` |
 | [Asteroids 3D](compiler/MXVM/examples/pascal/Asteroids3D/README.md) | Chase and cockpit cameras | `MASTERX_BUILD_ASTEROIDS3D` |
 | [Defender](compiler/MXVM/examples/pascal/Defender/README.md) | Wraparound scrolling and enemy waves | `MASTERX_BUILD_DEFENDER` |
 | [Breakout 3D](compiler/MXVM/examples/pascal/Breakout3D/README.md) | Brick collisions and scoring | `MASTERX_BUILD_BREAKOUT3D` |
 | [Tetris 3D](compiler/MXVM/examples/pascal/Tetris3D/README.md) | Board logic, menus and piece previews | `MASTERX_BUILD_TETRIS3D` |
 | [Pong](compiler/MXVM/examples/pascal/Pong/README.md) | Computer opponent and particle effects | `MASTERX_BUILD_PONG` |
 
-The five options default to `ON` in `system/CMakeLists.txt`. The desktop
-build needs `mxx`, `mxvmc` and `glslc` to generate the bytecode and shaders.
+The desktop builds use `mxvmc` and `glslc` to generate bytecode and shaders.
+The Pascal games use `mxx`. 3D Pool uses `lsc2mxvm`, Python 3.10 or newer
+and the original assets in the sibling `MXVK/examples/pool_demo` directory.
 To omit an example, pass its option to CMake, such as `-DMASTERX_BUILD_PONG=OFF`.
-The Windows release ZIP checks for all five games and their assets.
+The Windows release ZIP checks for these games and their assets.
 
 For WebGL 2, follow the [mxvk_gl build guide](compiler/MXVM/modules/mxvk_gl/README.md).
 The browser build compiles the Pascal programs to C and then WebAssembly.
@@ -69,7 +71,7 @@ Circuit Stack Dashboard games with their data. Use `--with-mxvk` to require
 this support or `--without-mxvk` to skip it. The MXVK build requires Vulkan
 development files and `glslc`, and the games require a Vulkan-capable driver.
 
-The Linux helper sets the Asteroids 3D, Defender and Breakout 3D build
+The Linux helper sets the 3D Pool, Asteroids 3D, Defender and Breakout 3D build
 options to match MXVK availability. It leaves Tetris 3D and Pong at their
 CMake defaults or cached values. If you use `--without-mxvk` and have
 `glslc` installed, those two games can still be selected for compilation.
@@ -153,7 +155,7 @@ directory:
 
 ```bash
 xcode-select --install
-brew install cmake ninja gcc@16 sdl3 sdl3_ttf libpng pkgconf libffi pcre2 shaderc molten-vk
+brew install cmake ninja gcc@16 sdl3 sdl3_ttf libpng pkgconf libffi pcre2 shaderc molten-vk python
 export CC="$(brew --prefix gcc@16)/bin/gcc-16"
 export CXX="$(brew --prefix gcc@16)/bin/g++-16"
 bash build-macos.sh
@@ -254,10 +256,10 @@ from an x64 Visual Studio Developer PowerShell:
 .\build-windows.ps1 "C:\path\to\MasterX-install"
 ```
 
-The script needs CMake, Ninja, vcpkg, the Vulkan SDK (`VULKAN_SDK`), and sibling
+The script needs Python 3.10+, CMake, Ninja, vcpkg, the Vulkan SDK (`VULKAN_SDK`), and sibling
 `MXLex`, `MXParser`, and `MXVK` checkouts. It installs the required vcpkg
 packages, builds MXLex and MXParser into a temporary SDK, then installs the
-libraries, desktop, compiler, modules, and both Pascal examples to the
+libraries, desktop, compiler, modules, and games including 3D Pool to the
 directory passed as the first argument. Use `-VcpkgRoot` or `-MxvkSource` to
 override default dependency locations, or `-Jobs` to change parallelism.
 

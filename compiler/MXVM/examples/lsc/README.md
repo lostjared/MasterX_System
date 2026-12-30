@@ -1,14 +1,33 @@
-# ls-C browser games
+# ls-C games
 
 ## 3D Pool
 
 [pool.c](pool.c) ports the MXVK `examples/pool_demo` game to ls-C. It uses
 the original table, ball meshes, cue, artwork and GLSL lighting. The build
-converts the compressed triangle lists to OBJ and the shaders to GLSL ES
-3.0. Matches use numbered balls with white stripe caps, faster cloth
+converts the compressed triangle lists to OBJ and the shaders to SPIR-V
+for Vulkan or GLSL ES 3.0 for WebGL. Matches use numbered balls with white stripe caps, faster cloth
 deceleration and lower stroke speeds for positional play. Practice keeps
 the demo's original colors, friction and power. Both use 60 Hz physics
 with additional substeps for fast shots.
+
+### MasterX desktop
+
+Open **Launch > Games > 3D Pool** or click the 8-ball icon on the Dashboard.
+The [MasterX build scripts](../../../../README.md#mxvm-games-on-the-desktop-and-in-the-browser)
+include Pool on Windows, macOS and Linux with MXVK enabled. Use Python 3.10+
+and `glslc`. The game uses the artwork and icon from MXVK's `examples/pool_demo`.
+For a manual desktop CMake configuration, enable `MASTERX_BUILD_POOL`, set
+`MASTERX_POOL_DEMO_DIR` to that directory and `MASTERX_MXPARSER_ROOT` to the
+MXParser SDK. Build the `MasterXPoolBytecode` target to rebuild only Pool.
+
+The build runs `lsc2mxvm pool.c -o Pool.mxvm` followed by
+`mxvmc Pool.mxvm --action translate --target bytecode -o Pool.mx`.
+To play without the Dashboard, run `mxvmc --run Pool.mx` in
+`examples/lsc/Pool` under the desktop build or installed resource directory.
+Keep the adjacent `data` directory with the bytecode. The installed MXVM
+needs its `cstd`, `lsc`, `std` and `mxvk` modules and the MXVK runtime.
+
+### WebAssembly
 
 From the repository root, use a host MXVM build with `WITH_LSC=ON` and
 `WITH_MXVK=ON`. Put `glslc` and `spirv-cross` on PATH. The first command uses
@@ -56,7 +75,8 @@ This compiles the game with a test entry point and runs it in the MXVM interpret
   touch shot and adjusts zoom. Hold the Shoot button to keep the current aim.
 * Right-drag to orbit and tilt. A/S orbit and W/E or the wheel zoom.
   Tap Rules or press I to pause and review the rules during a match.
-  Esc returns to the menu. Enter after a win continues the match.
+  Click Menu to return to the menu. Esc quits on desktop and returns to
+  the menu in the browser. Enter after a win continues the match.
   Rack wins are counted until you return to the menu.
 * With a standard gamepad, South or Start advances menus. North opens scores.
   West/East change mode. On the call screen, West cycles balls, North cycles

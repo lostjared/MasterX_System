@@ -1,4 +1,5 @@
-"""Prepare the original MXVK pool_demo for mxvk_gl and package it for local play."""
+"""Prepare the MXVK pool_demo assets for desktop Vulkan and browser WebGL."""
+import argparse
 import base64
 import html
 from pathlib import Path
@@ -32,13 +33,17 @@ def mesh(source, output, scale=(1, 1, 1)):
             print("f", *(f"{j}/{j}/{j}" for j in range(i, i + 3)), file=obj)
 
 
-def prepare(demo: Path, build: Path):
+def prepare(demo: Path, build: Path, *, desktop=False, glslc="glslc"):
     data = demo / "data"
-    dest = build / "assets/data"
+    dest = build / ("data" if desktop else "assets/data")
     dest.mkdir(parents=True, exist_ok=True)
     for image in ("background", "logo", "scores", "start", "table"):
         shutil.copy(data / (image + ".png"), dest)
     (dest / "felt.txt").write_text("table.png\n", encoding="ascii")
+    (dest / "background.txt").write_text("background.png\n", encoding="ascii")
+    # A single oversized triangle covers the viewport behind the table.
+    (dest / "background.obj").write_text(
+        "v -1 -1 0\nv 3 -1 0\nv -1 3 0\nf 1 2 3\n", encoding="ascii")
     shutil.copy(demo.parents[1] / "LICENSE", build / "MXVK-LICENSE.txt")
     for model in ("pooltable_felt", "pooltable_wood", "pooltable_pocket", "geosphere"):
         mesh(data / (model + ".mxmod.z"), dest / (model + ".obj"))
@@ -51,15 +56,20 @@ def prepare(demo: Path, build: Path):
     local = Path(__file__).parent
     for source, target in ((data / "vertex.vert", "model.vert"), (data / "fragment.frag", "model.frag"),
                            (data / "bend_dir.frag", "bend.frag"), (local / "ball.vert", "ball.vert"),
-                           (local / "ball.frag", "ball.frag")):
-        spv = build / (target + ".spv")
-        subprocess.run(["glslc", source, "-o", spv], check=True)
+                           (local / "ball.frag", "ball.frag"),
+                           (local / "background.vert", "background.vert"),
+                           (local / "background.frag", "background.frag")):
+        spv = (dest if desktop else build) / (target + ".spv")
+        subprocess.run([glslc, source, "-o", spv], check=True)
+        if desktop:
+            continue
+        # mxvk_gl appends .gles to the same .spv paths used by desktop MXVK.
         options = []
         if source.name == "bend_dir.frag":
             options = ["--glsl-emit-push-constant-as-ubo",
                        "--rename-interface-variable", "in", "0", "out_uv"]
         subprocess.run(["spirv-cross", spv, "--es", "--version", "300", *options,
-                        "--output", dest / (target + ".gles")], check=True)
+                        "--output", dest / (spv.name + ".gles")], check=True)
 
 
 def standalone(site: Path, page: str, output: Path):
@@ -84,3 +94,12 @@ Module.instantiateWasm = (imports, ready) => {{
 </script>
 <script>{loader}</script>"""
     output.write_text(page.replace("{{{ SCRIPT }}}", scripts), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Prepare desktop 3D Pool assets")
+    parser.add_argument("demo", type=Path)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("--glslc", default="glslc")
+    args = parser.parse_args()
+    prepare(args.demo.resolve(), args.build, desktop=True, glslc=args.glslc)

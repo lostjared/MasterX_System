@@ -84,6 +84,8 @@ def stage_builds(options, projects, sdk, package):
             "MASTERX_LSC_EXAMPLES_DIR": projects["MXParser"] / "examples",
             "MASTERX_MXX_EXECUTABLE": package / "bin/mxx.exe",
             "MASTERX_MXVMC_EXECUTABLE": package / "bin/mxvmc.exe",
+            "MASTERX_LSC2MXVM_EXECUTABLE": package / "bin/lsc2mxvm.exe",
+            "MASTERX_BUILD_POOL": "ON", "MASTERX_POOL_DEMO_DIR": projects["MXVK"] / "examples/pool_demo",
             "MASTERX_USE_SDL2": "OFF", "WITH_MXCMD": "ON",
         }),
     )
@@ -212,10 +214,17 @@ def smoke_test(package, scratch, installed):
     if helper not in installed or (package / helper).read_bytes() != source_helper.read_bytes():
         raise ValueError(f"Missing or outdated PowerShell helper in the release ZIP: {helper}")
 
-    for name in ("io", "sdl", "std", "string"):
+    for name in ("io", "sdl", "std", "string", "cstd", "lsc", "mxvk"):
         relative = Path(f"lib/modules/{name}/mxvm_{name}.dll")
         if relative not in installed:
             raise ValueError(f"Expected MSVC MXVM module is missing: {relative}")
+
+    pool = Path("examples/lsc/Pool")
+    for relative in (pool / "Pool.mx", pool / "data/pooltable_felt.obj", pool / "data/table.png",
+                     pool / "data/ball.frag.spv", pool / "data/default.ttf", Path("assets/images/pool.png"),
+                     pool / "MXVK-LICENSE.txt", pool / "Hack-LICENSE.txt"):
+        if relative not in installed:
+            raise ValueError(f"Expected 3D Pool desktop file is missing: {relative}")
 
     asteroids3d = Path("examples/pascal/Asteroids3D")
     for relative in (asteroids3d / "Asteroids3D.mx", asteroids3d / "data/starship.obj",

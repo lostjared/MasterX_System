@@ -26,7 +26,7 @@ struct Ball balls[BALLS];
 int screen, phase, remaining, shots, chargeButton;
 float cueAngle, power, elapsedPhysics, introTime;
 float yaw = 0.4f, pitch = 0.744604f, zoom = 13.0f;
-int felt, wood, pockets, sphere, cue, guide, background, logo, startArt, scoreArt, shade;
+int felt, wood, pockets, cue, guide, deflection, background, logo, startArt, scoreArt, shade;
 
 struct Score {
     char name[16];
@@ -54,7 +54,7 @@ float lagPower[2];
 unsigned int randomState;
 float thinkTime, computerPower;
 char notice[96];
-int numberBall, accent;
+int numberBall[BALLS], sphere[BALLS], accent;
 
 float clamp(float value, float low, float high) {
     return value < low ? low : (value > high ? high : value);
@@ -1303,28 +1303,36 @@ void update(float dt) {
 }
 
 int model(const char *mesh, const char *texture) {
-    return mxvk_model_load_ex(mesh, "data/model.vert.gles", "data/model.frag.gles",
+    return mxvk_model_load_ex(mesh, "data/model.vert.spv", "data/model.frag.spv",
                               texture, "data", 0, 0);
 }
 
 int loadAssets(void) {
-    background = mxvk_sprite_load("data/background.png", "", "");
+    // Desktop MXVK renders every sprite over the 3D scene.
+    background = mxvk_model_load_ex("data/background.obj", "data/background.vert.spv",
+                                    "data/background.frag.spv", "data/background.txt", "data", 0, 0);
     startArt = mxvk_sprite_load("data/start.png", "", "");
     scoreArt = mxvk_sprite_load("data/scores.png", "", "");
     shade = mxvk_sprite_create(1, 1, "", "");
-    logo = mxvk_sprite_load("data/logo.png", "", "data/bend.frag.gles");
+    logo = mxvk_sprite_load("data/logo.png", "", "data/bend.frag.spv");
     felt = model("data/pooltable_felt.obj", "data/felt.txt");
     wood = model("data/pooltable_wood.obj", "");
     pockets = model("data/pooltable_pocket.obj", "");
-    numberBall = mxvk_model_load_ex("data/geosphere.obj", "data/ball.vert.gles", "data/ball.frag.gles",
-                                    "", "", 0, 0);
+    // Each Vulkan model stores one transform and material per frame.
+    for (int i = 0; i < BALLS; ++i) {
+        numberBall[i] = mxvk_model_load_ex("data/geosphere.obj", "data/ball.vert.spv",
+                                           "data/ball.frag.spv", "", "", 0, 0);
+        sphere[i] = model("data/geosphere.obj", "");
+        if (!numberBall[i] || !sphere[i])
+            return 0;
+    }
     accent = mxvk_sprite_create(1, 1, "", "");
-    sphere = model("data/geosphere.obj", "");
     cue = model("data/cue.obj", "");
     guide = model("data/guide.obj", "");
+    deflection = model("data/guide.obj", "");
     return background && startArt && scoreArt && logo && felt && wood && pockets &&
-           numberBall && accent && mxvk_sprite_fill(accent, 255, 207, 86, 255) &&
-           sphere && cue && guide && shade && mxvk_sprite_fill(shade, 4, 12, 10, 164) &&
+           accent && mxvk_sprite_fill(accent, 255, 207, 86, 255) &&
+           cue && guide && deflection && shade && mxvk_sprite_fill(shade, 4, 12, 10, 164) &&
            mxvk_font_default(24);
 }
 
@@ -1374,16 +1382,16 @@ int trajectory(float dx, float dz, float angle) {
     if (called == 8 && !group && !safety)
         group = BLACK;
     int ok = legalTarget(hit, group) && (hand != KITCHEN || balls[hit].x >= -3);
-    return drawModel(guide, balls[hit].x + 2.5f * nx, radius + 0.02f, balls[hit].z + 2.5f * nz,
+    return drawModel(deflection, balls[hit].x + 2.5f * nx, radius + 0.02f, balls[hit].z + 2.5f * nz,
                      -(float)cstd_atan2(nz, nx), 0.72f, ok ? 0.2f : 1, ok ? 1 : 0.12f, ok ? 0.6f : 0.08f);
 }
 
 int drawTable(void) {
     float distance = zoom * 1.359411f;
     float horizontal = distance * (float)cstd_cos(pitch);
-    if (!mxvk_sprite_draw(background, 0, 0, WIDTH, HEIGHT) ||
-        !mxvk_camera(horizontal * (float)cstd_sin(yaw), distance * (float)cstd_sin(pitch),
+    if (!mxvk_camera(horizontal * (float)cstd_sin(yaw), distance * (float)cstd_sin(pitch),
                      horizontal * (float)cstd_cos(yaw), 0, 0, 0, 45, 0.1f, 100) ||
+        !mxvk_model_draw(background, 0, 0, 0, 0, 0, 0, 1) ||
         !drawModel(felt, 0, 0, 0, 0, 1, 1, 1, 1) ||
         !drawModel(wood, 0, 0, 0, 0, 1, 0.4f, 0.22f, 0.05f) ||
         !drawModel(pockets, 0, 0, 0, 0, 1, 0.08f, 0.08f, 0.08f))
@@ -1393,11 +1401,11 @@ int drawTable(void) {
         if (t < 1) {
             int color = i > 8 ? i - 8 : i;
             if (mode != PRACTICE) {
-                if (!mxvk_model_params(numberBall, colors[color][0], colors[color][1], colors[color][2], i) ||
-                    !mxvk_model_draw(numberBall, balls[i].x, radius * (1 - 4.5f * t), balls[i].z,
+                if (!mxvk_model_params(numberBall[i], colors[color][0], colors[color][1], colors[color][2], i) ||
+                    !mxvk_model_draw(numberBall[i], balls[i].x, radius * (1 - 4.5f * t), balls[i].z,
                                      0, balls[i].spin + 6 * t, 0, radius * (1 - 0.75f * t)))
                     return 0;
-            } else if (!drawModel(sphere, balls[i].x, radius * (1 - 4.5f * t), balls[i].z,
+            } else if (!drawModel(sphere[i], balls[i].x, radius * (1 - 4.5f * t), balls[i].z,
                            balls[i].spin + 6 * t, radius * (1 - 0.75f * t),
                            colors[color][0], colors[color][1], colors[color][2]))
                 return 0;
