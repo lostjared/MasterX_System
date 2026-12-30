@@ -1,3 +1,13 @@
+// Stand in for the desktop mixer without opening an audio device.
+int clearSounds;
+
+int mxvk_audio_play(int id, int music, int loops) {
+    if (id != 0 || music || loops)
+        return -1;
+    ++clearSounds;
+    return 0; // Successful playback on channel zero.
+}
+
 // Test entry point for the same ls-C game logic, without a graphics context.
 int main(void) {
     sound = -1;
@@ -35,6 +45,7 @@ int main(void) {
             return 6;
     }
     start();
+    sound = 0;
     board[cell(0, 5, 11)] = 2;
     board[cell(0, 5, 12)] = 2;
     board[cell(2, 5, 12)] = 2;
@@ -42,7 +53,7 @@ int main(void) {
     board[cell(0, 5, 10)] = 3;
     board[cell(0, 4, 12)] = 3;
     board[cell(0, 6, 12)] = 3;
-    if (!matches() || score != 120)
+    if (!matches() || score != 120 || clearSounds != 1)
         return 7;
     update('p', 20);
     update(0, 250);
@@ -50,17 +61,19 @@ int main(void) {
         return 8;
     update('p', 0);
     update(0, 230);
-    if (chain != 2 || score != 140)
+    if (chain != 2 || score != 140 || clearSounds != 2)
         return 9;
     update(0, 230);
     if (flash || arm != 1 || board[cell(0, 5, 12)])
         return 10;
     start();
+    update('m', 0);
     board[cell(3, 6, 14)] = 6;
     board[cell(0, 0, 11)] = 6;
     board[cell(0, 1, 10)] = 6;
-    if (!matches())
+    if (!matches() || clearSounds != 2)
         return 11;
+    update('m', 0);
     clears = 8;
     if (interval() != 1100)
         return 12;
@@ -80,7 +93,7 @@ int main(void) {
         board[pivot + j] = 4;
         board[pivot + 49 * j] = 4;
     }
-    if (!matches() || clears != 2 || score != 20)
+    if (!matches() || clears != 2 || score != 20 || clearSounds != 3)
         return 16;
     update(0, 230);
     if (board[pivot] || flash || arm != 1)

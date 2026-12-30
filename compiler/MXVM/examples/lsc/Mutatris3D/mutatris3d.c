@@ -161,10 +161,9 @@ int matches(void) {
     score += earned;
     flash = 230;
     pulse = 650;
-    if (!muted && sound >= 0 && !mxvk_audio_play(sound, 0, 0)) {
-        cstd_puts("Clear sound unavailable.");
-        sound = -1;
-    }
+    // The desktop mixer returns the playback channel, including channel zero.
+    if (!muted && sound >= 0 && mxvk_audio_play(sound, 0, 0) < 0)
+        cstd_puts("Could not play the clear sound.");
     return 1;
 }
 
