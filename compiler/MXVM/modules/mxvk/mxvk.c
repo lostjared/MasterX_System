@@ -15,7 +15,9 @@ static HMODULE mxvk_load_path(const char *base, const char *suffix) {
         return NULL;
     memcpy(path, base, base_length);
     memcpy(path + base_length, suffix, suffix_length + 1);
-    return LoadLibraryA(path);
+    // The packaged MXVK DLL and its media dependencies live together in
+    // modules/, while the VM and native games run from bin/.
+    return LoadLibraryExA(path, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 }
 static void *mxvk_symbol(const char *name) {
     return (void *)GetProcAddress(mxvk_library, name);

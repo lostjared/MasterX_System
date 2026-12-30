@@ -11,13 +11,9 @@ if(NOT EXISTS "${demo}/pooltable_felt.mxmod.z")
     message(FATAL_ERROR "Set MASTERX_POOL_DEMO_DIR to the MXVK examples/pool_demo directory.")
 endif()
 
-add_custom_command(OUTPUT "${pool}/Pool.mx"
-    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/Pool.mxvm"
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Pool.mxvm"
     COMMAND "${MASTERX_LSC2MXVM_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pool.c" -o Pool.mxvm
-    COMMAND "${MASTERX_MXVMC_EXECUTABLE}" Pool.mxvm
-        --action translate --target bytecode -o "${pool}/Pool.mx"
-    DEPENDS pool.c "${MASTERX_LSC2MXVM_EXECUTABLE}" "${MASTERX_MXVMC_EXECUTABLE}"
-    VERBATIM)
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pool.c" "${MASTERX_LSC2MXVM_EXECUTABLE}" VERBATIM)
 
 set(images background.png logo.png scores.png start.png table.png)
 set(inputs ${images} pooltable_felt.mxmod.z pooltable_wood.mxmod.z
@@ -35,7 +31,7 @@ add_custom_command(OUTPUT ${assets} "${pool}/MXVK-LICENSE.txt"
     DEPENDS pool_assets.py ball.vert ball.frag background.vert background.frag ${inputs} "${GLSLC}"
         "${MASTERX_POOL_DEMO_DIR}/../../LICENSE"
     VERBATIM)
-add_custom_target(MasterXPoolBytecode DEPENDS "${pool}/Pool.mx" ${assets} "${pool}/MXVK-LICENSE.txt")
+add_custom_target(pool_assets DEPENDS ${assets} "${pool}/MXVK-LICENSE.txt")
 
 # MXVK also searches the game's working directory for its default resources.
 foreach(file IN ITEMS default.ttf sprite.vert.spv sprite.frag.spv text.vert.spv text.frag.spv)
@@ -45,6 +41,8 @@ configure_file("../../licenses/Hack.txt" "${pool}/Hack-LICENSE.txt" COPYONLY)
 if(NOT WIN32)
     set(game_dir "${CMAKE_INSTALL_DATADIR}/applications/MasterX/${game_dir}")
 endif()
-install(FILES "${pool}/Pool.mx" "${pool}/MXVK-LICENSE.txt" "${pool}/Hack-LICENSE.txt"
+masterx_game(Pool "${CMAKE_CURRENT_BINARY_DIR}" "${game_dir}" OUTPUT_DIR "${pool}"
+    MODULES cstd lsc mxvk std ASSETS pool_assets)
+install(FILES "${pool}/MXVK-LICENSE.txt" "${pool}/Hack-LICENSE.txt"
     DESTINATION "${game_dir}" COMPONENT Pool)
 install(DIRECTORY "${pool}/data/" DESTINATION "${game_dir}/data" COMPONENT Pool)

@@ -37,8 +37,6 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     # mx.cfg resolves application paths relative to the bundle resource root.
     copy_tree(source_root / "MXParser/examples", resources / "examples")
     copy_tree(system / "examples/masterx", resources / "examples/masterx")
-    copy_tree(build / "mxvm-install/examples/pascal/Asteroids",
-              resources / "examples/pascal/Asteroids")
     copy_tree(sdk / "bin/data", resources / "data")
     copy_tree(build / "mxparser/data", resources / "data")
     copy_tree(build / "mxparser/console-demo", resources / "console-demo")
@@ -49,66 +47,24 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
     # The launcher runs from examples/mxvk, where circuit-stack.c opens this path.
     copy_tree(circuit_stack_assets, resources / "examples/mxvk/circuit-stack")
     copy_tree(circuit_stack_assets, resources / "circuit-stack")
-    pool = Path("examples/lsc/Pool")
-    pool_build = build / "masterx" / pool
-    (resources / pool).mkdir(parents=True, exist_ok=True)
-    for name in ("Pool.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt"):
-        shutil.copy2(pool_build / name, resources / pool / name)
-    shutil.copytree(pool_build / "data", resources / pool / "data", dirs_exist_ok=True)
-    # The dashboard resolves Mutatris relative to the bundle resource root.
-    mutatris = resources / "examples/mxvk/Mutatris"
-    mutatris.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build / "masterx/mutatris-pascal/Mutatris.mx", mutatris / "Mutatris.mx")
-    for directory in ("data", "shaders"):
-        shutil.copytree(build / "mutatris-assets" / directory, mutatris / directory,
-                        dirs_exist_ok=True)
-    supermasterkong = resources / "examples/pascal/SuperMasterKong"
-    supermasterkong.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build / "masterx/supermasterkong-pascal/SuperMasterKong.mx",
-                 supermasterkong / "SuperMasterKong.mx")
-    copy_tree(root / "compiler/MXVM/src/frontend/pas/SuperMasterKong/assets",
-              supermasterkong / "assets")
-    breakout = resources / "examples/pascal/Breakout"
-    breakout.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build / "masterx/breakout-pascal/Breakout.mx",
-                 breakout / "Breakout.mx")
-    shutil.copy2(root / "compiler/MXVM/src/frontend/pas/breakout/font.ttf",
-                 breakout / "font.ttf")
-    masterpiece = resources / "examples/pascal/MasterPiece"
-    masterpiece.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(build / "masterx/masterpiece-pascal/MasterPiece.mx",
-                 masterpiece / "MasterPiece.mx")
-    copy_tree(root / "compiler/MXVM/src/frontend/pas/MasterPiece/img",
-              masterpiece / "img")
-    asteroids3d = resources / "examples/pascal/Asteroids3D"
-    asteroids3d.mkdir(parents=True, exist_ok=True)
-    asteroids3d_build = build / "masterx/asteroids3d-pascal"
-    for name in ("Asteroids3D.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
-                 "LICENSE.noto-fonts-cjk.txt"):
-        shutil.copy2(asteroids3d_build / name, asteroids3d / name)
-    copy_tree(asteroids3d_build / "data", asteroids3d / "data")
-    pong = resources / "examples/pascal/Pong"
-    pong.mkdir(parents=True, exist_ok=True)
-    pong_build = build / "masterx/pong-pascal"
-    for name in ("Pong.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
-                 "LICENSE.noto-fonts-cjk.txt"):
-    	shutil.copy2(pong_build / name, pong / name)
-    copy_tree(pong_build / "data", pong / "data")
-  
-    defender = resources / "examples/pascal/Defender"
-    defender.mkdir(parents=True, exist_ok=True)
-    defender_build = build / "masterx/defender-pascal"
-    for name in ("Defender.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
-                 "LICENSE.noto-fonts-cjk.txt"):
-        shutil.copy2(defender_build / name, defender / name)
-    copy_tree(defender_build / "data", defender / "data")
-    breakout3d = resources / "examples/pascal/Breakout3D"
-    breakout3d.mkdir(parents=True, exist_ok=True)
-    breakout3d_build = build / "masterx/breakout3d-pascal"
-    for name in ("Breakout3D.mx", "MXVK-LICENSE.txt", "Hack-LICENSE.txt",
-                 "LICENSE.noto-fonts-cjk.txt"):
-        shutil.copy2(breakout3d_build / name, breakout3d / name)
-    copy_tree(breakout3d_build / "data", breakout3d / "data")
+    # Use the exact same game components and launcher config as the desktop
+    # install. Stage outside the bundle so old builds cannot leak into it.
+    config = build / "masterx/assets/mx.cfg"
+    shutil.copy2(config, resources / "assets/mx.cfg")
+    games = Path(tmp) / "games"
+    game_root = games / "share/applications/MasterX"
+    launchers = config.read_text(encoding="utf-8").splitlines()
+    for line in launchers:
+        if not line.startswith("program="):
+            continue
+        program = Path(line.removeprefix("program="))
+        if program.suffix != ".mx" and program.parent != Path("bin"):
+            continue
+        subprocess.run(["cmake", "--install", build / "masterx", "--prefix", games,
+                        "--component", program.stem], check=True)
+        if not (game_root / program).is_file():
+            raise RuntimeError(f"Missing desktop game: {program}")
+    copy_tree(game_root / "examples", resources / "examples")
     modules = resources / "modules"
     modules.mkdir()
     originals = {}
@@ -119,6 +75,12 @@ with tempfile.TemporaryDirectory(prefix="bundle-", dir=build) as tmp:
         dst.chmod(dst.stat().st_mode | 0o200)
         originals[dst] = src.resolve()
 
+    # Include native games in dependency relocation and code signing.
+    for game in (game_root / "bin").glob("*"):
+        if game.is_file():
+            add(game, resources / "bin" / game.name)
+    if (game_root / "bin").is_dir():
+        copy_tree(sdk / "bin/data", resources / "bin/data")
     add(build / "masterx/MasterX", macos / "MasterX")
     add(sdk / "bin/ls-c", modules / "ls-c")
     copy_tree(sdk / "bin/data", modules / "data")

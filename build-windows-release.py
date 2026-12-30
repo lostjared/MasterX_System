@@ -67,6 +67,8 @@ def stage_builds(options, projects, sdk, package):
         "CMAKE_TOOLCHAIN_FILE": options.vcpkg / "scripts/buildsystems/vcpkg.cmake",
         "VCPKG_TARGET_TRIPLET": "x64-windows",
     }
+    mutatris_assets = options.work_dir / "mutatris-assets"
+    asteroids_assets = options.work_dir / "asteroids-assets"
     builds = (
         (projects["MXLex"], "mxlex", sdk, {"BUILD_TESTING": "OFF"}),
         (projects["MXParser"], "mxparser", sdk, {
@@ -78,10 +80,15 @@ def stage_builds(options, projects, sdk, package):
         }),
         (REPO / "compiler/MXVM", "mxvm", package, {
             "WITH_SDL": "ON", "WITH_LSC": "ON", "CMAKE_PREFIX_PATH": sdk,
+            "WITH_MXVK": "ON", "WITH_MUTATRIS": "ON", "MXVM_MUTATRIS_ASSET_DIR": mutatris_assets,
+            "WITH_ASTEROIDS": "OFF" if options.native else "ON",
+            "MXVM_ASTEROIDS_ASSET_DIR": asteroids_assets,
         }),
         (REPO / "system", "desktop", package, {
             "MASTERX_MXPARSER_ROOT": sdk, "MXParser_DIR": sdk / "lib/cmake/mxparser",
             "MASTERX_LSC_EXAMPLES_DIR": projects["MXParser"] / "examples",
+            "MASTERX_NATIVE_GAMES": "ON" if options.native else "OFF",
+            "MASTERX_MUTATRIS_RESOURCE_DIR": mutatris_assets, "MASTERX_ASTEROIDS_ASSET_DIR": asteroids_assets,
             "MASTERX_MXX_EXECUTABLE": package / "bin/mxx.exe",
             "MASTERX_MXVMC_EXECUTABLE": package / "bin/mxvmc.exe",
             "MASTERX_LSC2MXVM_EXECUTABLE": package / "bin/lsc2mxvm.exe",
@@ -89,7 +96,9 @@ def stage_builds(options, projects, sdk, package):
             "MASTERX_USE_SDL2": "OFF", "WITH_MXCMD": "ON",
         }),
     )
-    mutatris_assets = options.work_dir / "mutatris-assets"
+    run("cmake", "-S", REPO / "compiler/MXVM/src/frontend/pas/Asteroids",
+        "-B", asteroids_assets, "-G", "Ninja", f"-DMXVK_SOURCE_DIR={projects['MXVK'].as_posix()}", env=env)
+    run("cmake", "--build", asteroids_assets, "--parallel", str(options.jobs), env=env)
     run("cmake", "-S", REPO / "compiler/MXVM/examples/mxvk/mutatris",
         "-B", mutatris_assets, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
         f"-DCMAKE_C_COMPILER=cl", f"-DCMAKE_CXX_COMPILER=cl",
@@ -99,11 +108,6 @@ def stage_builds(options, projects, sdk, package):
     run("cmake", "--build", mutatris_assets, "--parallel", str(options.jobs), env=env)
     # MXVM's install rules copy these generated files into examples/mxvk/mutatris.
     for source, name, destination, settings in builds:
-        if name == "mxvm":
-            settings = dict(settings)
-            settings["WITH_MXVK"] = "ON"
-            settings["WITH_MUTATRIS"] = "ON"
-            settings["MXVM_MUTATRIS_ASSET_DIR"] = mutatris_assets
         configure_install(source, options.work_dir / name, destination, common | settings, options.jobs, env)
         if name == "mxparser":
             # The SDK installs the modules themselves, while vcpkg deploys their DLLs to the build tree.
@@ -208,7 +212,22 @@ def zip_sources(archive, projects):
     archive.writestr("MasterX/source/project-snapshots.json", json.dumps(snapshots, indent=2) + "\n")
 
 
-def smoke_test(package, scratch, installed):
+def check_desktop_games(package, installed, native):
+    # Check every MXVM launcher against the extracted package, including
+    # the working directory used to resolve game assets.
+    config = (package / "assets/mx.cfg").read_text(encoding="utf-8").splitlines()
+    for line in (REPO / "system/assets/mx.cfg").read_text(encoding="utf-8").splitlines():
+        if not line.startswith("program=") or not line.endswith(".mx"):
+            continue
+        bytecode = Path(line.removeprefix("program="))
+        program = Path("bin") / (bytecode.stem + ".exe") if native else bytecode
+        if program not in installed or f"program={program.as_posix()}" not in config:
+            raise ValueError(f"Missing game or launcher: {program}")
+        if not (package / bytecode.parent).is_dir():
+            raise ValueError(f"Missing game directory: {bytecode.parent}")
+
+
+def smoke_test(package, scratch, installed, native):
     helper = Path("bin/init-mx.ps1")
     source_helper = REPO / "compiler/MXVM/scripts/init-mx.ps1"
     if helper not in installed or (package / helper).read_bytes() != source_helper.read_bytes():
@@ -219,49 +238,50 @@ def smoke_test(package, scratch, installed):
         if relative not in installed:
             raise ValueError(f"Expected MSVC MXVM module is missing: {relative}")
 
+    check_desktop_games(package, installed, native)
     pool = Path("examples/lsc/Pool")
-    for relative in (pool / "Pool.mx", pool / "data/pooltable_felt.obj", pool / "data/table.png",
+    for relative in (pool / "data/pooltable_felt.obj", pool / "data/table.png",
                      pool / "data/ball.frag.spv", pool / "data/default.ttf", Path("assets/images/pool.png"),
                      pool / "MXVK-LICENSE.txt", pool / "Hack-LICENSE.txt"):
         if relative not in installed:
             raise ValueError(f"Expected 3D Pool desktop file is missing: {relative}")
 
     asteroids3d = Path("examples/pascal/Asteroids3D")
-    for relative in (asteroids3d / "Asteroids3D.mx", asteroids3d / "data/starship.obj",
+    for relative in (asteroids3d / "data/starship.obj",
                      asteroids3d / "data/intro.frag.spv", Path("assets/images/asteroids3d.png")):
         if relative not in installed:
             raise ValueError(f"Expected Asteroids 3D desktop file is missing: {relative}")
 
     defender = Path("examples/pascal/Defender")
-    for relative in (defender / "Defender.mx", defender / "data/starship.obj",
+    for relative in (defender / "data/starship.obj",
                      defender / "data/stars.obj", defender / "data/intro.png",
                      defender / "data/rain.frag.spv", Path("assets/images/defender.png")):
         if relative not in installed:
             raise ValueError(f"Expected Defender desktop file is missing: {relative}")
 
     breakout3d = Path("examples/pascal/Breakout3D")
-    for relative in (breakout3d / "Breakout3D.mx", breakout3d / "data/brick.obj",
+    for relative in (breakout3d / "data/brick.obj",
                      breakout3d / "data/intro.png", breakout3d / "data/model.vert.spv",
                      Path("assets/images/breakout3d.png")):
         if relative not in installed:
             raise ValueError(f"Expected Breakout 3D desktop file is missing: {relative}")
 
     tetris3d = Path("examples/pascal/Tetris3D")
-    for relative in (tetris3d / "Tetris3D.mx", tetris3d / "data/cube.obj",
+    for relative in (tetris3d / "data/cube.obj",
                      tetris3d / "data/start_screen.png", tetris3d / "data/model.vert.spv",
                      Path("assets/images/tetris3d.png")):
         if relative not in installed:
             raise ValueError(f"Expected Tetris 3D desktop file is missing: {relative}")
 
     pong = Path("examples/pascal/Pong")
-    for relative in (pong / "Pong.mx", pong / "data/better_sphere.obj",
+    for relative in (pong / "data/better_sphere.obj",
                      pong / "data/model.vert.spv", pong / "data/ping.wav",
                      Path("assets/images/pong.png")):
         if relative not in installed:
             raise ValueError(f"Expected Pong desktop file is missing: {relative}")
 
     lostmasterpiece2 = Path("examples/pascal/LostMasterPiece2")
-    for relative in (lostmasterpiece2 / "LostMasterPiece2.mx", lostmasterpiece2 / "data/cube.obj",
+    for relative in (lostmasterpiece2 / "data/cube.obj",
                      lostmasterpiece2 / "data/model.vert.spv",
                      *(lostmasterpiece2 / f"data/effect{i}.frag.spv" for i in range(25)),
                      Path("assets/images/lostmasterpiece2.png")):
@@ -409,7 +429,7 @@ def package_release(options, projects, package, scratch):
                 extracted_file = Path(archive.extract(member, extracted))
                 if sha256(extracted_file) != expected:
                     raise ValueError(f"ZIP payload checksum mismatch for {name}")
-            smoke_test(extracted / "MasterX", scratch, files)
+            smoke_test(extracted / "MasterX", scratch, files, options.native)
         checksum = sha256(pending)
         checksum_file = pending.with_suffix(pending.suffix + ".sha256")
         checksum_file.write_text(f"{checksum}  {options.output.name}\n", encoding="ascii")
@@ -480,6 +500,7 @@ def main():
     parser.add_argument("--ffmpeg-source", type=Path, default=REPO / "build/release/MasterX-FFmpeg-x264-source.zip")
     parser.add_argument("--work-dir", type=Path, default=REPO / "build/windows-release-msvc")
     parser.add_argument("--output", type=Path, default=REPO / "build/release/MasterX-Windows-x64-MSVC.zip")
+    parser.add_argument("--native", action="store_true", help="Compile MXVM desktop games to native executables")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 1, 4))
     options = parser.parse_args()
     if sys.platform != "win32" or not shutil.which("cl") or os.getenv("VSCMD_ARG_TGT_ARCH") != "x64":

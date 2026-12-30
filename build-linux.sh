@@ -3,7 +3,8 @@ set -euo pipefail
 
 usage() {
   printf '%s\n' \
-    "Usage: ${0##*/} [--install|--no-install] [--with-mxvk|--without-mxvk]" \
+    "Usage: ${0##*/} [--install|--no-install] [--with-mxvk|--without-mxvk] [--native]" \
+    "Use --native to compile the MXVM desktop games into native executables." \
     "Build MasterX with SDL3, MXCMD and ls-C using sibling MXLex and MXParser checkouts." \
     "Include MXVK when a sibling MXVK checkout is present; --with-mxvk requires it." \
     "Install MasterX, MXVM, and examples under ${MASTERX_INSTALL_PREFIX:-$HOME/.local} by default." \
@@ -12,12 +13,14 @@ usage() {
 
 install_masterx=true
 mxvk_mode=auto
+native_games=OFF
 for option in "$@"; do
   case "$option" in
     --install) install_masterx=true ;;
     --no-install) install_masterx=false ;;
     --with-mxvk) mxvk_mode=on ;;
     --without-mxvk) mxvk_mode=off ;;
+    --native) native_games=ON ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -36,6 +39,11 @@ mutatris_build="$build_root/linux-mutatris-assets"
 asteroids_build="$build_root/linux-asteroids-assets"
 install_prefix="${MASTERX_INSTALL_PREFIX:-$HOME/.local}"
 jobs="${MASTERX_BUILD_JOBS:-4}"
+
+# The native launchers need the installed layout for game data and modules.
+if [[ "$native_games" == ON && "$install_masterx" == false ]]; then
+  install_prefix="$build_root/linux-native-stage"
+fi
 
 add_install_bin_to_path() {
   local bin_dir="$1"
@@ -108,12 +116,17 @@ if [[ "$with_mxvk" == ON ]]; then
   asteroids_asset_dir="$asteroids_build"
 fi
 
+# In native mode the desktop builds SpaceRox from the staged Pascal units.
+asteroids_bytecode="$with_mxvk"
+if [[ "$native_games" == ON ]]; then
+  asteroids_bytecode=OFF
+fi
 MXVK_ROOT="$sdk_prefix" cmake -S "$mxvm_source" -B "$mxvm_build" -G Ninja \
   -DWITH_LSC=ON -DCMAKE_PREFIX_PATH="$sdk_prefix" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DCMAKE_INSTALL_LIBDIR=lib -DWITH_SDL=ON -DBUILD_TESTING=OFF \
   -DWITH_MXVK="$with_mxvk" -DWITH_MUTATRIS="$with_mxvk" \
-  -DWITH_ASTEROIDS="$with_mxvk" \
+  -DWITH_ASTEROIDS="$asteroids_bytecode" \
   -DMXVM_MUTATRIS_ASSET_DIR="$mutatris_asset_dir" \
   -DMXVM_ASTEROIDS_ASSET_DIR="$asteroids_asset_dir"
 cmake --build "$mxvm_build" --parallel "$jobs"
@@ -122,6 +135,8 @@ cmake --install "$mxvm_build"
 cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DWITH_MXCMD=ON \
+  -DMASTERX_NATIVE_GAMES="$native_games" \
+  -DMASTERX_NATIVE_MXVK="$with_mxvk" \
   -DMASTERX_MXPARSER_ROOT="$sdk_prefix" \
   -DMASTERX_LSC_EXECUTABLE="$sdk_prefix/bin/ls-c" \
   -DMASTERX_MXX_EXECUTABLE="$install_prefix/bin/mxx" \
@@ -137,11 +152,13 @@ cmake -S "$project_dir/system" -B "$masterx_build" -G Ninja \
   -DMASTERX_LSC_EXAMPLES_DIR="$mxparser_source/examples"
 cmake --build "$masterx_build" --parallel "$jobs"
 
-if "$install_masterx"; then
+if "$install_masterx" || [[ "$native_games" == ON ]]; then
   cmake --install "$masterx_build"
-  desktop_file="$install_prefix/share/applications/MasterX_System.desktop"
-  sed -i "s|^Exec=.*$|Exec=\"$install_prefix/bin/MasterX\"|" "$desktop_file"
-  add_install_bin_to_path "$install_prefix/bin"
+  if "$install_masterx"; then
+    desktop_file="$install_prefix/share/applications/MasterX_System.desktop"
+    sed -i "s|^Exec=.*$|Exec=\"$install_prefix/bin/MasterX\"|" "$desktop_file"
+    add_install_bin_to_path "$install_prefix/bin"
+  fi
   printf 'Launch with %q --terminal\n' "$install_prefix/bin/MasterX"
 else
   printf 'Launch with %q --terminal\n' "$masterx_build/MasterX"

@@ -49,6 +49,34 @@ and the original assets in the sibling `MXVK/examples/pool_demo` directory.
 To omit an example, pass its option to CMake, such as `-DMASTERX_BUILD_PONG=OFF`.
 The Windows release ZIP checks for these games and their assets.
 
+### Native desktop games
+
+The build scripts use MXVM bytecode by default. To build native games,
+run the command for your platform from the repository root.
+
+| Build | Command |
+| --- | --- |
+| Linux | `./build-linux.sh --native` |
+| macOS | `./build-macos.sh --native` |
+| Windows install | `.\build-windows.ps1 "C:\path\to\MasterX-install" -Native` |
+| Windows release ZIP | `py -3 .\build-windows-release.py --native` |
+
+MXVM translates the same Pascal and ls-C programs to C with
+`mxvmc --action translate --target generic`. CMake compiles and links the
+generated C against MXVM's static modules using the platform toolchain.
+The Dashboard launches the executables in `bin` directly, keeping each
+game's working directory under `examples`. Keep the installed assets and
+runtime libraries with the executables.
+
+This covers the games above, Mutatris, SpaceRox, SuperMasterKong, Breakout,
+MasterPiece and LostMasterPiece2. The standalone ls-C scripts and the
+MXVM tools remain available. On Linux, `--native --no-install` stages
+the desktop, tools and game assets under `build/linux-native-stage`.
+Use `--native --without-mxvk` for just the three SDL games.
+Omit the native switch on the next
+build to return to bytecode. For a manual desktop CMake build, use
+`-DMASTERX_NATIVE_GAMES=ON` and build the `MasterXGames` target.
+
 For WebGL 2, follow the [mxvk_gl build guide](compiler/MXVM/modules/mxvk_gl/README.md).
 The browser build compiles the Pascal programs to C and then WebAssembly.
 It uses the staged game assets from the individual guides.
@@ -71,7 +99,7 @@ Circuit Stack Dashboard games with their data. Use `--with-mxvk` to require
 this support or `--without-mxvk` to skip it. The MXVK build requires Vulkan
 development files and `glslc`, and the games require a Vulkan-capable driver.
 
-The Linux helper sets the 3D Pool, Asteroids 3D, Defender and Breakout 3D build
+In bytecode mode the Linux helper sets the 3D Pool, Asteroids 3D, Defender and Breakout 3D build
 options to match MXVK availability. It leaves Tetris 3D and Pong at their
 CMake defaults or cached values. If you use `--without-mxvk` and have
 `glslc` installed, those two games can still be selected for compilation.

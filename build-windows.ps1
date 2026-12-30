@@ -4,7 +4,8 @@ param(
 
     [string] $VcpkgRoot = "C:\vcpkg",
     [string] $MxvkSource,
-    [int] $Jobs = [Math]::Min([Environment]::ProcessorCount, 4)
+    [int] $Jobs = [Math]::Min([Environment]::ProcessorCount, 4),
+    [switch] $Native
 )
 
 $ErrorActionPreference = "Stop"
@@ -127,14 +128,14 @@ Invoke-Checked cmake -S $MutatrisSource -B $MutatrisBuild -G Ninja `
     "-DMXVK_SOURCE_DIR=$MxvkPath"
 Invoke-Checked cmake --build $MutatrisBuild --parallel $Jobs
 
-Write-Host "Building and installing MXVM with both Pascal examples..."
+Write-Host "Building and installing MXVM..."
 Invoke-Checked cmake -S $MxvmSource -B $MxvmBuild -G Ninja `
     -DCMAKE_BUILD_TYPE=Release `
     -DWITH_LSC=ON "-DCMAKE_PREFIX_PATH=$SdkPrefix" `
     "-DCMAKE_TOOLCHAIN_FILE=$Toolchain" `
     -DVCPKG_TARGET_TRIPLET=x64-windows `
     "-DCMAKE_INSTALL_PREFIX=$InstallPrefix" `
-    -DWITH_SDL=ON -DWITH_MXVK=ON -DWITH_MUTATRIS=ON -DWITH_ASTEROIDS=ON `
+    -DWITH_SDL=ON -DWITH_MXVK=ON -DWITH_MUTATRIS=ON "-DWITH_ASTEROIDS=$(-not $Native)" `
     "-DMXVM_MUTATRIS_ASSET_DIR=$(ConvertTo-CMakePath $MutatrisBuild)" `
     "-DMXVM_ASTEROIDS_ASSET_DIR=$(ConvertTo-CMakePath $AsteroidsBuild)" `
     -DBUILD_TESTING=OFF
@@ -174,6 +175,9 @@ Invoke-Checked cmake -S $DesktopSource -B $DesktopBuild -G Ninja `
     -DVCPKG_TARGET_TRIPLET=x64-windows `
     "-DCMAKE_INSTALL_PREFIX=$InstallPrefix" `
     -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DWITH_MXCMD=ON `
+    "-DMASTERX_NATIVE_GAMES=$($Native.IsPresent)" `
+    "-DMASTERX_ASTEROIDS_ASSET_DIR=$(ConvertTo-CMakePath $AsteroidsBuild)" `
+    "-DMASTERX_MUTATRIS_RESOURCE_DIR=$(ConvertTo-CMakePath $MutatrisBuild)" `
     "-DMASTERX_MXPARSER_ROOT=$SdkPrefix" `
     "-DMASTERX_LSC_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $SdkDir 'bin/ls-c.exe'))" `
     "-DMASTERX_MXX_EXECUTABLE=$(ConvertTo-CMakePath (Join-Path $InstallDir 'bin/mxx.exe'))" `

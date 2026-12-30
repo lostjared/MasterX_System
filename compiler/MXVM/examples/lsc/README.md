@@ -27,6 +27,11 @@ To play without the Dashboard, run `mxvmc --run Pool.mx` in
 Keep the adjacent `data` directory with the bytecode. The installed MXVM
 needs its `cstd`, `lsc`, `std` and `mxvk` modules and the MXVK runtime.
 
+For a [native desktop build](../../../../README.md#native-desktop-games),
+the `MasterXPoolNative` target compiles the same IR through MXVM's C backend.
+The Dashboard runs `bin/Pool` (`bin/Pool.exe` on Windows) with the same
+`examples/lsc/Pool` working directory.
+
 ### WebAssembly
 
 From the repository root, use a host MXVM build with `WITH_LSC=ON` and

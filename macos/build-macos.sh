@@ -5,10 +5,13 @@ if [[ $(uname -s) != Darwin ]]; then
   echo 'This script requires macOS.' >&2; exit 1
 fi
 install_masterx=false
+native_games=OFF
+asteroids_bytecode=ON
 for option in "$@"; do
   case "$option" in
     --install) install_masterx=true ;;
-    -h|--help) echo "Usage: ${0##*/} [--install]"; exit 0 ;;
+    --native) native_games=ON; asteroids_bytecode=OFF ;;
+    -h|--help) echo "Usage: ${0##*/} [--install] [--native]"; exit 0 ;;
     *) echo "Unknown option: $option" >&2; exit 2 ;;
   esac
 done
@@ -81,7 +84,7 @@ cmake -S "$project_root/compiler/MXVM" -B "$build/mxvm" -G Ninja \
   -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names \
   -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names -DWITH_SDL=ON \
   "${ffi[@]}" \
-  -DWITH_MXVK=ON -DWITH_MUTATRIS=ON -DWITH_ASTEROIDS=ON \
+  -DWITH_MXVK=ON -DWITH_MUTATRIS=ON -DWITH_ASTEROIDS="$asteroids_bytecode" \
   -DMXVM_MUTATRIS_ASSET_DIR="$build/mutatris-assets" \
   -DMXVM_ASTEROIDS_ASSET_DIR="$build/asteroids-assets"
 cmake --build "$build/mxvm" --parallel "$jobs"
@@ -91,6 +94,8 @@ cmake --install "$build/mxvm" --prefix "$build/mxvm-install"
 cmake -S "$project_root/system" -B "$build/masterx" "${common[@]}" \
   -DCMAKE_INSTALL_PREFIX="$install_prefix" \
   -DMASTERX_USE_SDL2=OFF -DMASTERX_LSC=ON -DWITH_MXCMD=ON \
+  -DMASTERX_NATIVE_GAMES="$native_games" \
+  -DMASTERX_ASTEROIDS_ASSET_DIR="$build/asteroids-assets" \
   -DMASTERX_MXPARSER_ROOT="$sdk" \
   -DMASTERX_LSC_EXECUTABLE="$sdk/bin/ls-c" \
   -DMASTERX_LSC_EXAMPLES_DIR="$siblings/MXParser/examples" \
